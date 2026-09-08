@@ -337,8 +337,18 @@ def command_discover(args: argparse.Namespace) -> int:
         gitea_config = existing["gitea"]
         defaults = existing["defaults"]
     else:
-        github_config = {"apiUrl": "https://api.github.com", "owner": args.github_owner}
-        gitea_config = {"apiUrl": "https://git.rcrumana.xyz/api/v1", "owner": args.gitea_owner}
+        github_config = {
+            "apiUrl": "https://api.github.com",
+            "owner": args.github_owner,
+            "gitHost": "github.com",
+            "sshUser": "git",
+        }
+        gitea_config = {
+            "apiUrl": "https://git.rcrumana.xyz/api/v1",
+            "owner": args.gitea_owner,
+            "sshHost": "ssh.git.rcrumana.xyz",
+            "sshUser": "git",
+        }
         defaults = {
             "migrateMetadata": {
                 "issues": True,
@@ -393,6 +403,7 @@ def command_discover(args: argparse.Namespace) -> int:
             "enabled",
             "migrateMetadata",
             "githubPushMirror",
+            "sourceAliases",
             "notes",
         ):
             if key in old:

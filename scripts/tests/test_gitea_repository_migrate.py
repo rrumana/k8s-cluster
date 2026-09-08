@@ -27,14 +27,21 @@ class MigrationHelperTests(unittest.TestCase):
             REPO_ROOT / "docs/gitea-repository-migration.json"
         )
 
-    def test_committed_inventory_has_unique_public_repositories(self):
+    def test_committed_inventory_has_unique_owned_repositories(self):
         repositories = self.manifest["repositories"]
-        self.assertEqual(29, len(repositories))
+        self.assertEqual(31, len(repositories))
         self.assertEqual(
             len(repositories),
             len({item["destinationName"].casefold() for item in repositories}),
         )
-        self.assertTrue(all(item["visibility"] == "public" for item in repositories))
+        self.assertEqual(
+            {"nascent", "V1-POC"},
+            {
+                item["destinationName"]
+                for item in repositories
+                if item["visibility"] == "private"
+            },
+        )
 
     def test_next_link_parser(self):
         value = (

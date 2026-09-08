@@ -172,6 +172,31 @@ ssh -T git@ssh.git.rcrumana.xyz
 Gitea intentionally rejects an interactive shell; a successful authentication
 prints the account name and exits.
 
+After the server-side imports and push mirrors verify successfully, migrate
+local clones using the same committed inventory:
+
+```bash
+./scripts/gitea-local-remotes.py plan
+./scripts/gitea-local-remotes.py apply --execute
+./scripts/gitea-local-remotes.py verify
+```
+
+The plan is read-only, and apply never stages, commits, checks out, or pushes
+repository content. It scans top-level Git worktrees under the parent of this
+repository by default, identifies owned clones strictly from their configured
+`origin`, and ignores clones not present in the inventory. Dirty worktrees are
+safe because only local Git remote configuration and remote-tracking refs are
+changed. Repeat `--root PATH` to scan another workspace, or
+`--repository NAME` to select a smaller batch.
+
+For each managed clone, `origin` becomes the authoritative Gitea SSH endpoint,
+`github` remains available for fetching and comparison, and its push URL is
+deliberately disabled. Default pushes and any branches that still track
+`github` are directed to `origin`; GitHub receives changes through Gitea's
+verified server-side push mirror. Historical source names are recorded as
+`sourceAliases` in the inventory so renamed local clones are matched without
+guessing from directory names.
+
 ## Storage choice: CephFS and RGW
 
 Git repositories require POSIX filesystem semantics: directory trees, file

@@ -7,11 +7,15 @@
   },
   "github": {
     "apiUrl": "https://api.github.com",
-    "owner": "rrumana"
+    "owner": "rrumana",
+    "gitHost": "github.com",
+    "sshUser": "git"
   },
   "gitea": {
     "apiUrl": "https://git.rcrumana.xyz/api/v1",
-    "owner": "rcrumana"
+    "owner": "rcrumana",
+    "sshHost": "ssh.git.rcrumana.xyz",
+    "sshUser": "git"
   },
   "defaults": {
     "migrateMetadata": {
@@ -127,7 +131,10 @@
       "visibility": "public",
       "archived": false,
       "fork": false,
-      "defaultBranch": "main"
+      "defaultBranch": "main",
+      "sourceAliases": [
+        "k8s-homelab-2"
+      ]
     },
     {
       "sourceName": "k8s-homelab",
@@ -217,7 +224,10 @@
       "visibility": "public",
       "archived": false,
       "fork": false,
-      "defaultBranch": "main"
+      "defaultBranch": "main",
+      "sourceAliases": [
+        "game_of_life_reverse"
+      ]
     },
     {
       "sourceName": "Rosu",
