@@ -21,7 +21,7 @@ spec:
       annotations:
         linkerd.io/inject: enabled
         config.linkerd.io/skip-outbound-ports: "6379"
-        media.rcrumana.xyz/identity-config-revision: "2026-08-14-disable-password-login"
+        media.rcrumana.xyz/identity-config-revision: "2026-09-04-weekly-integrity-checks"
       labels:
         app: immich
         component: server
@@ -56,11 +56,11 @@ spec:
               readOnly: true
           resources:
             requests:
-              memory: "512Mi"
+              memory: "2Gi"
               cpu: "250m"
             limits:
-              memory: "48Gi"
-              cpu: "24"
+              memory: "12Gi"
+              cpu: "8"
           livenessProbe:
             httpGet:
               path: /api/server/ping
