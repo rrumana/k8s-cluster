@@ -1,0 +1,36 @@
+{
+  "note": "Immutable staging receipts. These are trial configurations, not a production model selection or proof of successful inference. Model checkpoints validated locally on both Sparks; private-link copies excluded .ready and were revalidated on the worker.",
+  "deepseek": {
+    "recipe": "https://github.com/MiaAI-Lab/DeepSeek-v4-Flash-DSpark-2x-DGX-Spark",
+    "recipe_revision": "f3d76450e075d5f89698aed2e865655f0b7eeb1c",
+    "model": "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp",
+    "model_revision": "86f746b36186f0e567729a5c06a8c918caba82a9",
+    "image": "harbor.rcrumana.xyz/apps-private/vllm-deepseek-v4-vision@sha256:a67d8ced6421f2e11cd9b0dba7ac582284f61209efd021335a7b9cb533c746ac",
+    "tensor_parallel_size": 2,
+    "max_model_len": 262144,
+    "max_num_seqs": 4,
+    "gpu_memory_utilization": 0.78,
+    "kv_cache_dtype": "nvfp4_ds_mla",
+    "speculation": "DSpark, k6, probabilistic draft sampling",
+    "experimental_thinking_budget_patch": true,
+    "sp_indexer_patch": false,
+    "deepgemm_sm121_alias_patch": false,
+    "offline_patch_chain": "passed, including budget patch and API-key log redaction"
+  },
+  "qwen": {
+    "recipe": "https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Dual-DGX-Sparks",
+    "recipe_revision": "d2ae28a9bedd6f063ee230d616bb320bd54a8f50",
+    "model": "nvidia/Qwen3.8-Flash-Next-NVFP4",
+    "model_revision": "fc694b54fb0174e0913e6adf86691ef85a4ead47",
+    "image": "harbor.rcrumana.xyz/apps-private/vllm-qwen38-next@sha256:6b2f5318006a05abb8cdaeedcbb453f0f158586c4a7b6a27e62a5d4704f70516",
+    "tensor_parallel_size": 2,
+    "max_model_len": 262144,
+    "max_num_seqs": 4,
+    "gpu_memory_utilization": 0.80,
+    "kv_cache_dtype": "fp8",
+    "speculation": "MTP, k3, without reduced-vocabulary opt-in",
+    "logical_high_effort": "xhigh",
+    "checkpoint_config_adjustments": "MTP absolute-layer aliases and FP8_BLOCK_SCALES normalization from pinned recipe; weight shards unchanged",
+    "build_patch_checks": "passed"
+  }
+}
