@@ -49,7 +49,9 @@ def request(base: str, path: str, payload: dict | None, api_key: str | None) -> 
     call = urllib.request.Request(f"{base}{path}", data=data, headers=headers, method="POST" if data else "GET")
     try:
         with urllib.request.urlopen(call, timeout=20) as response:
-            return json.loads(response.read())
+            raw = response.read()
+            # vLLM's successful /health response has an empty body.
+            return json.loads(raw) if raw else {}
     except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
         raise SmokeError(f"request failed for {path}: {error.__class__.__name__}") from error
 

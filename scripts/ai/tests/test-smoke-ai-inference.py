@@ -31,7 +31,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         headers_seen.append(self.headers.get("Authorization"))
         if self.path == "/health":
-            self.respond({"status": "ok"})
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
         elif self.path == "/v1/models":
             self.respond({"data": [{"id": "fake"}]})
         else:
