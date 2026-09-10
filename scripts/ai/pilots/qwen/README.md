@@ -22,6 +22,11 @@ The derived image bakes in the recipe's required PLE mixed-precision loader,
 MXFP8 shape fallback, FP8-block MTP-MoE dispatch, and FP8-QSA KV fixes. The download helper
 adds the checkpoint's missing absolute MTP-layer alias to the isolated pilot
 copy. Runtime is fully offline and refuses a missing/wrong `.ready` revision.
+The launcher also derives the required nested `text_config.ple_embedding_dtype`
+FP8 override from the pinned checkpoint's quantization groups. It rejects
+missing, ambiguous, or conflicting metadata; the checkpoint is not rewritten.
+The loader patch alone is insufficient when NVIDIA omits that text-config key.
+Offline coverage: `node --test scripts/ai/pilots/qwen/launch.test.mjs`.
 
 Operator preparation (not authorization to deploy):
 
