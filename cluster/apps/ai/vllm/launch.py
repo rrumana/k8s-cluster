@@ -90,7 +90,6 @@ def main():
             # on unified GB10 memory; request-time validation remains bounded.
             "--skip-mm-profiling",
             "--limit-mm-per-prompt", '{"image":2,"video":0}',
-            "--disable-log-requests",
         ]
         if os.environ["NODE_RANK"] == "1":
             args.append("--headless")
@@ -101,7 +100,6 @@ def main():
             "--dtype", "bfloat16", "--gpu-memory-utilization", "0.04",
             "--max-model-len", "8192", "--max-num-seqs", "8",
             "--max-num-batched-tokens", "8192", "--enforce-eager",
-            "--disable-log-requests",
         ]
         if os.environ["SERVING_ROLE"] == "reranker":
             args += [
