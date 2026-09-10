@@ -18,9 +18,9 @@ images:
     digest: sha256:6b2f5318006a05abb8cdaeedcbb453f0f158586c4a7b6a27e62a5d4704f70516
 replicas:
   - name: qwen38-pilot-rank-0
-    count: 1
+    count: 0
   - name: qwen38-pilot-rank-1
-    count: 1
+    count: 0
 configMapGenerator:
   - name: vllm-launcher
     files:
