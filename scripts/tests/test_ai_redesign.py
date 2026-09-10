@@ -171,6 +171,14 @@ class ManifestContracts(unittest.TestCase):
         self.assertEqual(routes[0]["model_name"], "GLM-5.3-Flash")
         self.assertNotIn("llama-swap", config)
 
+    def test_openwebui_backup_is_explicitly_dormant(self):
+        directory = "cluster/platform/base/backup/volsync/replicationsources"
+        active = render(directory)
+        self.assertFalse(any(d["kind"] == "ReplicationSource" and d["metadata"]["name"] == "openwebui-data-backup" for d in active))
+        disabled = yaml.safe_load((ROOT / directory / "disabled/openwebui.yaml").read_text())
+        self.assertTrue(disabled["spec"]["paused"])
+        self.assertEqual(disabled["spec"]["restic"]["cacheAccessModes"], ["ReadWriteOnce"])
+
     def test_references_resolve_and_staged_apps_are_registered(self):
         names = {d["metadata"]["name"] for d in self.apps}
         self.assertIn("valkey-ai", names)

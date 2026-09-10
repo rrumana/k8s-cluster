@@ -125,7 +125,8 @@ TLS secrets, approved namespaces, and non-wildcard `rcrumana.xyz` hosts.
 
 Authentik is the invitation-only identity plane. Its declarative flows are
 passkey-first, with progressively weaker enrolled recovery methods and an
-offline break-glass administrator. OIDC integrations is an ongoing development as is forward-auth for certain legacy/unauthenticated apps. Protocol-specific backends
+offline break-glass administrator. OIDC backs the live OpenWebUI login and
+other integrated applications; forward-auth remains in use for selected apps. Protocol-specific backends
 such as Collabora and Whiteboard trust Nextcloud-issued sessions instead of
 adding a second login proxy.
 
@@ -202,7 +203,7 @@ CephNFS gateway exposes a LAN endpoint for the bulk filesystem at
 | Namespace/domain | Workloads |
 |---|---|
 | `identity` | Authentik identity provider, invitation enrollment, OIDC providers, and embedded forward-auth outpost |
-| `ai` | Staged redesign: HA OpenWebUI, LiteLLM, two-Spark GLM vLLM, and Qwen embedding/reranking; see [rollout status](docs/ai-redesign.md) |
+| `ai` | Live HA OpenWebUI and LiteLLM with two-Spark GLM vLLM; optional qualified Qwen embedding/reranking is parked for GLM memory priority. See [AI qualification details](docs/ai-redesign.md). |
 | `media` | qBittorrent/Servarr stack, Jellyseerr, Jellyfin, Plex, and Immich |
 | `productivity` | Nextcloud, Collabora, admin and client Homepage dashboards, UniFi OS Server, Uptime Kuma, Vaultwarden, Whiteboard, and Elasticsearch |
 | `other` | Headscale and UI, Hypermind, and the OPNsense service bridge |

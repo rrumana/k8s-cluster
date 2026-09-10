@@ -1,6 +1,6 @@
 # Workload Placement Plan
 
-Current as of 2026-09-09, after adding the GB10 accelerator plane.
+Current as of 2026-09-10, after deploying the primary GB10 AI serving path.
 
 This document is the placement contract for steady-state scheduling. It is not a
 record of where pods happen to be today. It states where workloads should land
@@ -428,15 +428,15 @@ the least busy Eva rather than starting a duplicate seeding client.
 
 | Workload | Target | Spread | Justification |
 | --- | --- | --- | --- |
-| `ai/vllm` | accelerator | tensor parallel across both Sparks | Unregistered Mia EXL3/DFlash7 TP2 target/draft runtime at pinned source `1caea9a10b26ae93b88d08e82d1e7abb0dc45a42`; 131,072 context geometry and `0.82` auto-KV budget are unvalidated. Keep ~164Gi target weights plus DFlash/Qwen assets on each host and qualify real unified-memory peaks before rollout. |
-| `ai/llm-gateway` (LiteLLM) | control | existing HA placement | Retain the stable OpenAI-compatible routing layer while changing inference backends. |
-| `ai/openwebui` | control | three replicas, one per control node | Internal-only staged startup is being registered to test migration, Qdrant init, and three-node readiness while models download. It does not change Authentik, ingress, LiteLLM/gateway, retirement, or public LibreChat. |
+| `ai/vllm` | accelerator | tensor parallel across both Sparks | Live pinned Mia EXL3/DFlash7 TP2 runtime with 131,072 context and `0.82` auto-KV budget. Representative long-context, concurrency, multimodal, tool, reasoning, streaming, and cancellation checks passed; TP2 remains dependent on both Sparks rather than runtime HA. |
+| `ai/llm-gateway` (LiteLLM) | control | two replicas across control nodes | Live OpenAI-compatible routing layer for the GLM service. |
+| `ai/openwebui` | control | three replicas, one per control node | Live public application backed by Authentik, PostgreSQL, Valkey, and Qdrant. First platform-administrator SSO login remains an explicit human bootstrap step. |
 | OpenWebUI PostgreSQL, Valkey, and Qdrant | existing data tiers | follow each service's HA/storage policy | Keep durable chat, cache, and RAG state off the accelerator nodes. |
-| Retiring `llama.cpp` and LibreChat components | control | remove after cutover validation | Preserve rollback until vLLM and OpenWebUI pass representative use, then simplify the old serving topology. |
+| Optional Qwen RAG inference | accelerator | currently zero replicas | Real embedding and reranking checks passed, but coexistence memory is tight; keep parked while the primary 131,072-token GLM service has priority. |
 
 Model weights and compiler caches are local on each Spark and reconstructible
-from pinned sources; the old CephFS model cache is retired after cutover.
-See [AI redesign](ai-redesign.md) for the staged implementation and known gaps.
+from pinned sources; the old approximately 243 GiB CephFS model cache has been
+removed. See [AI redesign](ai-redesign.md) for qualification details and known gaps.
 
 ### Search And Logs
 
@@ -566,8 +566,8 @@ These checks decide whether any target should be adjusted:
   before retiring Plex.
 - Immich ML accelerator pilot: validate the exact ARM64/CUDA image and confirm
   jobs resume normally when vLLM pressure delays inference.
-- Distributed vLLM: validate NCCL traffic on the private 200 Gb fabric and
-  unified-memory headroom before making the dual-node model the default.
+- Distributed vLLM: continue operational soak and failure observation; the
+  live TP2 service requires both Sparks and does not provide one-node failover.
 - qBittorrent after the final 10 Gb move: confirm RX/TX symmetry remains
   acceptable with `noatime` and `rasize=131072`, and remeasure before changing
   the tuned alias.

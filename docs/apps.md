@@ -51,14 +51,14 @@ snapshot.
 | `pg-other` | Shared PostgreSQL cluster for miscellaneous workloads. |
 | `valkey-cache` | Shared replicated cache tier with LRU eviction and no persistence. |
 | `valkey-queue` | Shared replicated queue/state tier with AOF-backed persistence and no-eviction behavior. |
-| `qdrant` | Internal three-peer vector database test cluster with authenticated TLS APIs. |
+| `qdrant` | Internal three-peer vector database cluster with authenticated TLS APIs. |
 
 ### User-facing and domain apps
 
 | App | One-sentence description |
 |---|---|
-| OpenWebUI | Staged replacement for LibreChat: three control-node replicas with shared Postgres, Valkey and Qdrant. |
-| vLLM / LiteLLM | Staged two-Spark GLM-5.3-Flash NVFP4 and Qwen RAG inference behind the existing gateway. |
+| OpenWebUI | Live public AI interface: three control-node replicas with Authentik SSO and shared PostgreSQL, Valkey, and Qdrant. |
+| vLLM / LiteLLM | Live two-Spark GLM-5.3-Flash EXL3/DFlash inference behind the two-replica LiteLLM gateway; optional Qwen RAG workers are parked. |
 | arr-stack | Main media automation pod bundling qBittorrent, Servarr apps, Jellyseerr, FlareSolverr, and Gluetun. |
 | Jellyfin | Self-hosted media streaming server. |
 | Plex | Self-hosted media streaming server with native-client LAN exposure. |
@@ -223,21 +223,29 @@ snapshot.
 
 ## `ai` namespace
 
-### Staged OpenWebUI / vLLM redesign
+### OpenWebUI / vLLM serving
 
-The new manifests replace LibreChat and the three llama workers. They are not
-yet deployed; [the redesign runbook](ai-redesign.md) records prerequisites,
-benchmark gates, known gaps, and exact retirement behavior.
+OpenWebUI, LiteLLM, and the two-rank GLM service are live. LibreChat, its
+application PVCs, and the old `llama.cpp` workers have been pruned. The
+[AI redesign runbook](ai-redesign.md) is the authoritative qualification and
+operations record.
 
 - OpenWebUI: three control-node replicas, PDB minAvailable 2, Authentik OIDC,
   50Gi CephFS RWX appdata, dedicated database/role on existing pg-ai.
 - Dedicated three-node Valkey AI/Sentinel and the existing Qdrant storage tier.
 - LiteLLM: the existing two-replica `llm-gateway` endpoint and master key remain.
-- GLM-5.3-Flash NVFP4: one TP2 vLLM service spanning both Sparks over RoCE.
-- Qwen3-Embedding-0.6B on spark-1 and Qwen3-Reranker-0.6B on spark-2.
-- All inference weights are pinned local-NVMe snapshots. The old Ceph model
-  cache has prune protection and requires explicit post-cutover retirement.
+- GLM-5.3-Flash EXL3 with DFlash7: one TP2 vLLM service spanning both Sparks
+  over RoCE, prioritizing the validated 131,072-token context geometry.
+- Qwen3-Embedding-0.6B and Qwen3-Reranker-0.6B passed real endpoint tests but
+  remain scaled to zero because combined unified-memory headroom is tight.
+- All inference weights are pinned local-NVMe snapshots. The retired CephFS
+  model claim and its approximately 243 GiB subvolume were removed after exact
+  CSI identity checks.
 - Hybrid BM25 ranking still runs inside OpenWebUI; external FTS needs an adapter.
+- The first OpenWebUI platform-administrator SSO login remains a human step;
+  do not admit regular users before it completes.
+- Appdata backup is retained as an undeployed opt-in definition, and pg-ai
+  object-store backups remain disabled pending the existing backup-target fix.
 
 ## `media` namespace
 
@@ -370,8 +378,9 @@ benchmark gates, known gaps, and exact retirement behavior.
 - Snapshot Controller and VolSync definitions are retained but paused, and CNPG object-store backups are disabled pending a replacement target.
 - The emergency dump workflow gives a second operational recovery path for selected workloads.
 - CNPG provides shared relational storage, Valkey provides cache or queue
-  storage, and Qdrant provides the test vector-search tier.
-- The AI path is: LibreChat -> RAG API / PG / Valkey -> LiteLLM gateway -> `llama.cpp` workers.
+  storage, and Qdrant provides the authenticated vector-search tier.
+- The AI path is: OpenWebUI -> PostgreSQL / Valkey / Qdrant and LiteLLM -> the
+  two-rank GLM vLLM service. Optional Qwen RAG inference is currently parked.
 - The main media path is: Servarr / Jellyseerr / Prowlarr -> qBittorrent through Gluetun -> `/NAS` libraries -> Jellyfin or Plex playback.
 
 ## 6) Quick namespace index
@@ -392,7 +401,8 @@ benchmark gates, known gaps, and exact retirement behavior.
 - `monitoring`: kube-prometheus-stack, Grafana, and dashboard provisioning.
 - `search`: shared OpenSearch log cluster, Data Prepper, and Fluent Bit.
 - `scheduling`: VPA components and descheduler.
-- `ai`: staged OpenWebUI and Spark vLLM services; see the redesign rollout status.
+- `ai`: live OpenWebUI, LiteLLM, and two-Spark GLM vLLM services; see the
+  redesign qualification record.
 - `media`: ARR stacks, Jellyfin, Plex, and Immich.
 - `productivity`: Nextcloud, Collabora, UniFi OS Server, Uptime Kuma, Vaultwarden, Whiteboard, and Elasticsearch.
 - `other`: Headscale, Hypermind, and the OPNsense service bridge.
@@ -405,7 +415,7 @@ benchmark gates, known gaps, and exact retirement behavior.
 |---|---|---|---|---|---|
 | `argocd.rcrumana.xyz` | `/` | `argocd` | `argocd` | `haproxy-restricted` | `argocd-server:80` |
 | `ceph.rcrumana.xyz` | `/` | `rook-ceph` | `ceph-dashboard` | `haproxy-restricted` | `rook-ceph-mgr-dashboard:8443` |
-| `chat.rcrumana.xyz` | `/` | `ai` | `openwebui` (staged) | `haproxy` | `openwebui:80` |
+| `chat.rcrumana.xyz` | `/` | `ai` | `openwebui` | `haproxy` | `openwebui:80` |
 | `collabora.rcrumana.xyz` | `/` | `productivity` | `collabora` | `haproxy` | `collabora:9980` |
 | `grafana.rcrumana.xyz` | `/` | `monitoring` | `grafana` | `haproxy-restricted` | `kube-prometheus-stack-grafana:80` |
 | `harbor.rcrumana.xyz` | `/` | `harbor` | `harbor` | `haproxy` | `harbor-portal:80`, plus `harbor-core:80` for API and registry paths |

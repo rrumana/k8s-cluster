@@ -1,12 +1,11 @@
 # GB10 Accelerator Plane
 
-Status: platform installed and validated as of 2026-09-09; application migration
-is pending.
+Status: accelerator platform and primary AI application migration are live and
+validated as of 2026-09-10.
 
-The 2026-09-10 application implementation is recorded in
-[`ai-redesign.md`](ai-redesign.md). Its live foundation and internal-only
-OpenWebUI staged startup are separate from the unregistered EXL3/DFlash vLLM
-rollout, which remains gated; public LibreChat is unchanged.
+The authoritative implementation, qualification evidence, and remaining gaps
+are recorded in [`ai-redesign.md`](ai-redesign.md). Public OpenWebUI, LiteLLM,
+and the two-rank EXL3/DFlash vLLM service are live; LibreChat is retired.
 
 This document records the implemented NVIDIA accelerator plane and the agreed
 application rollout. The steady-state scheduling contract remains in
@@ -114,7 +113,7 @@ memory limits must leave room for the host and platform DaemonSets because an
 aggregate cluster surplus cannot protect a single unified-memory node from
 local pressure.
 
-## Application Target
+## Application Deployment
 
 The agreed AI serving path is:
 
@@ -126,34 +125,40 @@ clients -> OpenWebUI -> LiteLLM -> two-node vLLM
 
 ### vLLM
 
-- Replace the three `llama.cpp` serving deployments with vLLM.
+- The three `llama.cpp` serving deployments have been replaced by vLLM.
 - Run the pinned Mia EXL3/DFlash runtime
   (`1caea9a10b26ae93b88d08e82d1e7abb0dc45a42`) with TP2 target and TP2 DFlash7
   draft across both Sparks and direct distributed traffic over the private
-  200 Gb fabric. The derived `exl3-1caea9a` image digest is pending.
-- The initial **UNVALIDATED** geometry is 131,072 context, `0.82` GPU-memory
+  200 Gb fabric. The `exl3-1caea9a` image is pinned at
+  `sha256:09b431327c7b0dd937124a3ee8f13893d10ec2511052deeb3e68ed5b3cab7e26`.
+- The deployed geometry is 131,072 context, `0.82` GPU-memory
   utilization with automatic KV sizing and no explicit cap, four sequences,
   7,168 batched tokens, FP8 KV, prefix caching, and CUDA graphs. Adaptive,
-  dense-FP8, and abliteration paths stay off. Two images/zero video remain a
-  memory-test gate; MM profiling is skipped because the upstream dummy profile
-  OOMs.
-- Keep roughly 164 GiB of full target weights on each host, plus DFlash and
-  Qwen assets. Measure unified-memory high-water marks before setting final
-  workload limits or admitting another GPU consumer.
-- Store pinned model checkpoints and reconstructible compiler caches on local
-  NVMe on both Sparks; remove the legacy CephFS model cache after cutover.
-- Retain the current serving path until representative prompts, restarts, and
-  a one-Spark failure have been tested.
+  dense-FP8, and abliteration paths stay off. The multimodal envelope is two
+  images and zero video; MM profiling is skipped because the upstream dummy
+  profile OOMs.
+- Each host keeps the pinned target, draft, and optional Qwen assets on local
+  NVMe. GLM context capacity takes priority over colocated GPU consumers.
+- Pinned checkpoints and reconstructible compiler caches live on local NVMe.
+  The legacy CephFS model cache and its approximately 243 GiB subvolume have
+  been removed after exact CSI identity checks.
+- Qualification passed 128,084-token retrieval in 79 seconds, four-way
+  concurrency, and single-stream output around 33 tokens/s for prose and 44
+  tokens/s for code. Two 224-pixel images, tool calls, reasoning, and request
+  cancellation also passed. TP2 still depends on both Sparks and is not
+  runtime HA.
 
 ### OpenWebUI and LiteLLM
 
-- Replace LibreChat with three OpenWebUI replicas spread across the three
-  control-plane nodes.
+- Three OpenWebUI replicas are live across the control-plane nodes.
 - Back OpenWebUI with PostgreSQL, Valkey, and Qdrant on their normal durable
   data tiers.
-- Retain LiteLLM as the stable client-facing routing layer.
-- Remove LibreChat, its RAG components, and old `llama.cpp` deployments only
-  after the new path has a proven rollback point.
+- Two LiteLLM replicas provide the stable OpenAI-compatible routing layer.
+- Optional Qwen embedding and reranking passed real tests but remain scaled to
+  zero because GLM's 131,072-token capacity has priority under tight unified
+  memory. The first platform-administrator SSO login remains a human step.
+- The public Authentik redirect, TLS route, and Secure cookie behavior were
+  checked before cutover.
 
 ### Immich machine learning
 
@@ -175,22 +180,13 @@ clients -> OpenWebUI -> LiteLLM -> two-node vLLM
 - Keep Plex as the fallback until the pilot is representative; retire Plex if
   Jellyfin proves reliable.
 
-## Rollout Order
+## Rollout Status
 
-1. Deploy a small single-node vLLM CUDA canary and verify LiteLLM routing.
-2. Validate container-to-container traffic over both private links and run a
-   two-node NCCL test.
-3. Complete downloads/image build, pin its digest, then deploy the target
-   two-node vLLM model and measure unified-memory high-water marks, KV-cache
-   capacity, latency, and restart behavior.
-4. Start OpenWebUI internally and test migration, Qdrant initialization, and
-   three-node readiness while models download. Do not change Authentik, ingress,
-   LiteLLM/gateway, retirement, or public LibreChat in this stage.
-5. Register the public OpenWebUI path only after the vLLM/RAG gates pass.
-6. Move Immich machine learning after its existing backlog completes.
-7. Run the Jellyfin NVENC/NVDEC pilot while Plex remains available.
-8. Remove the replaced AI and media components only after rollback tests.
-9. Revisit control-node RAM after representative load and N-1 drain tests.
+The CUDA, fabric, image, model, OpenWebUI, LiteLLM, public ingress, and legacy
+retirement stages are complete. Remaining work is the first human
+platform-administrator SSO login, longer operational soak/failure observation,
+and the separately gated Immich and Jellyfin pilots. Optional RAG workers stay
+parked unless coexistence can preserve the primary GLM context target.
 
 No control-node DIMMs should be removed merely because aggregate cluster memory
 is large. First eliminate the AMD GPU memory carve, observe normal and failure

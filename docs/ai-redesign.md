@@ -1,20 +1,22 @@
 # AI redesign: OpenWebUI + two-Spark vLLM
 
-Status (2026-09-10): the foundation is live and healthy. Internal OpenWebUI is
-healthy at 3/3 on `main` (`e4efddf`): migration and Qdrant initialization hooks
-succeeded, `/ready` checked PostgreSQL and Valkey, and a one-pod replacement
-passed. This is internal staging only: public LibreChat and the old gateway
-remain unchanged; identity, ingress, gateway, and retirement changes remain on
-the staged `ai/openwebui-mia-exl3` feature branch. Browser OAuth/user login is
-still an acceptance gate.
+Status (2026-09-10): public cutover is live from `main` commit `29865f6`.
+`https://chat.rcrumana.xyz` serves OpenWebUI (3 healthy control-node replicas),
+through the existing two-replica LiteLLM gateway to the two-Spark GLM engine.
+All AI Applications now track Gitea `main`, including vLLM. Migration, Qdrant
+initialization, PostgreSQL/Valkey readiness, and one-pod replacement passed.
+Authentik was added separately in `b15f8ba` before routing changed. Public TLS,
+OIDC discovery, matching client secrets, the correct HTTPS callback, and Secure
+session cookies are verified. The first **human platform-admin login** remains
+required; browser sessions, WebSocket reconnection, and per-user RAG isolation
+still require user-facing testing.
 
-The vLLM Application is registered on `main` but temporarily tracks
-`ai/openwebui-mia-exl3`. The EXL3 image is published and both rank manifests pin
+The EXL3 image is published and both rank manifests pin
 `sha256:09b431327c7b0dd937124a3ee8f13893d10ec2511052deeb3e68ed5b3cab7e26`.
 The first GLM request succeeded (18 prompt tokens, 3 output tokens, 2.37 seconds,
 including initial JIT). GLM-only streaming, four short concurrent requests,
-tool calls, reasoning, and 128,084-token retrieval have passed; a second
-coordinated start is now being checked before public cutover.
+tool calls, reasoning, and 128,084-token retrieval have passed. The second
+coordinated start succeeded without rank restarts, followed by real inference.
 RAG replicas are intentionally parked at zero in `9baae31` for a controlled
 GLM-only baseline after concurrent RAG reduced host MemAvailable to 1.9 GiB on
 spark-1 and 3.1 GiB on spark-2. No OOM occurred; 131,072 context and 0.82 GPU
@@ -24,7 +26,7 @@ utilization remain unchanged.
 
 | Component | Placement | State |
 | --- | --- | --- |
-| OpenWebUI v0.11.3 | 3 control nodes, 3 replicas, required anti-affinity, PDB minAvailable 2 | Internal staging healthy: migration/Qdrant hooks, 3/3 readiness, and one-pod replacement passed; no public routing/auth change |
+| OpenWebUI v0.11.3 | 3 control nodes, 3 replicas, required anti-affinity, PDB minAvailable 2 | Public with Authentik; migration/Qdrant hooks, 3/3 readiness, and one-pod replacement passed |
 | LiteLLM | 2 control nodes | Existing master key and `llm-gateway:4000`; one GLM route; no redundant prompt cache |
 | GLM-5.3-Flash EXL3 + DFlash | rank 0 spark-1, rank 1 spark-2 | Exact pinned checkpoints downloaded and image digest-pinned; GLM-only 128K retrieval and short-request concurrency tested |
 | Qwen3-Embedding-0.6B | spark-1 | Actual 1024-dimensional embedding tested; intentionally parked at zero |
@@ -88,7 +90,28 @@ passed 65,562 prompt tokens: first TTFT was 44.977 s (about 1,458 tok/s prefill)
 and the exact warm repeat was 1.007 s. A real `get_weather` tool call for
 Portland produced valid arguments and `finish_reason=tool_calls`; a 40 km/h
 reasoning check was correct with reasoning separated in `message.reasoning`.
-The 128K needle test remains in progress and no cutover is implied.
+The needle test retrieved the correct code from **128,084 prompt tokens** in
+78.79 seconds (7 output tokens). Two synthetic 224-pixel images were correctly
+identified as red and blue in 9.23 seconds; this does not qualify large photos.
+Early streaming cancellation returned the engine's running/waiting counts to
+zero. After cutover, a request originating in an OpenWebUI pod traversed Linkerd
+and LiteLLM to GLM and returned `391` in 3.16 seconds. Tool calls and streaming
+reasoning/final-content separation also passed through that complete backend
+path. Unauthenticated GLM `/v1/models` returned 401; an unmeshed caller to the
+gateway returned 403.
+
+The second start reused compiler caches (54-second engine warmup versus
+165 seconds initially), though loading target/draft weights still took about
+five minutes on the head. It reported 12.52 GiB KV memory and 189,678 total KV
+tokens (1.45x at 131,072), demonstrating that automatic sizing varies with
+startup memory/profile state. Periodic post-restart host samples showed roughly
+10/11 GiB available; this is not a continuous peak-memory or soak-test result.
+
+LiteLLM's inherited 2 GiB limit OOM-killed one newly warmed gateway pod after
+initial backend checks. Commit `2680cf3` corrected the four-worker gateway to
+a 2 GiB request / 6 GiB limit; this was a gateway failure, not a GLM GPU OOM.
+The replacement pair then passed 24 real requests at concurrency four.
+Both replacement pods had zero restarts; sampled memory was about 2.7/2.1 GiB.
 
 Per host, plan for approximately 164 GiB for the complete target checkpoint,
 plus DFlash, Qwen, image layers, and compiler caches; TP2 does not halve host
@@ -140,11 +163,11 @@ and explicitly test recovery when each rank is killed independently. If an
 individual restart hangs, restart the pair as a unit; do not promise transparent
 request resumption. Maintenance of either Spark is an inference outage.
 
-Pending, unpushed startup-guard integration adds a private port-25054 peer
+The deployed startup guard adds a private port-25054 peer
 barrier over a generation hash that includes launcher/model/draft revisions and
 `PAIR_GENERATION`. Operators must increment `PAIR_GENERATION` on **both** ranks
 for image or profile changes. This is a best-effort startup consistency guard,
-not HA. The same pending work uses `python3 -S` for worker probes: observed
+not HA. Worker probes use `python3 -S`: observed
 `-S` health checks take about 0.02 s and avoid image AI site hooks that can take
 over five seconds and roughly 1 GiB per probe. `-S` is safe there because the
 launcher subsequently `exec`s vLLM with normal Python. `WAIT_FOR_RAG=false`
@@ -225,7 +248,10 @@ because its external-reranker implementation logs query text at INFO; vLLM
 request logging is disabled. This reduces accidental content retention but is
 not a guarantee that arbitrary future errors/extensions never log user data.
 
-## Staged rollout and retirement
+## Rollout and retirement record
+
+The staged sequence below was executed through GitOps, followed by scoped
+cleanup of the explicitly discarded, prune-protected model cache.
 
 1. Review the custom runtime provenance and third-party notices. On a Spark,
    build with `scripts/ai/build-mia-glm53.sh`; publish only with explicit
@@ -264,25 +290,39 @@ not a guarantee that arbitrary future errors/extensions never log user data.
    retained `llama-backend` Application prunes old llama workloads while adopting
    the new gateway path. Do not delete these Application objects first: without
    cleanup finalizers, that would orphan the old workloads.
-8. The old model cache intentionally had `Prune=false,Delete=false` and its PV
-   uses Retain. Removing manifests alone **does not delete its bytes**. After
-   confirming no remaining pod mounts it, separately retire the exact claim
+8. The old model cache had `Prune=false,Delete=false` and a Retain PV. After
+   verifying no pod consumers, no VolumeAttachments, no snapshots, and matching
+   live claim/PV/subvolume bindings, cleanup retired the exact claim
    `ai/llama-models-cache-bulk`, PV
    `pvc-ca7fd713-8d74-49bb-b420-1a8b9ee4f80a`, and Ceph subvolume
-   `csi-vol-9470b1de-3507-4006-bafa-57ec63726084`. Validate their live bindings
-   before deletion. No cleanup command has been executed by this change. Keep
-   the empty LibreChat Application until its prune is confirmed, then remove it
-   from the root catalog in a follow-up.
+   `csi-vol-9470b1de-3507-4006-bafa-57ec63726084`. The PV reclaim policy was
+   changed to Delete, then the PVC was deleted; CSI removed the PV and subvolume
+   (both verified absent). This discarded 260,788,389,569 logical bytes, about
+   243 GiB, without touching the new Spark-local checkpoints. The empty
+   LibreChat Application remains as a harmless retirement tombstone.
 
 Old LibreChat data is intentionally not migrated, per the owner's instruction.
-Live resources/data have not been deleted while preparing these files. Source
-manifests remain recoverable from Git history; deleting PVCs with Delete reclaim
-at cutover is not equivalent to a reversible source change.
+Argo pruned its old serving workloads and application PVCs. Source manifests
+remain recoverable from Git history, but that does not recover deleted volume
+contents. The three old temporary VolSync restore/snapshot trees were
+garbage-collected after their unused mover dependencies cleared. No finalizers
+were stripped. No Restic repository retention/prune operation was performed.
 
-The new appdata VolSync source uses CephFS snapshots and the existing AI Restic
-credentials. **The repository's global backup pause remains in force, and pg-ai
-object-store backups remain disabled.** These manifests do not solve that existing
-backup gap. Ceph/Postgres replication is not a substitute for tested backups.
+**OpenWebUI appdata backup is intentionally not deployed, and pg-ai object-store
+backups remain disabled.** The new source unexpectedly prepared an initial job
+despite `spec.paused=true`, and its cache inherited RWX from CephFS appdata,
+which the RBD filesystem cache could not provision. No mover pod ran. Commit
+`c726cc0` removed the source from reconciliation and retained an opt-in definition
+at `cluster/platform/base/backup/volsync/replicationsources/disabled/openwebui.yaml`.
+Its independent cache explicitly uses RWO, as supported by the
+[VolSync cache access-mode setting](https://volsync.readthedocs.io/en/latest/usage/restic/).
+The temporary job, clone PVC, pending cache PVC, and snapshot have all been
+removed; the application PVC was not removed.
+
+The repository's global backup pause remains unchanged. Register the disabled
+source and resume it only after a working backup target is configured and tested.
+These changes do not solve that existing backup gap. Ceph/Postgres replication
+is not a substitute for tested backups.
 
 ## Validation and acceptance gates
 
@@ -326,10 +366,10 @@ downloads, and local mock API calls. These checks do not validate CUDA kernels,
 actual OAuth login, PostgreSQL migrations against this image, WebSocket failover,
 or live RAG quality.
 
-The ingress-admission foundation is applied and permits the transition names;
-the public chat route remains unchanged. The internal OpenWebUI Application is
-healthy without being public; it does not alter auth, ingress, gateway, or
-retirement behavior.
+The public route now points to OpenWebUI and the gateway advertises only
+`GLM-5.3-Flash`. The old serving resources are absent. The configured RAG path
+is intentionally unavailable while its two GPU deployments are parked; do not
+interpret healthy PostgreSQL/Qdrant initialization as working document ingestion.
 
 Because GLM binds its API to the Spark LAN address, a Kubernetes `kubectl port-forward`
 is not the benchmark path. Use an operator SSH loopback forward instead:
