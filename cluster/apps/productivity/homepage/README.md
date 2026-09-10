@@ -56,11 +56,17 @@ revalidate together.
 
 ## Node Cards
 
-The six node cards use Homepage's `prometheusmetric` widget. Ready state comes
+The six general-purpose node cards use Homepage's `prometheusmetric` widget. Ready state comes
 from kube-state-metrics, temperatures come from node-exporter, and CPU and RAM
 come from kubelet's `/metrics/resource` endpoint. In particular, RAM uses
 `node_memory_working_set_bytes`, which is the same source used by `kubectl top`,
 rather than node-exporter's `MemTotal - MemAvailable` calculation.
+
+The two Spark cards form a headerless, full-width, two-column third row in both
+dashboards. They retain each dashboard's existing metric labels, but RAM uses
+node-exporter's `1 - MemAvailable / MemTotal`: kubelet working-set accounting
+misses most GPU-backed unified memory on GB10. Temperature uses the SoC thermal
+zone, and the administrator dashboard's upload metric uses the `enP7s7` LAN port.
 
 Each card links to the chart-provided Node Exporter USE Method dashboard in
 Grafana with the matching node-exporter instance selected.

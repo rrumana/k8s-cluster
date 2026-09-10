@@ -51,6 +51,10 @@ data:
       Nodes:
         style: row
         columns: 3
+      Accelerators:
+        header: false
+        style: row
+        columns: 2
   services.yaml: |
     - Overview:
         - Calendar:
@@ -444,6 +448,82 @@ data:
                       maximumFractionDigits: 0
                 - label: Temp
                   query: 'max(node_hwmon_temp_celsius{instance="192.168.1.18:9100",chip=~"pci.*18_3"})'
+                  format:
+                    type: number
+                    suffix: " °C"
+                    options:
+                      maximumFractionDigits: 0
+
+    - Accelerators:
+        - spark-1:
+            icon: mdi-server
+            description: GPU accelerator
+            widget:
+              type: prometheusmetric
+              url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+              refreshInterval: 15000
+              highlight: *node_health_highlights
+              metrics:
+                - label: Ready
+                  query: 'kube_node_status_condition{node="spark-1",condition="Ready",status="true"}'
+                  format:
+                    type: percent
+                    scale: 100
+                    options:
+                      maximumFractionDigits: 0
+                - label: CPU
+                  query: 'rate(node_cpu_usage_seconds_total{node="spark-1"}[2m]) / on(node) kube_node_status_capacity{node="spark-1",resource="cpu",unit="core"}'
+                  format:
+                    type: percent
+                    scale: 100
+                    options:
+                      maximumFractionDigits: 0
+                - label: RAM
+                  query: '1 - node_memory_MemAvailable_bytes{instance="192.168.1.19:9100"} / node_memory_MemTotal_bytes{instance="192.168.1.19:9100"}'
+                  format:
+                    type: percent
+                    scale: 100
+                    options:
+                      maximumFractionDigits: 0
+                - label: Temp
+                  query: 'max(node_hwmon_temp_celsius{instance="192.168.1.19:9100",chip="thermal_thermal_zone0"})'
+                  format:
+                    type: number
+                    suffix: " °C"
+                    options:
+                      maximumFractionDigits: 0
+        - spark-2:
+            icon: mdi-server
+            description: GPU accelerator
+            widget:
+              type: prometheusmetric
+              url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+              refreshInterval: 15000
+              highlight: *node_health_highlights
+              metrics:
+                - label: Ready
+                  query: 'kube_node_status_condition{node="spark-2",condition="Ready",status="true"}'
+                  format:
+                    type: percent
+                    scale: 100
+                    options:
+                      maximumFractionDigits: 0
+                - label: CPU
+                  query: 'rate(node_cpu_usage_seconds_total{node="spark-2"}[2m]) / on(node) kube_node_status_capacity{node="spark-2",resource="cpu",unit="core"}'
+                  format:
+                    type: percent
+                    scale: 100
+                    options:
+                      maximumFractionDigits: 0
+                - label: RAM
+                  query: '1 - node_memory_MemAvailable_bytes{instance="192.168.1.20:9100"} / node_memory_MemTotal_bytes{instance="192.168.1.20:9100"}'
+                  format:
+                    type: percent
+                    scale: 100
+                    options:
+                      maximumFractionDigits: 0
+                - label: Temp
+                  query: 'max(node_hwmon_temp_celsius{instance="192.168.1.20:9100",chip="thermal_thermal_zone0"})'
                   format:
                     type: number
                     suffix: " °C"

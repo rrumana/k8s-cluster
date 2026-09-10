@@ -50,6 +50,10 @@ data:
       Nodes:
         style: row
         columns: 3
+      Accelerators:
+        header: false
+        style: row
+        columns: 2
       Portfolio:
         style: row
         columns: 2
@@ -920,6 +924,83 @@ data:
                         maximumFractionDigits: 0
                   - label: Up
                     query: 'rate(node_network_transmit_bytes_total{instance="192.168.1.18:9100",device="enp5s0f1np1"}[5m])'
+                    format:
+                      type: bibyterate
+                      options:
+                        maximumFractionDigits: 1
+    - Accelerators:
+        - spark-1:
+            icon: mdi-server
+            href: https://grafana.rcrumana.xyz/d/fac67cfbe174d3ef53eb473d73d9212f/node-exporter-use-method-node?orgId=1&var-datasource=prometheus&var-cluster=&var-instance=192.168.1.19%3A9100
+            siteMonitor: http://192.168.1.19:9100/metrics
+            description: GPU accelerator
+            widgets:
+              - type: prometheusmetric
+                url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+                refreshInterval: 15000
+                highlight: *node_health_highlights
+                metrics:
+                  - label: CPU
+                    query: 'rate(node_cpu_usage_seconds_total{node="spark-1"}[2m]) / on(node) kube_node_status_capacity{node="spark-1",resource="cpu",unit="core"}'
+                    format:
+                      type: percent
+                      scale: 100
+                      options:
+                        maximumFractionDigits: 0
+                  - label: RAM
+                    query: '1 - node_memory_MemAvailable_bytes{instance="192.168.1.19:9100"} / node_memory_MemTotal_bytes{instance="192.168.1.19:9100"}'
+                    format:
+                      type: percent
+                      scale: 100
+                      options:
+                        maximumFractionDigits: 0
+                  - label: Temp
+                    query: 'max(node_hwmon_temp_celsius{instance="192.168.1.19:9100",chip="thermal_thermal_zone0"})'
+                    format:
+                      type: number
+                      suffix: " °C"
+                      options:
+                        maximumFractionDigits: 0
+                  - label: Up
+                    query: 'rate(node_network_transmit_bytes_total{instance="192.168.1.19:9100",device="enP7s7"}[5m])'
+                    format:
+                      type: bibyterate
+                      options:
+                        maximumFractionDigits: 1
+        - spark-2:
+            icon: mdi-server
+            href: https://grafana.rcrumana.xyz/d/fac67cfbe174d3ef53eb473d73d9212f/node-exporter-use-method-node?orgId=1&var-datasource=prometheus&var-cluster=&var-instance=192.168.1.20%3A9100
+            siteMonitor: http://192.168.1.20:9100/metrics
+            description: GPU accelerator
+            widgets:
+              - type: prometheusmetric
+                url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+                refreshInterval: 15000
+                highlight: *node_health_highlights
+                metrics:
+                  - label: CPU
+                    query: 'rate(node_cpu_usage_seconds_total{node="spark-2"}[2m]) / on(node) kube_node_status_capacity{node="spark-2",resource="cpu",unit="core"}'
+                    format:
+                      type: percent
+                      scale: 100
+                      options:
+                        maximumFractionDigits: 0
+                  - label: RAM
+                    query: '1 - node_memory_MemAvailable_bytes{instance="192.168.1.20:9100"} / node_memory_MemTotal_bytes{instance="192.168.1.20:9100"}'
+                    format:
+                      type: percent
+                      scale: 100
+                      options:
+                        maximumFractionDigits: 0
+                  - label: Temp
+                    query: 'max(node_hwmon_temp_celsius{instance="192.168.1.20:9100",chip="thermal_thermal_zone0"})'
+                    format:
+                      type: number
+                      suffix: " °C"
+                      options:
+                        maximumFractionDigits: 0
+                  - label: Up
+                    query: 'rate(node_network_transmit_bytes_total{instance="192.168.1.20:9100",device="enP7s7"}[5m])'
                     format:
                       type: bibyterate
                       options:
