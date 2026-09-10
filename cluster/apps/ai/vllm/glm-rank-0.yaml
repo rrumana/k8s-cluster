@@ -31,7 +31,7 @@ spec:
         - name: vllm
           # Build scripts/ai/build-mia-glm53.sh; pin registry digest before rollout.
           image: harbor.rcrumana.xyz/apps-private/vllm-glm53:exl3-1caea9a@sha256:09b431327c7b0dd937124a3ee8f13893d10ec2511052deeb3e68ed5b3cab7e26
-          command: [python, /launcher/launch.py]
+          command: [python3, /launcher/launch.py]
           securityContext:
             # Temporary, explicit RDMA pilot exception: host verbs device access.
             # No host PID/IPC namespace or host root filesystem mount.

@@ -60,6 +60,16 @@ class ManifestContracts(unittest.TestCase):
         self.assertEqual(container["livenessProbe"]["httpGet"]["path"], "/health")
         env = {e["name"]: e.get("value") for e in container["env"]}
         self.assertIn("\nQuery: ", env["RAG_EMBEDDING_QUERY_PREFIX"])
+        self.assertNotEqual(env.get("WEBUI_AUTH"), "false")
+        volumes = {volume["name"]: volume for volume in pod["volumes"]}
+        self.assertEqual(volumes["static"], {"name": "static", "emptyDir": {}})
+        static_init = next(item for item in pod["initContainers"] if item["name"] == "static-assets")
+        self.assertIn('"/writable-static/assets"', static_init["args"][0])
+        self.assertEqual(static_init["volumeMounts"], [
+            {"name": "static", "mountPath": "/writable-static"}])
+        self.assertIn(
+            {"name": "static", "mountPath": "/app/backend/open_webui/static", "subPath": "assets"},
+            container["volumeMounts"])
 
     def test_shared_services_and_secret_references(self):
         config = next(d["data"] for d in self.web if d["kind"] == "ConfigMap" and "VECTOR_DB" in d["data"])
@@ -67,6 +77,9 @@ class ManifestContracts(unittest.TestCase):
         self.assertEqual(config["QDRANT_PREFER_GRPC"], "false")
         self.assertEqual(config["ENABLE_PERSISTENT_CONFIG"], "false")
         self.assertEqual(config["ENABLE_DB_MIGRATIONS"], "false")
+        self.assertNotIn("WEBUI_AUTH", config)
+        self.assertEqual(config["PGSSLCERT"], "/data-ca/client.crt")
+        self.assertEqual(config["PGSSLKEY"], "/data-ca/client.key")
         self.assertEqual(config["WEBSOCKET_MANAGER"], "redis")
         self.assertEqual(len(config["REDIS_SENTINEL_HOSTS"].split(",")), 3)
         self.assertEqual(config["REDIS_SENTINEL_HOSTS"], config["WEBSOCKET_SENTINEL_HOSTS"])
@@ -76,6 +89,10 @@ class ManifestContracts(unittest.TestCase):
         self.assertIn("@ai:6379/0", secret["REDIS_URL"])
         self.assertIn("@ai:6379/1", secret["WEBSOCKET_REDIS_URL"])
         self.assertEqual(secret["RAG_OPENAI_API_KEY"], secret["RAG_EXTERNAL_RERANKER_API_KEY"])
+        data_ca = object_named(self.web, "ExternalSecret", "openwebui-data-ca")
+        data_ca_keys = {entry["secretKey"] for entry in data_ca["spec"]["data"]}
+        self.assertNotIn("client.crt", data_ca_keys)
+        self.assertNotIn("client.key", data_ca_keys)
 
     def test_serial_migration_minimal_secrets_and_bounded_wait(self):
         job = object_named(self.web, "Job", "openwebui-db-migrate")
@@ -115,6 +132,7 @@ class ManifestContracts(unittest.TestCase):
             self.assertEqual(volumes["draft"]["hostPath"], {
                 "path": "/var/lib/ai/models/GLM-5.3-Flash-DFlash2", "type": "Directory"})
             self.assertIn("exl3-1caea9a", pod["containers"][0]["image"])
+            self.assertIn("@sha256:", pod["containers"][0]["image"])
         service = object_named(self.inference, "Service", "vllm-glm")
         self.assertEqual(service["spec"]["selector"]["rank"], "0")
         for name, node in (("embedding", "spark-1"), ("reranker", "spark-2")):

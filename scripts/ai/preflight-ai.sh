@@ -64,7 +64,7 @@ check 'GB10/SM121 compute capability' bash -c "nvidia-smi --query-gpu=compute_ca
 if ((${#fabric_interfaces[@]} == 0)); then
   # The private links are addressed from these two documented /24s. Discovering
   # by address avoids baking a kernel-dependent ConnectX interface name in here.
-  mapfile -t fabric_interfaces < <(ip -4 -o addr show | awk '$4 ~ /^192\\.168\\.(100|101)\\./ {print $2}')
+  mapfile -t fabric_interfaces < <(ip -4 -o addr show | awk '$4 ~ /^192\.168\.(100|101)\./ {print $2}')
 fi
 if ((${#fabric_interfaces[@]} == 0)); then
   printf '%s\n' 'FAIL no fabric interface owns a 192.168.100.x or 192.168.101.x address' >&2
