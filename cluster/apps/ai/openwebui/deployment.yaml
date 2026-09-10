@@ -40,6 +40,23 @@ spec:
         fsGroup: 1000
         fsGroupChangePolicy: OnRootMismatch
       initContainers:
+        # Upstream rewrites files in STATIC_DIR at every startup. Populate a
+        # writable replacement from the image before mounting it over the
+        # root-owned image directory in the non-root application container.
+        - name: static-assets
+          image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.11.3
+          command: [python, -c]
+          args:
+            - |
+              import shutil
+              shutil.copytree(
+                  "/app/backend/open_webui/static", "/writable-static",
+                  dirs_exist_ok=True, symlinks=True)
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 128Mi}
+          volumeMounts:
+            - {name: static, mountPath: /writable-static}
         - name: trust-bundle
           image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.11.3
           command: [python, -c]
@@ -87,6 +104,9 @@ spec:
             timeoutSeconds: 5
           volumeMounts:
             - {name: appdata, mountPath: /app/backend/data}
+            - {name: static, mountPath: /app/backend/open_webui/static}
+            # Contains only trusted data-service CAs. PGSSLCERT/PGSSLKEY name
+            # intentionally absent optional paths so libpq avoids /root/.postgresql.
             - {name: data-ca, mountPath: /data-ca, readOnly: true}
             - {name: trust, mountPath: /trust, readOnly: true}
             - {name: tmp, mountPath: /tmp}
@@ -96,6 +116,8 @@ spec:
         - name: data-ca
           secret: {secretName: openwebui-data-ca}
         - name: trust
+          emptyDir: {}
+        - name: static
           emptyDir: {}
         - name: tmp
           emptyDir: {sizeLimit: 4Gi}

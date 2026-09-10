@@ -107,10 +107,12 @@ network:
   version: 2
   ethernets:
     enp1s0f1np1:
+      mtu: 9000
       dhcp4: false
       addresses:
         - ${qsfp_lane_0_cidr}
     enP2p1s0f1np1:
+      mtu: 9000
       dhcp4: false
       addresses:
         - ${qsfp_lane_1_cidr}
