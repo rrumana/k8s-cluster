@@ -207,7 +207,8 @@ class LauncherContracts(unittest.TestCase):
     def capture_launch(self, role, rank="0"):
         env = dict(SERVING_ROLE=role, NODE_RANK=rank, MODEL_PATH="/model", MODEL_REVISION="pin", DRAFT_MODEL_PATH="/draft", DRAFT_MODEL_REVISION="draft-pin", VLLM_HOST_IP="192.168.100.10", API_BIND_IP="192.168.1.19", NCCL_IB_HCA="rocep1s0f1", SERVED_MODEL_NAME="Qwen3-Reranker-0.6B")
         with patch.dict(os.environ, env, clear=True), patch.object(launcher, "verify_model"), patch.object(launcher, "resolve_gid", return_value="3"), patch.object(launcher.resource, "setrlimit"), patch.object(launcher.os, "execvp") as execute:
-            launcher.main()
+            with patch.object(launcher, "wait_for_rag"):
+                launcher.main()
             return execute.call_args.args[1]
 
     def test_dual_rail_requires_consistent_gid_and_exact_hca_names(self):

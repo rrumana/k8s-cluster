@@ -8,6 +8,27 @@ import os
 from pathlib import Path
 import resource
 import sys
+import time
+from urllib.error import URLError
+from urllib.request import urlopen
+
+
+def wait_for_rag():
+    # Pooling startup profiling temporarily consumes more memory than steady
+    # serving. Let the local companion settle before GLM takes its snapshot.
+    service = "qwen3-embedding" if os.environ["NODE_RANK"] == "0" else "qwen3-reranker"
+    endpoint = f"http://{service}.ai.svc.cluster.local:8000/health"
+    deadline = time.monotonic() + 900
+    while time.monotonic() < deadline:
+        try:
+            with urlopen(endpoint, timeout=5) as response:
+                if response.status == 200:
+                    time.sleep(5)
+                    return
+        except (URLError, TimeoutError, OSError):
+            pass
+        time.sleep(5)
+    raise RuntimeError("Local RAG companion did not become ready before GLM startup")
 
 
 def verify_model(directory, revision):
@@ -53,6 +74,7 @@ def main():
     args = ["vllm", "serve", os.environ["MODEL_PATH"]]
     if os.environ.get("SERVING_ROLE") == "glm":
         verify_model(os.environ["DRAFT_MODEL_PATH"], os.environ["DRAFT_MODEL_REVISION"])
+        wait_for_rag()
         # Privileged RDMA pilot permits raising the inherited containerd limit.
         resource.setrlimit(resource.RLIMIT_MEMLOCK, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
         configure_fabric()
@@ -98,8 +120,8 @@ def main():
             "--served-model-name", os.environ["SERVED_MODEL_NAME"],
             "--host", "0.0.0.0", "--port", "8000", "--runner", "pooling",
             "--dtype", "bfloat16", "--gpu-memory-utilization", "0.04",
-            "--max-model-len", "8192", "--max-num-seqs", "8",
-            "--max-num-batched-tokens", "8192", "--enforce-eager",
+            "--max-model-len", "4096", "--max-num-seqs", "8",
+            "--max-num-batched-tokens", "4096", "--enforce-eager",
         ]
         if os.environ["SERVING_ROLE"] == "reranker":
             args += [

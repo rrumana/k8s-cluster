@@ -92,6 +92,7 @@ def main() -> int:
             "messages": [{"role": "user", "content": "Compute 17 * 23. Return only the integer."}],
             "temperature": 0,
             "max_tokens": 8,
+            "chat_template_kwargs": {"enable_thinking": False},
         },
         api_key,
     )
