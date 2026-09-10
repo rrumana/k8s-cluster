@@ -2,6 +2,7 @@
 
 No downloads, package installation, or mutable upstream patches at pod startup.
 """
+import hashlib
 import ipaddress
 import json
 import os
@@ -11,9 +12,14 @@ import sys
 import time
 from urllib.error import URLError
 from urllib.request import urlopen
+from pair_barrier import synchronize
 
 
 def wait_for_rag():
+    # Optional companions must not become a hard dependency for primary chat.
+    # Enable only when both RAG Deployments are intentionally running.
+    if os.environ.get("WAIT_FOR_RAG", "false") != "true":
+        return
     # Pooling startup profiling temporarily consumes more memory than steady
     # serving. Let the local companion settle before GLM takes its snapshot.
     service = "qwen3-embedding" if os.environ["NODE_RANK"] == "0" else "qwen3-reranker"
@@ -129,6 +135,13 @@ def main():
                 '{"architectures":["Qwen3ForSequenceClassification"],"classifier_from_token":["no","yes"],"is_original_qwen3_reranker":true}',
                 "--chat-template", "/launcher/qwen3_reranker.jinja",
             ]
+    if os.environ.get("SERVING_ROLE") == "glm":
+        generation = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+        generation += ":" + os.environ["PAIR_GENERATION"]
+        generation += ":" + os.environ["MODEL_REVISION"] + ":" + os.environ["DRAFT_MODEL_REVISION"]
+        print("Waiting for matching GLM peer on the private fabric", flush=True)
+        synchronize(os.environ["NODE_RANK"], "192.168.100.10", "192.168.100.11", generation)
+        print("Matching GLM peer ready; starting the coupled engine", flush=True)
     os.execvp(args[0], args)
 
 

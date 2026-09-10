@@ -14,6 +14,7 @@ spec:
       labels: {app: qwen3-reranker, component: rag-inference}
       annotations: {linkerd.io/inject: disabled}
     spec:
+      enableServiceLinks: false
       serviceAccountName: vllm
       runtimeClassName: nvidia
       terminationGracePeriodSeconds: 30
@@ -29,7 +30,7 @@ spec:
         - name: vllm
           # Pooling uses the unmodified CUDA 13 base, not the GLM-specific overlay.
           image: harbor.rcrumana.xyz/proxy-dockerhub/vllm/vllm-openai:glm53-flash-arm64-cu130@sha256:905c02933be6021301db2dc284e24e3727467aa3a0f63b41d609885778a07bce
-          command: [python3, /launcher/launch.py]
+          command: [python3, -S, /launcher/launch.py]
           ports:
             - {name: http, containerPort: 8000}
           envFrom:
@@ -45,6 +46,8 @@ spec:
             - {name: HF_HOME, value: /cache/huggingface}
             - {name: VLLM_CACHE_ROOT, value: /cache/vllm}
             - {name: TORCHINDUCTOR_CACHE_DIR, value: /cache/torch}
+            - {name: TRITON_CACHE_DIR, value: /cache/triton}
+            - {name: TILELANG_CACHE_DIR, value: /cache/tilelang}
             - {name: TORCH_CUDA_ARCH_LIST, value: "12.1a"}
             - {name: FLASHINFER_CUDA_ARCH_LIST, value: "12.1a"}
             - {name: PYTORCH_CUDA_ALLOC_CONF, value: "expandable_segments:True"}

@@ -14,6 +14,7 @@ spec:
       labels: {app: vllm-glm, rank: "1"}
       annotations: {linkerd.io/inject: disabled}
     spec:
+      enableServiceLinks: false
       serviceAccountName: vllm
       runtimeClassName: nvidia
       hostNetwork: true
@@ -31,7 +32,7 @@ spec:
         - name: vllm
           # Build scripts/ai/build-mia-glm53.sh; pin registry digest before rollout.
           image: harbor.rcrumana.xyz/apps-private/vllm-glm53:exl3-1caea9a@sha256:09b431327c7b0dd937124a3ee8f13893d10ec2511052deeb3e68ed5b3cab7e26
-          command: [python3, /launcher/launch.py]
+          command: [python3, -S, /launcher/launch.py]
           securityContext:
             # Temporary, explicit RDMA pilot exception: host verbs device access.
             # No host PID/IPC namespace or host root filesystem mount.
@@ -43,6 +44,9 @@ spec:
           env:
             - {name: SERVING_ROLE, value: glm}
             - {name: NODE_RANK, value: "1"}
+            # Change identically on BOTH ranks for runtime/profile-only changes.
+            - {name: PAIR_GENERATION, value: "exl3-1caea9a-20260910-2"}
+            - {name: WAIT_FOR_RAG, value: "false"}
             - {name: VLLM_HOST_IP, value: "192.168.100.11"}
             - {name: API_BIND_IP, value: "192.168.1.20"}
             - {name: MODEL_PATH, value: /model}
@@ -102,19 +106,20 @@ spec:
             requests: {cpu: "12", memory: 100Gi, nvidia.com/gpu: "1"}
             limits: {memory: 110Gi, nvidia.com/gpu: "1"}
           startupProbe:
+            # -S skips image sitecustomize; a health probe must not load Torch.
             exec:
-              command: [python3, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8000/health', timeout=3).read()"]
+              command: [python3, -S, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8000/health', timeout=3).read()"]
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 360
           readinessProbe:
             exec:
-              command: [python3, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8000/health', timeout=3).read()"]
+              command: [python3, -S, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8000/health', timeout=3).read()"]
             periodSeconds: 10
             timeoutSeconds: 5
           livenessProbe:
             exec:
-              command: [python3, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8000/health', timeout=3).read()"]
+              command: [python3, -S, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8000/health', timeout=3).read()"]
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 6

@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -16,6 +17,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 AI = ROOT / "cluster/apps/ai"
+sys.path.insert(0, str(AI / "vllm"))
 spec = importlib.util.spec_from_file_location("launcher", AI / "vllm/launch.py")
 launcher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(launcher)
@@ -111,6 +113,7 @@ class ManifestContracts(unittest.TestCase):
         self.assertIn("time.monotonic() + 900", container["args"][0])
 
     def test_rank_placement_and_gpu_budget(self):
+        generations = []
         for rank in (0, 1):
             deploy = object_named(self.inference, "Deployment", f"vllm-glm-rank-{rank}")
             pod = deploy["spec"]["template"]["spec"]
@@ -119,7 +122,14 @@ class ManifestContracts(unittest.TestCase):
             self.assertTrue(pod["hostNetwork"])
             self.assertNotIn("hostPID", pod)
             self.assertNotIn("hostIPC", pod)
+            self.assertFalse(pod["enableServiceLinks"])
+            self.assertEqual(pod["containers"][0]["command"], ["python3", "-S", "/launcher/launch.py"])
+            if rank == 1:
+                for probe in ("startupProbe", "readinessProbe", "livenessProbe"):
+                    self.assertEqual(pod["containers"][0][probe]["exec"]["command"][:3], ["python3", "-S", "-c"])
             env = {e["name"]: e["value"] for e in pod["containers"][0]["env"]}
+            generations.append(env["PAIR_GENERATION"])
+            self.assertEqual(env["WAIT_FOR_RAG"], "false")
             self.assertEqual(env["VLLM_HOST_IP"], f"192.168.100.{10 + rank}")
             self.assertEqual(env["NCCL_NET"], "IB")
             self.assertEqual(env["NCCL_IB_DISABLE"], "0")
@@ -133,6 +143,7 @@ class ManifestContracts(unittest.TestCase):
                 "path": "/var/lib/ai/models/GLM-5.3-Flash-DFlash2", "type": "Directory"})
             self.assertIn("exl3-1caea9a", pod["containers"][0]["image"])
             self.assertIn("@sha256:", pod["containers"][0]["image"])
+        self.assertEqual(generations[0], generations[1])
         service = object_named(self.inference, "Service", "vllm-glm")
         self.assertEqual(service["spec"]["selector"]["rank"], "0")
         for name, node in (("embedding", "spark-1"), ("reranker", "spark-2")):
@@ -181,6 +192,11 @@ class ManifestContracts(unittest.TestCase):
 
 
 class LauncherContracts(unittest.TestCase):
+    def test_optional_rag_does_not_block_primary_chat(self):
+        with patch.dict(os.environ, {}, clear=True), patch.object(launcher, "urlopen") as fetch:
+            launcher.wait_for_rag()
+            fetch.assert_not_called()
+
     def test_revision_mismatch_fails(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -207,7 +223,7 @@ class LauncherContracts(unittest.TestCase):
     def capture_launch(self, role, rank="0"):
         env = dict(SERVING_ROLE=role, NODE_RANK=rank, MODEL_PATH="/model", MODEL_REVISION="pin", DRAFT_MODEL_PATH="/draft", DRAFT_MODEL_REVISION="draft-pin", VLLM_HOST_IP="192.168.100.10", API_BIND_IP="192.168.1.19", NCCL_IB_HCA="rocep1s0f1", SERVED_MODEL_NAME="Qwen3-Reranker-0.6B")
         with patch.dict(os.environ, env, clear=True), patch.object(launcher, "verify_model"), patch.object(launcher, "resolve_gid", return_value="3"), patch.object(launcher.resource, "setrlimit"), patch.object(launcher.os, "execvp") as execute:
-            with patch.object(launcher, "wait_for_rag"):
+            with patch.object(launcher, "wait_for_rag"), patch.object(launcher, "synchronize"), patch.dict(os.environ, {"PAIR_GENERATION": "test-generation"}):
                 launcher.main()
             return execute.call_args.args[1]
 

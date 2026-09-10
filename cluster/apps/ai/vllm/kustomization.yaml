@@ -15,6 +15,7 @@ configMapGenerator:
   - name: vllm-launcher
     files:
       - launch.py
+      - pair_barrier.py
       - qwen3_reranker.jinja
 labels:
   - pairs:
