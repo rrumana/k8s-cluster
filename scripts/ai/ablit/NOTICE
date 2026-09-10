@@ -1,0 +1,12 @@
+This downloader is derived from ablit/fetch_transplant.py in
+MiaAI-Lab/GLM-5.3-Flash-EXL3-2x-DGX-Sparks at commit
+1caea9a10b26ae93b88d08e82d1e7abb0dc45a42.
+
+Upstream recipe code is AGPL-3.0. The donor repository currently declares an
+MIT license, but model artifacts can also be subject to upstream model terms.
+Review those terms before redistribution.
+
+Directory contract: download into the `transplant` child of the directory used
+as `ABLIT_DIR`. For example, with `ABLIT_DIR=/var/lib/ai/models/GLM-5.3-Flash-ablit`,
+pass `--destination /var/lib/ai/models/GLM-5.3-Flash-ablit/transplant` and run
+the validator against that same `transplant` directory.
