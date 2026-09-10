@@ -96,6 +96,85 @@ direct GPU-allocation measurements. Nearly flat swap occupancy is distinct from
 zero swap activity. After the serving processes exited, available RAM recovered
 to approximately 116 GiB per host.
 
+## DeepSeek V4 Flash Vision-Exp
+
+The [immutable pilot pins](pilot-pins.json) identify the recipe, checkpoint,
+image, and deliberately conservative runtime settings. Both Sparks validated
+their local checkpoint. The complete offline startup patch chain passed before
+GPU activation, including the experimental reasoning-budget patch. The live
+unauthenticated `/v1/models` check returned 401; authenticated requests worked.
+
+Completed 80 matched requests plus 16 tight-cap diagnostics and three initial
+control probes. There were no transport/server failures or pod restarts in
+those passes. Three prose requests exhausted the 4096-token total allowance:
+the incident update at low/C1, low/C4, and high/C1. Each spent the entire
+allowance on reasoning and returned no answer. The traces show repeated
+drafting and word counting, not evidence of a parser failure.
+
+| Control | JSON correct at C1 | JSON correct at C4 |
+|---|---:|---:|
+| Off | 2/4 | 3/4 |
+| Low | 4/4 | 4/4 |
+| High | 4/4 | 4/4 |
+| High + 512 reasoning tokens | 4/4 | 4/4 |
+| High + 2048 reasoning tokens | 4/4 | 4/4 |
+| High + 64 reasoning tokens | 1/4 | 3/4 |
+
+Prose-only medians, four attempts per condition. Latencies below include
+unsuccessful attempts; they are not a successful-task completion score.
+
+| Control | C1 decode tok/s | C1 latency | C4 per-stream decode tok/s | C4 latency |
+|---|---:|---:|---:|---:|
+| Off | 36.86 | 10.88 s | 18.31 | 25.09 s |
+| Low | 51.14 | 61.70 s | 26.22 | 99.50 s |
+| High | 42.74 | 24.14 s | 19.87 | 55.89 s |
+| High + 512 | 37.06 | 20.24 s | 20.03 | 41.07 s |
+| High + 2048 | 37.55 | 21.26 s | 24.66 | 67.30 s |
+
+These total-token decode estimates include reasoning. Speculative acceptance
+depends on generated text, so changes in this column do not isolate a change
+in kernel speed. Effort names did not monotonically predict output length in
+this small pass. The opaque condition markers and single repetition preclude
+attributing every timing difference solely to the control value.
+
+Unlike GLM, the DeepSeek budget boundary was observable: the zero-budget probe
+returned no reasoning; all 16 tight-cap requests returned 63–64 retokenized
+reasoning tokens; the 512/2048 profiles stayed at or below their respective
+limits, with several stopping exactly at the boundary. These are retokenized
+counts, not a native API reasoning-token breakdown. One 64-token concurrent
+request continued its analysis in the **answer** channel after the forced
+boundary and failed JSON validation. A reasoning-channel cap is not a guarantee
+that the model immediately produces a clean or correct final answer.
+
+Low/C1 prose met the word ranges on two tasks, exceeded one, and returned no
+incident answer. The 512/C1 profile met three ranges; its incident update
+finished in 16.12 seconds and avoided unsupported assurances, but was only
+116 words against the requested 180–240. The fixed greedy sampling and total
+allowance differ from published model evaluations; these are measurements of
+this deployment/test configuration, not a general intelligence ranking.
+
+- [Main receipts](deepseek.json), [tight-cap receipts](deepseek-tight.json),
+  [initial control probes](deepseek-smoke.json).
+- Readable answers: [low/C1](deepseek-low-review.md),
+  [512-token cap/C1](deepseek-budget512-review.md).
+
+All six [byte-matched context checks](deepseek-context.json) passed:
+
+| Native DeepSeek prompt tokens | First request TTFT | Exact-repeat TTFT |
+|---:|---:|---:|
+| 13,214 | 8.55 s | 0.36 s |
+| 51,962 | 30.41 s | 0.52 s |
+| 77,794 | 46.11 s | 0.78 s |
+
+The two-image red/blue vision smoke also passed. It establishes basic native
+multi-image functionality, not OCR or broader vision quality.
+
+The runtime reported 80.04 GiB model allocation per rank, approximately
+9.54/9.49 GiB available for KV cache, and a 620,320-token KV pool. Its reported
+full-window concurrency is 2.37 at 262,144 tokens per request: a four-sequence
+scheduler limit does **not** mean four full 256K contexts fit simultaneously.
+Near-window request qualification and final host-memory statistics are pending.
+
 ## Deployment handling
 
 GLM is temporarily parked by setting both GitOps-managed rank replicas to zero
