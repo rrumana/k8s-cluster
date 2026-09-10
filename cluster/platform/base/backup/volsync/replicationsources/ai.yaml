@@ -70,28 +70,3 @@ spec:
       remoteRef:
         key: apps/ai/volsync-object-store
         property: AWS_SECRET_ACCESS_KEY
----
-apiVersion: volsync.backube/v1alpha1
-kind: ReplicationSource
-metadata:
-  name: openwebui-data-backup
-  namespace: ai
-spec:
-  sourcePVC: openwebui-data-replicated
-  trigger:
-    schedule: "5 7 * * *"
-  restic:
-    copyMethod: Snapshot
-    storageClassName: cephfs-replicated
-    cacheStorageClassName: ceph-block-app-replicated
-    volumeSnapshotClassName: ceph-filesystem-snap
-    repository: openwebui-data-backup-restic
-    pruneIntervalDays: 14
-    moverSecurityContext:
-      runAsUser: 1000
-      runAsGroup: 1000
-      fsGroup: 1000
-    retain:
-      daily: 7
-      weekly: 4
-      monthly: 3

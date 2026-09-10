@@ -1,0 +1,30 @@
+# Intentionally NOT included by kustomization.yaml. The installed controller
+# prepared an initial job even with spec.paused=true. Register only after the
+# object-store target is configured and backup scheduling is explicitly resumed.
+apiVersion: volsync.backube/v1alpha1
+kind: ReplicationSource
+metadata:
+  name: openwebui-data-backup
+  namespace: ai
+spec:
+  paused: true
+  sourcePVC: openwebui-data-replicated
+  trigger:
+    schedule: "5 7 * * *"
+  restic:
+    copyMethod: Snapshot
+    storageClassName: cephfs-replicated
+    cacheStorageClassName: ceph-block-app-replicated
+    # Appdata is RWX CephFS; the independent RBD metadata cache must be RWO.
+    cacheAccessModes: [ReadWriteOnce]
+    volumeSnapshotClassName: ceph-filesystem-snap
+    repository: openwebui-data-backup-restic
+    pruneIntervalDays: 14
+    moverSecurityContext:
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+    retain:
+      daily: 7
+      weekly: 4
+      monthly: 3
