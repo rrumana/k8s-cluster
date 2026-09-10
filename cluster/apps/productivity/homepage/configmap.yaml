@@ -948,6 +948,13 @@ data:
                       scale: 100
                       options:
                         maximumFractionDigits: 0
+                  - label: GPU
+                    query: 'max(DCGM_FI_DEV_GPU_UTIL{hostname="spark-1"}) / 100'
+                    format:
+                      type: percent
+                      scale: 100
+                      options:
+                        maximumFractionDigits: 0
                   - label: RAM
                     query: '1 - node_memory_MemAvailable_bytes{instance="192.168.1.19:9100"} / node_memory_MemTotal_bytes{instance="192.168.1.19:9100"}'
                     format:
@@ -962,12 +969,6 @@ data:
                       suffix: " °C"
                       options:
                         maximumFractionDigits: 0
-                  - label: Up
-                    query: 'rate(node_network_transmit_bytes_total{instance="192.168.1.19:9100",device="enP7s7"}[5m])'
-                    format:
-                      type: bibyterate
-                      options:
-                        maximumFractionDigits: 1
         - spark-2:
             icon: mdi-server
             href: https://grafana.rcrumana.xyz/d/fac67cfbe174d3ef53eb473d73d9212f/node-exporter-use-method-node?orgId=1&var-datasource=prometheus&var-cluster=&var-instance=192.168.1.20%3A9100
@@ -981,6 +982,13 @@ data:
                 metrics:
                   - label: CPU
                     query: 'rate(node_cpu_usage_seconds_total{node="spark-2"}[2m]) / on(node) kube_node_status_capacity{node="spark-2",resource="cpu",unit="core"}'
+                    format:
+                      type: percent
+                      scale: 100
+                      options:
+                        maximumFractionDigits: 0
+                  - label: GPU
+                    query: 'max(DCGM_FI_DEV_GPU_UTIL{hostname="spark-2"}) / 100'
                     format:
                       type: percent
                       scale: 100
@@ -1000,12 +1008,6 @@ data:
                       suffix: " °C"
                       options:
                         maximumFractionDigits: 0
-                  - label: Up
-                    query: 'rate(node_network_transmit_bytes_total{instance="192.168.1.20:9100",device="enP7s7"}[5m])'
-                    format:
-                      type: bibyterate
-                      options:
-                        maximumFractionDigits: 1
     - Portfolio:
         - Portfolio:
             icon: mdi-web
