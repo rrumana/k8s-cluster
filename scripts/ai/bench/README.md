@@ -90,3 +90,9 @@ separate from the eight-task score and do not establish general retrieval qualit
 synthetic PNG images. It verifies basic multi-image input and the answer, not
 OCR, document understanding, or vision quality. Both helpers use the same
 loopback endpoint and environment-only API credential as the main runner.
+
+`export.mjs <run-directory> <new-result.json>` exports text or context receipts
+without their duplicate SSE chunks. `host-summary.mjs <samples.jsonl>
+<start-ISO> <end-ISO> <verified-page-bytes> [new-result.json]` summarizes only the
+requested interval. Verify page size on the hosts with `getconf PAGESIZE`;
+exclude shutdown and download intervals from inference headroom summaries.

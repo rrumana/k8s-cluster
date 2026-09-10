@@ -4,8 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 const [directory,destination]=process.argv.slice(2);
 if(!directory||!destination)throw new Error('Usage: export.mjs run-directory new-result-file.json');
-const manifest=JSON.parse(fs.readFileSync(path.join(directory,'manifest.json')));
-const records=fs.readdirSync(directory).filter(n=>/^(off|low|high|max|budget-\d+)-c\d+-r\d+-/.test(n)&&n.endsWith('.json')).sort().map(n=>{
+const context=fs.existsSync(path.join(directory,'context-manifest.json'));
+const manifest=JSON.parse(fs.readFileSync(path.join(directory,context?'context-manifest.json':'manifest.json')));
+const pattern=context?/^context-\d+-(cold|warm)\.json$/:/^(off|low|high|max|budget-\d+)-c\d+-r\d+-.*\.json$/;
+const records=fs.readdirSync(directory).filter(n=>pattern.test(n)).sort().map(n=>{
   const {events,request,...r}=JSON.parse(fs.readFileSync(path.join(directory,n)));
   return {...r,request_controls:request?{max_tokens:request.max_tokens,temperature:request.temperature,top_p:request.top_p,chat_template_kwargs:request.chat_template_kwargs,reasoning_effort:request.reasoning_effort,thinking_token_budget:request.thinking_token_budget}:null};
 });

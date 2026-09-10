@@ -29,6 +29,27 @@ normally with no `length` termination. No model/pod restart during the pass.
 | Low effort | 4/4 | 4/4 |
 | High effort | 4/4 | 4/4 |
 
+Prose-only medians (four tasks per row):
+
+| Control | Concurrent requests | Approximate per-stream decode | End-to-end latency |
+|---|---:|---:|---:|
+| Off | 1 | 22.79 tok/s | 16.64 s |
+| Low | 1 | 23.55 tok/s | 20.56 s |
+| High | 1 | 23.58 tok/s | 23.11 s |
+| Off | 4 | 12.27 tok/s | 43.44 s |
+| Low | 4 | 12.73 tok/s | 35.48 s |
+| High | 4 | 12.21 tok/s | 43.34 s |
+
+Rates count total generated tokens, including reasoning, over the client-observed
+decode interval. Speculative chunks make these estimates, not exact kernel rates.
+Do not mix the much faster, shorter JSON answers into a prose-speed headline.
+Answer lengths differ, so latency changes are not purely reasoning overhead.
+The first pass suggests effort changes generation length more than prose decode
+speed; repetitions are needed before interpreting the smaller differences.
+Exact JSON success does not grade prose: several prose responses missed their
+requested word ranges, and one low-effort incident update invented an on-call
+notification and an assurance of no data corruption absent from the supplied facts.
+
 **Numeric reasoning caps are not qualified on this current GLM deployment.**
 The API accepted `thinking_token_budget`, but the 64-token probe produced
 151–319 retokenized reasoning tokens on several questions. That discrepancy
@@ -57,6 +78,22 @@ not a claim of broad long-context reasoning quality.
 | 12,743 | 8.25 s | 4.16 s |
 | 50,056 | 30.98 s | 5.11 s |
 | 74,931 | 46.58 s | 2.90 s |
+
+The [context receipts](glm-context.json) preserve the answers and native token
+usage. The [host summary](glm-hosts.json) uses 118 samples per host during the
+benchmark window, excluding the later shutdown and memory recovery.
+
+| Host | Minimum / median available RAM | Swap occupied, start → end | Swap read / written |
+|---|---:|---:|---:|
+| spark-1 | 7.15 / 7.78 GiB | 3.938 → 3.931 GiB | 19.91 / 0.004 MiB |
+| spark-2 | 9.86 / 10.33 GiB | 2.933 → 2.933 GiB | 0.17 / 0 MiB |
+
+Both kernels use 4096-byte pages, verified with `getconf PAGESIZE`. Memory PSI
+`avg10` briefly peaked at 0.79% on spark-1 during the largest cold-input check;
+spark-2 remained at zero. These are OS headroom and swap-I/O measurements, not
+direct GPU-allocation measurements. Nearly flat swap occupancy is distinct from
+zero swap activity. After the serving processes exited, available RAM recovered
+to approximately 116 GiB per host.
 
 ## Deployment handling
 
