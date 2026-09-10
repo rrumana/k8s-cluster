@@ -137,13 +137,12 @@ class ManifestContracts(unittest.TestCase):
         self.assertEqual(routes[0]["model_name"], "GLM-5.3-Flash")
         self.assertNotIn("llama-swap", config)
 
-    def test_references_resolve_and_staged_apps_remain_unregistered(self):
+    def test_references_resolve_and_staged_apps_are_registered(self):
         names = {d["metadata"]["name"] for d in self.apps}
         self.assertIn("valkey-ai", names)
         self.assertIn("openwebui", names)
-        self.assertNotIn("vllm", names)
-        # vLLM remains staged, but its withheld Application spec must be valid
-        # and point at the independently rendered manifests above.
+        self.assertIn("vllm", names)
+        # Inference is qualified separately from the public-chat cutover.
         for name, source_path in (("vllm", "cluster/apps/ai/vllm"),):
             application = yaml.safe_load(
                 (ROOT / f"cluster/platform/gitops/argocd/apps/{name}-app.yaml").read_text())
