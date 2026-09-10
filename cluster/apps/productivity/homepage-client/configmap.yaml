@@ -179,6 +179,7 @@ data:
             description: AI chat frontend
             namespace: ai
             app: openwebui
+            podSelector: app=openwebui
         - Vaultwarden:
             icon: vaultwarden.png
             href: https://vault.rcrumana.xyz

@@ -20,6 +20,7 @@ class SparkDashboardTests(unittest.TestCase):
                 self.assertNotIn("LibreChat", service_cards)
                 chat = service_cards["OpenWebUI"]
                 self.assertEqual(chat["app"], "openwebui")
+                self.assertEqual(chat["podSelector"], "app=openwebui")
                 self.assertEqual(chat["namespace"], "ai")
                 self.assertEqual(chat["href"], "https://chat.rcrumana.xyz")
                 self.assertEqual(chat["icon"], "open-webui.png")
@@ -45,7 +46,7 @@ class SparkDashboardTests(unittest.TestCase):
                     if name == "homepage":
                         self.assertIn('device="enP7s7"', metrics["Up"]["query"])
                 deployment = yaml.safe_load((directory / "deployment.yaml").read_text())
-                self.assertEqual(deployment["spec"]["template"]["metadata"]["annotations"]["homepage.rcrumana.xyz/config-revision"], "2026-09-10-spark-node-row")
+                self.assertEqual(deployment["spec"]["template"]["metadata"]["annotations"]["homepage.rcrumana.xyz/config-revision"], "2026-09-10-spark-row-openwebui-status")
 
 
 if __name__ == "__main__":

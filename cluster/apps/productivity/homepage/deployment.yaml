@@ -18,7 +18,7 @@ spec:
   template:
     metadata:
       annotations:
-        homepage.rcrumana.xyz/config-revision: "2026-09-10-spark-node-row"
+        homepage.rcrumana.xyz/config-revision: "2026-09-10-spark-row-openwebui-status"
         linkerd.io/inject: enabled
       labels:
         app: homepage
