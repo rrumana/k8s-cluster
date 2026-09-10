@@ -95,6 +95,12 @@ def main():
     args = ["vllm", "serve", os.environ["MODEL_PATH"]]
     if os.environ.get("SERVING_ROLE") == "glm":
         verify_model(os.environ["DRAFT_MODEL_PATH"], os.environ["DRAFT_MODEL_REVISION"])
+        if os.environ.get("ABLIT", "0") != "0":
+            if os.environ.get("ABLIT") != "1" or os.environ.get("ABLIT_METHOD") != "transplant":
+                raise ValueError("Only explicit, validated ABLIT=1 / transplant is supported")
+            from verify_ablit import validate
+            validate(Path(os.environ["ABLIT_DIR"]) / "transplant")
+            print("Pinned ablit transplant verified; stock disk weights remain unchanged", flush=True)
         wait_for_rag()
         # Privileged RDMA pilot permits raising the inherited containerd limit.
         resource.setrlimit(resource.RLIMIT_MEMLOCK, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))

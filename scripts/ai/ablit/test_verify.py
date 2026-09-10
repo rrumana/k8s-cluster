@@ -61,6 +61,14 @@ class VerifyAblitTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "linked"):
             verify.validate(self.root)
 
+    def test_symlink_manifest_rejected(self):
+        self.populate()
+        path = self.root / "MANIFEST.json"
+        target = self.root / "manifest-target.json"
+        path.replace(target); path.symlink_to(target)
+        with self.assertRaisesRegex(RuntimeError, "non-symlink"):
+            verify.validate(self.root)
+
     def test_wrong_revision_rejected(self):
         self.populate()
         (self.root / ".ready").write_text("main\n")

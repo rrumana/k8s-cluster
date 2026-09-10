@@ -92,3 +92,19 @@ Primary evidence: [Mia pinned recipe](https://github.com/MiaAI-Lab/GLM-5.3-Flash
 Those external benchmarks are not matched to our corpus or evidence of unchanged
 general model quality. Existing fused MoE, right-sized workspaces, prefix cache,
 FP8 KV, dual-rail RDMA and DFlash are already enabled, not new speedups.
+
+## Abliteration artifact provenance
+
+`scripts/ai/ablit/download.py` fetches only layers 15–45 `o_proj` tensors from
+`dealignai/GLM-5.3-Flash-UNCENSORED-NVFP4` revision
+`f75389c0919bd6d3abd4f08c7a0f22545edc95d7`, using validated HTTP ranges.
+Both hosts have the same 31 hash-validated BF16 tensors under
+`/var/lib/ai/models/GLM-5.3-Flash-ablit/transplant`. The launch-time validator
+checks the pinned donor, complete layer set, sizes and hashes before rendezvous.
+Runtime mounts are read-only. `ABLIT=0` restores stock weights on the next
+coordinated pair restart. The donor card warns that low effort deliberately
+retains some refusals; this is not a guarantee of any particular response.
+
+The edit replaces existing tensors: the 2.5 GiB artifact download is not an
+extra permanent 2.5 GiB GPU model on each host. Loading/copying the donor does
+have transient CPU/GPU costs, which need inclusion in restart observations.

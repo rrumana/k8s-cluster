@@ -24,14 +24,17 @@ def validate(root, require_ready=True):
     if require_ready and (marker.is_symlink() or not marker.is_file()
                           or marker.read_text().strip() != REVISION):
         fail("missing or mismatched .ready donor revision")
+    manifest_path = root / "MANIFEST.json"
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        fail("MANIFEST.json must be a regular non-symlink file")
     try:
-        manifest = json.loads((root / "MANIFEST.json").read_text())
+        manifest = json.loads(manifest_path.read_text())
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         fail(f"unreadable MANIFEST.json: {exc}")
     if manifest.get("schema") != 1 or manifest.get("donor") != DONOR or manifest.get("donor_sha") != REVISION:
         fail("manifest identity/schema mismatch")
     entries = manifest.get("layers")
-    if not isinstance(entries, dict) or {int(k) for k in entries} != LAYERS:
+    if not isinstance(entries, dict) or set(entries) != {str(layer) for layer in LAYERS}:
         fail("manifest must contain exactly layers 15-45")
     for layer in sorted(LAYERS):
         info = entries[str(layer)]

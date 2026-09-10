@@ -26,6 +26,7 @@ configMapGenerator:
     files:
       - launch.py
       - pair_barrier.py
+      - verify_ablit.py
       - qwen3_reranker.jinja
 labels:
   - pairs:

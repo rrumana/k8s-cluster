@@ -45,7 +45,7 @@ spec:
             - {name: SERVING_ROLE, value: glm}
             - {name: NODE_RANK, value: "1"}
             # Change identically on BOTH ranks for runtime/profile-only changes.
-            - {name: PAIR_GENERATION, value: "exl3-adaptive-500k-11g5-20260910-1"}
+            - {name: PAIR_GENERATION, value: "exl3-adaptive-ablit-500k-11g5-20260910-1"}
             # Fixed per-rank KV budget; companion headroom must be load-tested.
             - {name: GLM_MAX_MODEL_LEN, value: "500000"}
             - {name: GLM_KV_CACHE_BYTES, value: "12348030976"}
@@ -107,7 +107,11 @@ spec:
             # An absent, immutable path prevents stale cache overrides.
             - {name: GLM53_ADAPTIVE_K_FILE, value: /launcher/adaptive-override-disabled.json}
             - {name: GLM53_DENSE_FP8, value: "off"}
-            - {name: ABLIT, value: "0"}
+            - {name: ABLIT, value: "1"}
+            - {name: ABLIT_METHOD, value: transplant}
+            - {name: ABLIT_DIR, value: /ablit}
+            - {name: ABLIT_LAYERS, value: "15-45"}
+            - {name: ABLIT_INCLUDE_MTP, value: "1"}
           resources:
             requests: {cpu: "12", memory: 100Gi, nvidia.com/gpu: "1"}
             limits: {memory: 110Gi, nvidia.com/gpu: "1"}
@@ -132,6 +136,7 @@ spec:
           volumeMounts:
             - {name: model, mountPath: /model, readOnly: true}
             - {name: draft, mountPath: /draft, readOnly: true}
+            - {name: ablit, mountPath: /ablit, readOnly: true}
             - {name: cache, mountPath: /cache}
             - {name: rdma, mountPath: /dev/infiniband}
             - {name: shm, mountPath: /dev/shm}
@@ -143,6 +148,8 @@ spec:
           hostPath: {path: /var/lib/ai/models/GLM-5.3-Flash-DFlash2, type: Directory}
         - name: cache
           hostPath: {path: /var/lib/ai/cache/glm, type: DirectoryOrCreate}
+        - name: ablit
+          hostPath: {path: /var/lib/ai/models/GLM-5.3-Flash-ablit, type: Directory}
         - name: rdma
           hostPath: {path: /dev/infiniband, type: Directory}
         - name: shm
