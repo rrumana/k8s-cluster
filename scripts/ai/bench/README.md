@@ -100,3 +100,17 @@ exclude shutdown and download intervals from inference headroom summaries.
 `review.mjs <run-directory> low-c1-r1 <new-review.md>` renders all eight task
 questions, rubrics, answers, returned reasoning, and receipts for human review
 of one condition. It does not assign an automated prose-quality score.
+
+`capacity.mjs <family> <target-prompt-tokens> <new-result.json> --execute`
+qualifies one near-window request using the same event-reduction question.
+It sizes irrelevant padding with the active tokenizer, leaves 2048 tokens for
+completion, and checks both the answer and actual native prompt count. Unlike
+`context.mjs`, this is **not** a byte-identical cross-model speed comparison:
+its purpose is to verify usable capacity near each configured window. A pass
+does not establish broad long-context reasoning or retrieval quality.
+
+Offline checks for the helpers and checkpoint preparation:
+
+```bash
+node --test scripts/ai/bench/run.test.mjs scripts/ai/bench/capacity.test.mjs scripts/ai/pilots/download-model.test.mjs
+```
