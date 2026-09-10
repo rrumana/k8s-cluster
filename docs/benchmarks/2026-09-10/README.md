@@ -209,11 +209,60 @@ are not a four-long-request load-test result.
 
 Unauthenticated `/v1/models` returned 401. All three [control probes](qwen-smoke.json)
 answered the scheduling question correctly: off returned no reasoning,
-budget zero returned no reasoning, and budget 64 returned 63 retokenized
-reasoning tokens. First-use JIT compilation appeared in the smoke logs, so
+budget zero returned no reasoning, and budget 64 returned 63 native reasoning
+tokens (retokenization agreed). First-use JIT compilation appeared in the smoke logs, so
 their latency is diagnostic rather than a headline performance result.
 
-The full matched matrix and companion checks are in progress.
+All 80 [main requests](qwen.json) completed without transport/server failures
+or pod restarts. All **40 JSON answers were exact**, including thinking off.
+Six prose attempts hit the 4096-token total allowance: low incident/C1,
+low cache/C4, low incident/C4, high incident/C1, high maintenance/C1, and high
+incident/C4. Those failures returned no final answer, spending the allowance
+on reasoning. Manual drafting/word-counting is visible in the incident traces;
+this is not evidence of a parser split failure.
+
+Prose-only medians, including unsuccessful attempts:
+
+| Control | C1 decode tok/s | C1 latency | C4 per-stream decode tok/s | C4 latency |
+|---|---:|---:|---:|---:|
+| Off | 42.99 | 8.46 s | 29.39 | 13.24 s |
+| Low | 53.11 | 21.34 s | 42.36 | 64.69 s |
+| High (xhigh) | 55.24 | 59.16 s | 38.37 | 71.71 s |
+| High + 512 | 53.24 | 15.30 s | 33.63 | 23.90 s |
+| High + 2048 | 53.33 | 41.30 s | 37.93 | 61.82 s |
+
+The actual four-request prose-batch total-token throughputs were 97.09, 119.30,
+123.97, 110.71, and 133.26 tok/s respectively. These are measured batch-wall-clock
+rates, not sums of per-stream rates and not a successful-task throughput score.
+
+Qwen supplies native reasoning-token accounting. Across all main requests,
+the 512 profile ranged from 125–511 reasoning tokens and the 2048 profile from
+125–2047. Thinking off returned zero throughout. The numeric boundary is
+observable, but **forcing it is not a guarantee of a clean final answer**.
+
+Single-request prose rubric review:
+
+- [Off](qwen-off-review.md): three answers met word ranges, but the incident
+  invented data-integrity assurances and the maintenance answer omitted several
+  operational safeguards. The cache answer was too long and missed the distinction
+  between existing swap occupancy and current swap I/O.
+- [Low](qwen-low-review.md): three in-range final answers; the incident returned
+  none. Cache and maintenance still contained operational overstatements, including
+  guaranteed OOM and incorrect anti-affinity/failover reasoning.
+- [512](qwen-budget512-review.md): only the cache response was clean, complete,
+  and in range. The incident was short. Model choice ended mid-sentence despite
+  `finish_reason=stop`. The maintenance answer exposed numbered word-counting
+  analysis after the forced boundary; its nominal word count is not a valid answer.
+- [2048](qwen-budget2048-review.md): all four final answers were clean, three
+  met word ranges, and maintenance improved substantially. The incident was still
+  short. The math was correct, but one phrase incorrectly called B's prompt/tool
+  overhead larger; the explicit Git-reviewed rollout/rollback requirement was
+  still omitted from maintenance.
+
+These are observations from one pass with different opaque condition markers,
+not a causal quality score or a general coding-agent ranking. The 2048 pass
+resolved the severe 512/C1 leakage/incompleteness in this corpus, at higher latency.
+The tight-cap, context, vision, and final memory checks are in progress.
 
 ## Deployment handling
 
