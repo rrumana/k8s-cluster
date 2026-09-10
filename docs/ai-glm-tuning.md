@@ -92,6 +92,15 @@ without measuring companion loads. Neither Jellyfin nor Immich-ML was moved.
 A post-load two-image red/blue vision check passed in 9.04 s; that isolated
 vision smoke used thinking off, not the reasoning-enabled comparison profile.
 
+The gateway smoke initially exposed LiteLLM rejecting top-level
+`reasoning_effort` for its unknown custom OpenAI model name. The per-model
+`allowed_openai_params: [reasoning_effort]` fix rolled out through GitOps in
+`35f7303`. A subsequent low-effort tool-call request (also setting native chat
+template effort) returned the expected `get_weather` call for Portland, Oregon,
+in 4.151 s, 177 prompt / 14 completion tokens. Both gateway replicas and both
+GLM ranks were healthy; GLM ranks retained zero restarts. This does not exercise
+human browser sessions or prove general tool-use accuracy.
+
 Receipts are in [the tuning benchmark directory](benchmarks/2026-09-10/glm-tuning/).
 
 ## Companion budget and acceptance gates
@@ -173,6 +182,25 @@ Primary evidence: [Mia pinned recipe](https://github.com/MiaAI-Lab/GLM-5.3-Flash
 Those external benchmarks are not matched to our corpus or evidence of unchanged
 general model quality. Existing fused MoE, right-sized workspaces, prefix cache,
 FP8 KV, dual-rail RDMA and DFlash are already enabled, not new speedups.
+
+The linked repository's name says NVFP4, but its recommended profile is **EXL3
+target weights with FP8 KV**. Its optional FP4 KV profile reports about 7.8M
+logical tokens versus 4.6–4.7M for FP8, with a precision tradeoff and lower C6
+aggregate throughput in its table (48.3 versus 64.4 tokens/s). NVFP4 weights
+and NVFP4 KV are independent choices; neither nominal bit width alone nor the
+repository name proves faster serving. The author recommends EXL3 weights on
+this hardware and says the NVFP4 weight path has received less speed tuning.
+
+Port this as a separately pinned image/profile, not a few environment flags:
+NoPE layout, indexer, page alignment, DCP coordinates and recurrent KDA replay
+must agree. Keep the Kubernetes host-network/RDMA, paired startup and local
+models pattern, and reserve explicit cache bytes. Kubernetes is not an
+intrinsic barrier to these runtime optimizations. The target checkpoint pin
+matches the existing EXL3 download, so a full target download is not required.
+Use the measured cache-efficiency gain first to recover companion headroom,
+then qualify larger contexts, concurrency and long-context quality. The
+external million-token retry reused prefix cache; it is not a successful cold
+million-token prefill benchmark. No compact-cache image was deployed here.
 
 ## Abliteration artifact provenance
 
