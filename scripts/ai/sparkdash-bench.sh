@@ -151,6 +151,8 @@ async function localFetch(endpoint, options, signal) {
   });
 }
 async function streamRequest(body) {
+  // Compare visible prose/code, not the server's default high-effort thinking.
+  body.chat_template_kwargs = { enable_thinking: false };
   const started = performance.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -235,11 +237,12 @@ async function decodeCase(model, kind, concurrency) {
   }
   for (const [kind, concurrency] of decodeCases) results.push(await decodeCase(model, kind, concurrency));
   const report = { schema: 1, started_at: runStartedAt, completed_at: nowIso(), phase, audited_sparkdash_commit: auditedCommit,
-    target: 'loopback-only (redacted)', model, limits: { max_context_target_tokens: Math.max(...prefillTargets), max_decode_tokens: MAX_DECODE_TOKENS, request_timeout_ms: REQUEST_TIMEOUT_MS }, results };
+    target: 'loopback-only (redacted)', model, thinking: false, limits: { max_context_target_tokens: Math.max(...prefillTargets), max_decode_tokens: MAX_DECODE_TOKENS, request_timeout_ms: REQUEST_TIMEOUT_MS }, results };
   const destination = path.join(outputDir, `sparkdash-${phase}-${nowIso().replace(/[:.]/g, '-')}.json`);
   fs.writeFileSync(destination, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
   fs.chmodSync(destination, 0o600);
   console.log(destination);
+  if (results.some(r => r.error || r.streams?.some(s => s.error))) process.exitCode = 1;
 })().catch(() => fail('benchmark failed'));
 NODE
 }

@@ -72,8 +72,11 @@ settings, GPU clocks/power policy, and whether another workload was present.
 scripts/ai/sparkdash-bench.sh run extended --execute
 ```
 
-The runner has a fixed five-minute per-request timeout. `baseline` makes four
-short prefill requests and four decode waves (two at concurrency 1, two at 4).
+The runner has a fixed five-minute per-request timeout. Thinking is explicitly
+disabled to measure visible prose/code rather than the server's default reasoning
+mode. It returns a nonzero exit status if any measured request fails and still
+writes the redacted report. `baseline` makes four short prefill requests and
+four decode waves (two at concurrency 1, two at 4).
 `extended` makes two sequential 64k prefill requests. It has no loops over
 models, no automatic retries, no 300k sweep, and no GPU stress mode.
 

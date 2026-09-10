@@ -113,6 +113,8 @@ def main() -> int:
             assert result.returncode == 0, result.stderr
             assert TOKEN not in result.stdout + result.stderr
             assert auth_headers and all(value == f"Bearer {TOKEN}" for value in auth_headers)
+            assert all(body["chat_template_kwargs"] == {"enable_thinking": False}
+                       for endpoint, body in requests if endpoint == "/v1/chat/completions")
             prefill = [body for endpoint, body in requests if endpoint == "/v1/chat/completions" and body["max_tokens"] == 8]
             assert len(prefill) == 4
             assert prefill[0]["messages"][0]["content"] == prefill[1]["messages"][0]["content"]

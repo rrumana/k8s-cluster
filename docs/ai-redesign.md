@@ -72,6 +72,12 @@ before fixing workload limits or sharing the remaining GPU claim with Immich ML
 or Jellyfin. No model download, pip install, or network-fetched patch runs
 during pod startup.
 
+The provisional per-Spark requests are 100Gi/12 CPU for GLM and 3Gi/1 CPU for
+one Qwen server, with respective memory limits of 110Gi and 6Gi. GPU fractions
+are 0.82 and 0.04. A cgroup limit can OOM-kill a process; it does not instruct
+vLLM to shrink its loaded weights or KV allocation. These values require live
+peak-memory qualification before increasing concurrency or adding GPU tenants.
+
 ### Fabric and failure behavior
 
 | Rail | HCA / interface | spark-1 | spark-2 |
@@ -232,6 +238,29 @@ backup gap. Ceph/Postgres replication is not a substitute for tested backups.
 
 ## Validation and acceptance gates
 
+### Active host preparation (2026-09-10)
+
+Downloads run as the unprivileged `rcrumana` user in the system-level transient
+`ai-model-download.service` on both Sparks. The pinned full image build runs in
+`ai-mia-build.service` on spark-1. They survive SSH disconnects, but are not
+boot-enabled services and do not automatically deploy or publish anything.
+Inspect them with:
+
+```sh
+ssh rcrumana@192.168.1.19 'systemctl status ai-model-download ai-mia-build --no-pager'
+ssh rcrumana@192.168.1.20 'systemctl status ai-model-download --no-pager'
+ssh rcrumana@192.168.1.19 'journalctl -u ai-mia-build -n 40 --no-pager'
+ssh rcrumana@192.168.1.20 'journalctl -u ai-model-download -n 20 --no-pager'
+```
+
+The build inputs are `/var/lib/ai/source/k8s-build` on spark-1; the downloader
+and its pinned Hugging Face CLI v1.31.0 environment are under `/var/lib/ai/tools`
+on both hosts. Completed downloads must pass the `.ready` checks before rollout.
+Completed builds still need publication and manifest digest pinning. No registry
+administrator credentials were installed on either Spark.
+
+### Offline and live checks
+
 Offline checks:
 
 ```sh
@@ -239,6 +268,7 @@ python -m pip install -r scripts/tests/requirements-ai.txt
 python -m unittest discover -s scripts/tests -p test_ai_redesign.py -v
 bash scripts/ai/tests/test-download-models.sh
 python3 scripts/ai/tests/test-smoke-ai-inference.py
+python3 scripts/ai/tests/test-sparkdash-bench.py
 node scripts/check-renovate-coverage.mjs
 git diff --check
 ```
