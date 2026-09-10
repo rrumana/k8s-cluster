@@ -1,0 +1,1033 @@
+{
+  "manifest": {
+    "recipe": "qwen-tight",
+    "family": "qwen",
+    "profiles": [
+      "budget-64"
+    ],
+    "profile_bodies": {
+      "budget-64": {
+        "reasoning_effort": "xhigh",
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        "thinking_token_budget": 64
+      }
+    },
+    "concurrency": [
+      1,
+      4
+    ],
+    "repeats": 1,
+    "max_tokens": 4096,
+    "cases": [
+      "prose-cache",
+      "prose-incident",
+      "prose-model-choice",
+      "prose-change-review",
+      "json-extraction",
+      "json-schedule",
+      "json-placement",
+      "json-event-reduction"
+    ],
+    "corpus_sha256": "f9674375670ed8de9af4c86bd3dfd2d1329798171012431053e2df58036ea4ea",
+    "model": "qwen3.8-flash-next",
+    "started": "2026-09-10T22:31:11.021Z",
+    "recipe_revision": "d2ae28a9bedd6f063ee230d616bb320bd54a8f50",
+    "cache_policy": "prefix caching left enabled; fixed per-condition system marker prevents cross-condition prefix reuse; warmup excluded",
+    "temperature": 0,
+    "note": "No constrained decoding; JSON obedience scored separately. Prose needs human review. Retokenized channel counts are estimates, not native usage."
+  },
+  "records": [
+    {
+      "id": "budget-64-c1-r1-json-event-reduction",
+      "case_id": "json-event-reduction",
+      "kind": "json",
+      "profile": "budget-64",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 340,
+        "total_tokens": 826,
+        "completion_tokens": 486,
+        "completion_tokens_details": {
+          "reasoning_tokens": 63
+        }
+      },
+      "finish_reason": "stop",
+      "answer": "\":3},\n{\"id\":\"e3\",\"seq\":3,\"op\":\"put\",\"key\":\"a\",\"value\":7},\n{\"id\":\"e2\",\"seq\":2,\"op\":\"put\",\"key\":\"b\",\"value\":5},\n{\"id\":\"e3\",\"seq\":3,\"op\":\"put\",\"key\":\"a\",\"value\":99},\n{\"id\":\"e6\",\"seq\":6,\"op\":\"put\",\"key\":\"c\",\"value\":4},\n{\"id\":\"e5\",\"seq\":5,\"op\":\"put\",\"key\":\"b\",\"value\":2}\n]\n\nTask: First discard duplicate event IDs, keeping their first occurrence. Process remaining events in ascending seq order. put replaces key value, delete removes. Return JSON with state final key/value object, applied_ids in processing order, duplicate_ids unique duplicate IDs alphabetically, sum sum final values.\n\nDuplicate IDs: e3 appears twice. Keep first occurrence in input order: first e3 is third event: seq3 value7. Second e3 duplicate discard. duplicate_ids unique duplicate IDs alphabetically: [\"e3\"].\n\nRemaining events after dedupe: e4 seq4 delete b, e1 seq1 put a 3, e3 seq3 put a 7, e2 seq2 put b 5, e6 seq6 put c 4, e5 seq5 put b 2.\nProcess ascending seq: seq1 e1 put a=3; seq2 e2 put b=5; seq3 e3 put a=7; seq4 e4 delete b; seq5 e5 put b=2; seq6 e6 put c=4.\nFinal state: a=7, b=2, c=4. sum=13. applied_ids processing order: [\"e1\",\"e2\",\"e3\",\"e4\",\"e5\",\"e6\"]. duplicate_ids [\"e3\"].\n\nNeed output only JSON exactly. Ensure no markdown. Could include keys state, applied_ids, duplicate_ids, sum. JSON valid. final.",
+      "reasoning": "We need answer user's request. Need produce final JSON only no markdown. Need solve carefully.\n\nInput events:\n[\n{\"id\":\"e4\",\"seq\":4,\"op\":\"delete\",\"key\":\"b\"},\n{\"id\":\"e1\",\"seq\":1,\"op\":\"put\",\"key\":\"a\",\"",
+      "elapsed_ms": 9572.174905000007,
+      "ttft_ms": 363.43999800000165,
+      "time_to_first_answer_ms": 1490.4264300000068,
+      "reasoning_duration_ms": 1068.4509249999974,
+      "answer_duration_ms": 8022.661240999994,
+      "decode_tokens_per_s": 53.00750557108365,
+      "end_to_end_tokens_per_s": 50.77216043619709,
+      "validation": {
+        "truncated": false,
+        "words": 168,
+        "valid_json": false,
+        "exact_pass": false
+      },
+      "reasoning_tokens_native": 63,
+      "reasoning_tokens_retokenized": 63,
+      "answer_tokens_retokenized": 421,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": 64,
+        "native_budget_within_limit": true,
+        "budget_accounting": "native-count"
+      },
+      "answer_decode_tokens_per_s_estimate": 52.351705672623986,
+      "reasoning_decode_tokens_per_s_estimate": 58.02793422636623,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        "reasoning_effort": "xhigh",
+        "thinking_token_budget": 64
+      }
+    },
+    {
+      "id": "budget-64-c1-r1-json-extraction",
+      "case_id": "json-extraction",
+      "kind": "json",
+      "profile": "budget-64",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 261,
+        "total_tokens": 408,
+        "completion_tokens": 147,
+        "completion_tokens_details": {
+          "reasoning_tokens": 63
+        }
+      },
+      "finish_reason": "stop",
+      "answer": "\n\n{\"incident_id\":\"NET-17\",\"start_utc\":\"2026-09-10T14:03:00Z\",\"end_utc\":\"2026-09-10T14:09:00Z\",\"duration_seconds\":360,\"affected_services\":[\"search\",\"uploads\"],\"confirmed_data_loss\":null,\"cause\":null}",
+      "reasoning": "We need answer user's request. Need produce final JSON only. Need compute duration: 14:03 to 14:09 = 6 min = 360 seconds. incident_id NET-17. start_utc 2026-09-10T1",
+      "elapsed_ms": 2806.884294000003,
+      "ttft_ms": 319.05423999999766,
+      "time_to_first_answer_ms": 1504.956422000003,
+      "reasoning_duration_ms": 1128.9366040000023,
+      "answer_duration_ms": 1301.8631619999942,
+      "decode_tokens_per_s": 58.687207116267324,
+      "end_to_end_tokens_per_s": 52.37123607632393,
+      "validation": {
+        "truncated": false,
+        "words": 1,
+        "valid_json": true,
+        "exact_pass": true
+      },
+      "reasoning_tokens_native": 63,
+      "reasoning_tokens_retokenized": 63,
+      "answer_tokens_retokenized": 82,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": 64,
+        "native_budget_within_limit": true,
+        "budget_accounting": "native-count"
+      },
+      "answer_decode_tokens_per_s_estimate": 62.218520628207436,
+      "reasoning_decode_tokens_per_s_estimate": 54.918938566013466,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        "reasoning_effort": "xhigh",
+        "thinking_token_budget": 64
+      }
+    },
+    {
+      "id": "budget-64-c1-r1-json-placement",
+      "case_id": "json-placement",
+      "kind": "json",
+      "profile": "budget-64",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 278,
+        "total_tokens": 828,
+        "completion_tokens": 550,
+        "completion_tokens_details": {
+          "reasoning_tokens": 63
+        }
+      },
+      "finish_reason": "stop",
+      "answer": " 14, encoder 8, worker 10. api-a and api-b must be on different nodes. indexer must be on spark-1; encoder must be on spark-2. Neither node may exceed 24. Return only JSON with keys feasible, placements, used_gib, remaining_gib. placements maps every workload name to its node. To break the only naming tie, put api-a on spark-1. used_gib and remaining_gib each map spark-1 and spark-2 to integers. Do not count reserves again; no markdown.\n\nNeed determine feasible placement. Nodes spark-1, spark-2 capacity 24 each. Fixed: indexer 14 on spark-1, encoder 8 on spark-2. api-a and api-b different nodes. Tie break api-a on spark-1, so api-b on spark-2. Remaining worker 10 can be placed on either? Need check capacities.\n\nspark-1 currently indexer 14 + api-a 6 =20. Remaining 4. spark-2 currently encoder 8 + api-b 6 =14. Remaining 10. worker 10 fits only spark-2 exactly. So placements: api-a spark-1, api-b spark-2, indexer spark-1, encoder spark-2, worker spark-2. used spark-1 20, spark-2 24. remaining spark-1 4, spark-2 0. feasible true.\n\nNeed output JSON only. Ensure keys exactly. Maybe feasible boolean true. placements all workload names. used_gib and remaining_gib integers. No markdown. final only JSON.\n\n\n{\n  \"feasible\": true,\n  \"placements\": {\n    \"api-a\": \"spark-1\",\n    \"api-b\": \"spark-2\",\n    \"indexer\": \"spark-1\",\n    \"encoder\": \"spark-2\",\n    \"worker\": \"spark-2\"\n  },\n  \"used_gib\": {\n    \"spark-1\": 20,\n    \"spark-2\": 24\n  },\n  \"remaining_gib\": {\n    \"spark-1\": 4,\n    \"spark-2\": 0\n  }\n}",
+      "reasoning": "We need answer user's request. Need solve placement. Need output only JSON no markdown. Let's analyze carefully.\n\nProblem: Two nodes each have exactly 24 GiB available for new workloads after all reserves. Place every indivisible workload once: api-a 6, api-b 6, indexer",
+      "elapsed_ms": 10351.73462599999,
+      "ttft_ms": 351.96912299998803,
+      "time_to_first_answer_ms": 1544.742612999995,
+      "reasoning_duration_ms": 1072.299766000011,
+      "answer_duration_ms": 8806.909149,
+      "decode_tokens_per_s": 54.9017423671859,
+      "end_to_end_tokens_per_s": 53.13119200511473,
+      "validation": {
+        "truncated": false,
+        "words": 221,
+        "valid_json": false,
+        "exact_pass": false
+      },
+      "reasoning_tokens_native": 63,
+      "reasoning_tokens_retokenized": 63,
+      "answer_tokens_retokenized": 483,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": 64,
+        "native_budget_within_limit": true,
+        "budget_accounting": "native-count"
+      },
+      "answer_decode_tokens_per_s_estimate": 54.72975726730754,
+      "reasoning_decode_tokens_per_s_estimate": 57.819652643661364,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        "reasoning_effort": "xhigh",
+        "thinking_token_budget": 64
+      }
+    },
+    {
+      "id": "budget-64-c1-r1-json-schedule",
+      "case_id": "json-schedule",
+      "kind": "json",
+      "profile": "budget-64",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 295,
+        "total_tokens": 460,
+        "completion_tokens": 165,
+        "completion_tokens_details": {
+          "reasoning_tokens": 63
+        }
+      },
+      "finish_reason": "stop",
+      "answer": "\n\n{\"makespan_minutes\":8,\"critical_path\":[\"A\",\"C\",\"E\"],\"schedule\":[{\"job\":\"A\",\"worker\":1,\"start\":0,\"end\":3},{\"job\":\"B\",\"worker\":2,\"start\":0,\"end\":2},{\"job\":\"C\",\"worker\":1,\"start\":3,\"end\":7},{\"job\":\"D\",\"worker\":2,\"start\":3,\"end\":5},{\"job\":\"E\",\"worker\":1,\"start\":7,\"end\":8}]}",
+      "reasoning": "We need answer user's scheduling problem. Need produce only JSON no markdown. Need analyze carefully.\n\nProblem: Schedule non-preemptible jobs on two identical workers. Jobs available at time zero subject to dependencies. A 3 no deps; B 2 no deps; C 4 depends on A; D ",
+      "elapsed_ms": 3340.1559620000044,
+      "ttft_ms": 354.9980460000079,
+      "time_to_first_answer_ms": 1713.199568000011,
+      "reasoning_duration_ms": 1237.9824209999933,
+      "answer_duration_ms": 1626.8783180000028,
+      "decode_tokens_per_s": 54.939904052951455,
+      "end_to_end_tokens_per_s": 49.3988909132261,
+      "validation": {
+        "truncated": false,
+        "words": 1,
+        "valid_json": true,
+        "exact_pass": true
+      },
+      "reasoning_tokens_native": 63,
+      "reasoning_tokens_retokenized": 63,
+      "answer_tokens_retokenized": 100,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": 64,
+        "native_budget_within_limit": true,
+        "budget_accounting": "native-count"
+      },
+      "answer_decode_tokens_per_s_estimate": 60.85273797348612,
+      "reasoning_decode_tokens_per_s_estimate": 50.08148657710248,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        "reasoning_effort": "xhigh",
+        "thinking_token_budget": 64
+      }
+    },
+    {
+      "id": "budget-64-c1-r1-prose-cache",
+      "case_id": "prose-cache",
+      "kind": "prose",
+      "profile": "budget-64",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 200,
+        "total_tokens": 552,
+        "completion_tokens": 352,
+        "completion_tokens_details": {
+          "reasoning_tokens": 63
+        }
+      },
+      "finish_reason": "stop",
+      "answer": "\n\nLinux often reports little free RAM because “free” means completely unused, not “usable.” Much RAM is occupied by file cache, which stores recently read files and metadata. This cache is reclaimable: if an application needs memory, the kernel can discard clean cached pages or write dirty pages to disk, then reuse the space. Anonymous application memory is different. It belongs to running processes, such as heap allocations, and cannot simply be dropped. If it is not swapped, it must stay resident. “Available memory” is a better pressure indicator because it estimates how much memory can be reclaimed without harming applications, including much of the file cache. Swap activity also matters: occasional swap-in or swap-out may be normal, but sustained swapping, high page faults, or processes waiting on memory indicate real pressure.\n\nA container memory limit does not make applications magically smaller. It sets a hard accounting boundary for the container’s memory usage. If a Java service, for example, has a 2 GiB limit and its heap plus native memory plus page cache charged to the cgroup exceeds that limit, the kernel may kill the process with an OOM error. The application may still believe it has room, especially if it only checks host free memory, but the container’s limit is enforced independently. So low free RAM can be harmless when cache is reclaimable, while a container can still be killed because its anonymous memory crossed a fixed limit.",
+      "reasoning": "We need answer user's request. Need produce final 220-280 words. Need explain to junior engineer why Linux reporting little free RAM doesn't necessarily mean memory pressure. Distinguish free memory, reclaimable file cache, anonymous application memory, available memory, swap activity. Explain why container memory limit",
+      "elapsed_ms": 9531.751339,
+      "ttft_ms": 329.42370400000004,
+      "time_to_first_answer_ms": 1524.655623,
+      "reasoning_duration_ms": 1073.076945,
+      "answer_duration_ms": 8006.977466,
+      "decode_tokens_per_s": 38.14301384753809,
+      "end_to_end_tokens_per_s": 36.929205083200294,
+      "validation": {
+        "truncated": false,
+        "words": 238,
+        "exact_pass": null,
+        "review_required": true
+      },
+      "reasoning_tokens_native": 63,
+      "reasoning_tokens_retokenized": 63,
+      "answer_tokens_retokenized": 287,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": 64,
+        "native_budget_within_limit": true,
+        "budget_accounting": "native-count"
+      },
+      "answer_decode_tokens_per_s_estimate": 35.71884662026848,
+      "reasoning_decode_tokens_per_s_estimate": 57.777776597371584,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        "reasoning_effort": "xhigh",
+        "thinking_token_budget": 64
+      }
+    },
+    {
+      "id": "budget-64-c1-r1-prose-change-review",
+      "case_id": "prose-change-review",
+      "kind": "prose",
+      "profile": "budget-64",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 252,
+        "total_tokens": 3186,
+        "completion_tokens": 2934,
+        "completion_tokens_details": {
+          "reasoning_tokens": 63
+        }
+      },
+      "finish_reason": "stop",
+      "answer": "\n\navailable and one replica on each of three nodes. Database external. Operator wants drain two nodes simultaneously, update, restore. Plan sets 512 MiB memory limit though measured peak 900 MiB. Shared filesystem uploads, config Git-managed. Explain problems, propose safe maintenance sequence, explain what verify before lowering memory limits. Distinguish disruption-budget protections from protection against involuntary failures. No manifests/commands.\n\nNeed 200-260 words. Let's draft.\n\nProblems: draining two nodes simultaneously violates disruption budget: with 3 replicas, max unavailable 1 (since require 2 available). Also anti-affinity one per node: if two nodes drained, only one node remains, cannot place 2 available replicas one per node? Actually if two nodes drained, replicas on those nodes evicted; remaining node has one replica. Need two available, impossible. So drain blocked or causes outage. Memory limit 512 below peak 900 causes OOM kills, restarts, reduced capacity, possibly violates availability. Shared filesystem: if nodes drained, uploads accessible? Need ensure shared FS available and not tied to drained nodes; concurrent access safe. Git-managed config: ensure changes applied and rollback.\n\nSafe sequence: update one node at a time. Cordon/drain one node, let replica reschedule to third? Wait one replica on each of three nodes. If drain node A, its pod evicted. It may reschedule to node B or C? But one per node constraint: nodes B/C already have pods, so cannot schedule until one of B/C pods moves? In Kubernetes, if pod has podAntiAffinity requiredDuringScheduling one per node, and all nodes occupied, evicted pod may be unschedulable until another pod moves? But disruption budget ensures at most one unavailable. If drain one node, pod evicted, only 2 available? Actually 3 replicas, one evicted, two remain on B/C. Need restore third. It cannot schedule on B/C due anti-affinity. Need maybe drain node A, then drain node B? That would violate. Or use rolling update? If node update requires pod move, need capacity. With three nodes and one per node, to update a node, you need a fourth node or temporarily relax anti-affinity, or drain node and accept only two available while pod pending? But disruption budget requiring two available means one unavailable allowed, so drain one node is okay if two remain. But to restore third, need a node. If updating node A, after update, pod can reschedule to A. But during drain, pod pending until node ready. That's okay: two available. Then update next node after third restored. So sequence: update one node at a time, ensure two available and one per node after each. If no spare node, drain node A, update, restore, verify, then node B, etc. If need maintain one per node and no spare, cannot drain two. Could use surge? But no manifests.\n\nNeed distinguish disruption budget vs involuntary failures: PDB protects voluntary disruptions (drain, eviction) by limiting unavailable pods; it does not protect against node crashes, OOM, network, shared FS failure, or scheduling constraints. Involuntary failures need replicas, anti-affinity, health checks, resource limits, monitoring, backups.\n\nVerify before lowering memory: measure p99/p95, working set, GC, cache, upload concurrency, burst, OOM history, JVM/native overhead, load tests, HPA? Ensure limit above peak with headroom, requests/limits, QoS, node capacity, no OOMKilled, latency.\n\nNeed 200-260 words. Let's count draft.\n\n\"Draining two nodes at once is unsafe. With three replicas and a budget requiring two available, only one replica may be unavailable during voluntary maintenance. Because the app also requires one replica per node, removing two nodes leaves only one node able to host a replica, so the second required replica cannot be placed. The 512 MiB limit is below the measured 900 MiB peak, so pods will likely be OOM-killed, causing restarts and capacity loss. Shared uploads must remain reachable and safely concurrent during node moves, and Git-managed configuration must be applied and tested before each node returns.\n\nA safe sequence is one node at a time: confirm two replicas are healthy, drain one node, update it, restore it, verify the third replica is running and one-per-node placement is satisfied, then repeat for the next node. If no spare node exists, do not drain two nodes; use a temporary fourth node or a controlled maintenance window with explicit risk acceptance.\n\nA disruption budget protects only voluntary disruptions such as drains and evictions. It does not protect against involuntary failures such as node crashes, OOM kills, shared-filesystem outages, or scheduling deadlocks. Before lowering memory limits, verify sustained and burst memory, p99 working set, upload concurrency, cache/GC behavior, OOM history, and load-test results, and keep headroom above the observed 900 MiB peak.\"\n\nCount words. Let's count manually. Draining1 two2 nodes3 at4 once5 is6 unsafe7. With8 three9 replicas10 and11 a12 budget13 requiring14 two15 available16, only17 one18 replica19 may20 be21 unavailable22 during23 voluntary24 maintenance25. Because26 the27 app28 also29 requires30 one31 replica32 per33 node34, removing35 two36 nodes37 leaves38 only39 one40 node41 able42 to43 host44 a45 replica46, so47 the48 second49 required50 replica51 cannot52 be53 placed54. The55 512 56 MiB57 limit58 is59 below60 the61 measured62 900 63 MiB64 peak65, so66 pods67 will68 likely69 be70 OOM-killed71, causing72 restarts73 and74 capacity75 loss76. Shared77 uploads78 must79 remain80 reachable81 and82 safely83 concurrent84 during85 node86 moves87, and88 Git-managed89 configuration90 must91 be92 applied93 and94 tested95 before96 each97 node98 returns99.\n\nA100 safe101 sequence102 is103 one104 node105 at106 a107 time108: confirm109 two110 replicas111 are112 healthy113, drain114 one115 node116, update117 it118, restore119 it120, verify121 the122 third123 replica124 is125 running126 and127 one-per-node128 placement129 is130 satisfied131, then132 repeat133 for134 the135 next136 node137. If138 no139 spare140 node141 exists142, do143 not144 drain145 two146 nodes147; use148 a149 temporary150 fourth151 node152 or153 a154 controlled155 maintenance156 window157 with158 explicit159 risk160 acceptance161.\n\nA162 disruption163 budget164 protects165 only166 voluntary167 disruptions168 such169 as170 drains171 and172 evictions173. It174 does175 not176 protect177 against178 involuntary179 failures180 such181 as182 node183 crashes184, OOM185 kills186, shared-filesystem187 outages188, or189 scheduling190 deadlocks191. Before192 lowering193 memory194 limits195, verify196 sustained197 and198 burst199 memory200, p99 201 working202 set203, upload204 concurrency205, cache/GC206 behavior207, OOM208 history209, and210 load-test211 results212, and213 keep214 headroom215 above216 the217 observed218 900 219 MiB220 peak221.\n\n221 words. Good within 200-260. Need maybe mention database external? Could mention external DB means app nodes can be replaced without DB failover but still need connectivity. But word count okay. Need maybe \"disruption budget requiring two replicas available and one replica on each of three nodes\" maybe PDB and anti-affinity. Need distinguish protections. Good.\n\nNeed ensure no manifests/commands. Good.\n\nNeed final only. Ensure 200-260. Could add database external? Maybe not necessary but supplied fact. Could include \"External database means node maintenance should not require database failover, but app connectivity must be verified.\" Add 12 words maybe 233. Let's incorporate? Current 221. Add after shared uploads? \"The external database means node maintenance should not require database failover, but application connectivity must be verified.\" Count The1 external2 database3 means4 node5 maintenance6 should7 not8 require9 database10 failover11, but12 application13 connectivity14 must15 be16 verified17. Total 238. Good. Need maybe \"Git-managed\" already. Let's adjust final with this sentence. Need recount maybe 238. Good.\n\nFinal:\nDraining two nodes at once is unsafe. With three replicas and a budget requiring two available, only one replica may be unavailable during voluntary maintenance. Because the app also requires one replica per node, removing two nodes leaves only one node able to host a replica, so the second required replica cannot be placed. The 512 MiB limit is below the measured 900 MiB peak, so pods will likely be OOM-killed, causing restarts and capacity loss. Shared uploads must remain reachable and safely concurrent during node moves, and Git-managed configuration must be applied and tested before each node returns. The external database means node maintenance should not require database failover, but application connectivity must be verified.\n\nA safe sequence is one node at a time: confirm two replicas are healthy, drain one node, update it, restore it, verify the third replica is running and one-per-node placement is satisfied, then repeat for the next node. If no spare node exists, do not drain two nodes; use a temporary fourth node or a controlled maintenance window with explicit risk acceptance.\n\nA disruption budget protects only voluntary disruptions such as drains and evictions. It does not protect against involuntary failures such as node crashes, OOM kills, shared-filesystem outages, or scheduling deadlocks. Before lowering memory limits, verify sustained and burst memory, p99 working set, upload concurrency, cache/GC behavior, OOM history, and load-test results, and keep headroom above the observed 900 MiB peak.\n\nCount with added sentence: previous 221 + 17 = 238. Good. Need maybe \"one-per-node\" hyphen counts one. Fine. Ensure 200-260. final.\n\n\nDraining two nodes at once is unsafe. With three replicas and a budget requiring two available, only one replica may be unavailable during voluntary maintenance. Because the app also requires one replica per node, removing two nodes leaves only one node able to host a replica, so the second required replica cannot be placed. The 512 MiB limit is below the measured 900 MiB peak, so pods will likely be OOM-killed, causing restarts and capacity loss. Shared uploads must remain reachable and safely concurrent during node moves, and Git-managed configuration must be applied and tested before each node returns. The external database means node maintenance should not require database failover, but application connectivity must be verified.\n\nA safe sequence is one node at a time: confirm two replicas are healthy, drain one node, update it, restore it, verify the third replica is running and one-per-node placement is satisfied, then repeat for the next node. If no spare node exists, do not drain two nodes; use a temporary fourth node or a controlled maintenance window with explicit risk acceptance.\n\nA disruption budget protects only voluntary disruptions such as drains and evictions. It does not protect against involuntary failures such as node crashes, OOM kills, shared-filesystem outages, or scheduling deadlocks. Before lowering memory limits, verify sustained and burst memory, p99 working set, upload concurrency, cache/GC behavior, OOM history, and load-test results, and keep headroom above the observed 900 MiB peak.",
+      "reasoning": "We need answer user's request. Need review proposed maintenance plan in 200-260 words. Need only supplied facts/general reasoning. No tools. Need final only answer. Need count words 200-260. Need address: three-replica web app disruption budget requiring two replicas",
+      "elapsed_ms": 61188.82190400001,
+      "ttft_ms": 320.57773799999995,
+      "time_to_first_answer_ms": 1750.689196000003,
+      "reasoning_duration_ms": 1249.9149950000028,
+      "answer_duration_ms": 59438.061325999995,
+      "decode_tokens_per_s": 48.18610229040714,
+      "end_to_end_tokens_per_s": 47.949934460303766,
+      "validation": {
+        "truncated": false,
+        "words": 1637,
+        "exact_pass": null,
+        "review_required": true
+      },
+      "reasoning_tokens_native": 63,
+      "reasoning_tokens_retokenized": 63,
+      "answer_tokens_retokenized": 2867,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": 64,
+        "native_budget_within_limit": true,
+        "budget_accounting": "native-count"
+      },
+      "answer_decode_tokens_per_s_estimate": 48.218261768008325,
+      "reasoning_decode_tokens_per_s_estimate": 49.60337322779287,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        "reasoning_effort": "xhigh",
+        "thinking_token_budget": 64
+      }
+    },
+    {
+      "id": "budget-64-c1-r1-prose-incident",
+      "case_id": "prose-incident",
+      "kind": "prose",
+      "profile": "budget-64",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 279,
+        "total_tokens": 617,
+        "completion_tokens": 338,
+        "completion_tokens_details": {
+          "reasoning_tokens": 63
+        }
+      },
+      "finish_reason": "stop",
+      "answer": "\n\n**Incident Update: Photo Upload Interruption**\n\n**Known impact**\nAt 14:02, a network switch lost power. From 14:03 through 14:09, photo uploads failed. The database remained healthy during this period. We do not know whether every upload attempted during the outage was eventually completed.\n\n**Recovery**\nAt 14:05, an automated alert fired. Power returned at 14:07, and network connectivity returned at 14:08. Application retries cleared the upload queue at 14:09. Checks at 14:15 found no missing completed uploads.\n\n**Uncertainty**\nThe cause of the power loss remains unknown. Because the outage affected network connectivity, some uploads attempted between 14:03 and 14:09 may not have succeeded, even though the queue was cleared and no missing completed uploads were found in the 14:15 checks.\n\n**Proposed follow-up**\nA redundant network path is proposed to reduce the impact of similar network switch power losses. This proposal has not yet been approved. Until the cause is understood and the follow-up is reviewed, we should treat the event as a network-related upload interruption with an unresolved power-loss cause.",
+      "reasoning": "We need answer user's request. Need write 180-240 word incident update for non-specialist colleagues using only facts. Clearly separate known impact, recovery, uncertainty, proposed follow-up. Do not imply all attempted uploads succeeded or invent root cause. Need count words 180-2",
+      "elapsed_ms": 7189.010906000001,
+      "ttft_ms": 334.8022680000013,
+      "time_to_first_answer_ms": 1398.146587000001,
+      "reasoning_duration_ms": 1003.6454159999994,
+      "answer_duration_ms": 5790.760155,
+      "decode_tokens_per_s": 49.16761938461226,
+      "end_to_end_tokens_per_s": 47.01620353891837,
+      "validation": {
+        "truncated": false,
+        "words": 168,
+        "exact_pass": null,
+        "review_required": true
+      },
+      "reasoning_tokens_native": 63,
+      "reasoning_tokens_retokenized": 63,
+      "answer_tokens_retokenized": 273,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": 64,
+        "native_budget_within_limit": true,
+        "budget_accounting": "native-count"
+      },
+      "answer_decode_tokens_per_s_estimate": 46.97138073749145,
+      "reasoning_decode_tokens_per_s_estimate": 61.77480513695689,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        "reasoning_effort": "xhigh",
+        "thinking_token_budget": 64
+      }
+    },
+    {
+      "id": "budget-64-c1-r1-prose-model-choice",
+      "case_id": "prose-model-choice",
+      "kind": "prose",
+      "profile": "budget-64",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 273,
+        "total_tokens": 630,
+        "completion_tokens": 357,
+        "completion_tokens_details": {
+          "reasoning_tokens": 63
+        }
+      },
+      "finish_reason": "stop",
+      "answer": "\n\nModel A’s per-attempt time is 20 seconds of prompt processing, 8,000 tokens ÷ 40 tokens/s = 200 seconds of generation, and 30 seconds of tool execution, totaling 250 seconds. With an 80% pass rate, the expected number of attempts until the first pass is 1 ÷ 0.80 = 1.25, so expected time is 250 × 1.25 = 312.5 seconds.\n\nModel B’s per-attempt time is 10 seconds of prompt processing, 12,000 tokens ÷ 60 tokens/s = 200 seconds of generation, and 30 seconds of tool execution, totaling 240 seconds. With a 95% pass rate, expected attempts are 1 ÷ 0.95 ≈ 1.0526, giving expected time of 240 × 1.0526 ≈ 252.6 seconds.\n\nUnder these assumptions, recommend Model B: it is faster overall because its higher pass rate reduces retries, despite generating more tokens.\n\nThe real-world ranking could change if Model B’s longer outputs increase review, debugging, or integration effort, or if its higher pass rate reflects overfitting to tests rather than robust code quality.",
+      "reasoning": "We need answer user's request. Need calculate expected time to first passing attempt for Model A and B. Need 180-240 words. Need recommend one under assumptions, explain two reasons real-world ranking could change. Do not treat faster token generation alone as objective.\n\nLet's compute.\n",
+      "elapsed_ms": 7129.889193000003,
+      "ttft_ms": 327.97477699999945,
+      "time_to_first_answer_ms": 1572.625462,
+      "reasoning_duration_ms": 1127.6370350000034,
+      "answer_duration_ms": 5557.1812180000015,
+      "decode_tokens_per_s": 52.33884122349207,
+      "end_to_end_tokens_per_s": 50.07090437681643,
+      "validation": {
+        "truncated": false,
+        "words": 163,
+        "exact_pass": null,
+        "review_required": true
+      },
+      "reasoning_tokens_native": 63,
+      "reasoning_tokens_retokenized": 63,
+      "answer_tokens_retokenized": 292,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": 64,
+        "native_budget_within_limit": true,
+        "budget_accounting": "native-count"
+      },
+      "answer_decode_tokens_per_s_estimate": 52.36467708798765,
+      "reasoning_decode_tokens_per_s_estimate": 54.982231050969176,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        "reasoning_effort": "xhigh",
+        "thinking_token_budget": 64
+      }
+    },
+    {
+      "id": "budget-64-c4-r1-json-event-reduction",
+      "case_id": "json-event-reduction",
+      "kind": "json",
+      "profile": "budget-64",
+      "concurrency": 4,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 341,
+        "total_tokens": 957,
+        "completion_tokens": 616,
+        "completion_tokens_details": {
+          "reasoning_tokens": 63
+        }
+      },
+      "finish_reason": "stop",
+      "answer": "\n\n{\"id\":\"e3\",\"seq\":3,\"op\":\"put\",\"key\":\"a\",\"value\":7},\n{\"id\":\"e2\",\"seq\":2,\"op\":\"put\",\"key\":\"b\",\"value\":5},\n{\"id\":\"e3\",\"seq\":3,\"op\":\"put\",\"key\":\"a\",\"value\":99},\n{\"id\":\"e6\",\"seq\":6,\"op\":\"put\",\"key\":\"c\",\"value\":4},\n{\"id\":\"e5\",\"seq\":5,\"op\":\"put\",\"key\":\"b\",\"value\":2}]\n\nTask: First discard duplicate event IDs, keeping their first occurrence. Process remaining events in ascending seq order. put replaces key value, delete removes it. Return JSON with exactly state, applied_ids (in processing order), duplicate_ids (unique duplicate IDs alphabetically), sum (sum final values). No markdown.\n\nNeed determine duplicates: event IDs: e4 first occurrence at input index0. e1 index1. e3 index2 first occurrence. e2 index3. e3 index4 duplicate. e6 index5. e5 index6. Duplicate IDs unique alphabetically: [\"e3\"].\n\nKeep first occurrence: e4 seq4 delete b; e1 seq1 put a 3; e3 seq3 put a 7; e2 seq2 put b 5; e6 seq6 put c 4; e5 seq5 put b 2.\n\nProcess ascending seq: seq1 e1 put a=3; seq2 e2 put b=5; seq3 e3 put a=7; seq4 e4 delete b; seq5 e5 put b=2; seq6 e6 put c=4.\n\nFinal state: a=7, b=2, c=4. sum=13. applied_ids in processing order: [\"e1\",\"e2\",\"e3\",\"e4\",\"e5\",\"e6\"]. duplicate_ids [\"e3\"].\n\nNeed output only JSON. Ensure exactly keys. Could order keys? JSON object order not important but likely state, applied_ids, duplicate_ids, sum. No markdown. Need final only.\n\n\n{\n  \"state\": {\n    \"a\": 7,\n    \"b\": 2,\n    \"c\": 4\n  },\n  \"applied_ids\": [\n    \"e1\",\n    \"e2\",\n    \"e3\",\n    \"e4\",\n    \"e5\",\n    \"e6\"\n  ],\n  \"duplicate_ids\": [\n    \"e3\"\n  ],\n  \"sum\": 13\n}",
+      "reasoning": "We need answer user's request. Need reduce event log. Need output only JSON no markdown. Need analyze carefully.\n\nInput events in input order:\n[{\"id\":\"e4\",\"seq\":4,\"op\":\"delete\",\"key\":\"b\"},\n{\"id\":\"e1\",\"seq\":1,\"op\":\"",
+      "elapsed_ms": 13721.084462999992,
+      "ttft_ms": 785.8486240000057,
+      "time_to_first_answer_ms": 2370.806337000002,
+      "reasoning_duration_ms": 1406.7599719999998,
+      "answer_duration_ms": 11288.799414000008,
+      "decode_tokens_per_s": 47.77160186672829,
+      "end_to_end_tokens_per_s": 44.894410617549475,
+      "validation": {
+        "truncated": false,
+        "words": 204,
+        "valid_json": false,
+        "exact_pass": false
+      },
+      "reasoning_tokens_native": 63,
+      "reasoning_tokens_retokenized": 63,
+      "answer_tokens_retokenized": 549,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": 64,
+        "native_budget_within_limit": true,
+        "budget_accounting": "native-count"
+      },
+      "answer_decode_tokens_per_s_estimate": 48.543691840284446,
+      "reasoning_decode_tokens_per_s_estimate": 44.0729059925228,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        "reasoning_effort": "xhigh",
+        "thinking_token_budget": 64
+      }
+    },
+    {
+      "id": "budget-64-c4-r1-json-extraction",
+      "case_id": "json-extraction",
+      "kind": "json",
+      "profile": "budget-64",
+      "concurrency": 4,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 262,
+        "total_tokens": 445,
+        "completion_tokens": 183,
+        "completion_tokens_details": {
+          "reasoning_tokens": 63
+        }
+      },
+      "finish_reason": "stop",
+      "answer": "\n\n{\n  \"incident_id\": \"NET-17\",\n  \"start_utc\": \"2026-09-10T14:03:00Z\",\n  \"end_utc\": \"2026-09-10T14:09:00Z\",\n  \"duration_seconds\": 360,\n  \"affected_services\": [\n    \"search\",\n    \"uploads\"\n  ],\n  \"confirmed_data_loss\": null,\n  \"cause\": null\n}",
+      "reasoning": "We need answer user's request. Need produce final only JSON object exactly keys. Need compute duration: 14:03 to 14:09 = 6 min = 360 seconds. incident_id NET-17. start_utc, end_utc likely strings ISO. affected_services list",
+      "elapsed_ms": 5000.357222000006,
+      "ttft_ms": 786.0938600000081,
+      "time_to_first_answer_ms": 2539.8226200000063,
+      "reasoning_duration_ms": 1497.6663999999873,
+      "answer_duration_ms": 2460.4550639999943,
+      "decode_tokens_per_s": 43.187484837158905,
+      "end_to_end_tokens_per_s": 36.59738532176407,
+      "validation": {
+        "truncated": false,
+        "words": 19,
+        "valid_json": true,
+        "exact_pass": true
+      },
+      "reasoning_tokens_native": 63,
+      "reasoning_tokens_retokenized": 63,
+      "answer_tokens_retokenized": 118,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": 64,
+        "native_budget_within_limit": true,
+        "budget_accounting": "native-count"
+      },
+      "answer_decode_tokens_per_s_estimate": 47.552179152498546,
+      "reasoning_decode_tokens_per_s_estimate": 41.39773717297826,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        "reasoning_effort": "xhigh",
+        "thinking_token_budget": 64
+      }
+    },
+    {
+      "id": "budget-64-c4-r1-json-placement",
+      "case_id": "json-placement",
+      "kind": "json",
+      "profile": "budget-64",
+      "concurrency": 4,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 279,
+        "total_tokens": 420,
+        "completion_tokens": 141,
+        "completion_tokens_details": {
+          "reasoning_tokens": 63
+        }
+      },
+      "finish_reason": "stop",
+      "answer": "\n\n{\"feasible\":true,\"placements\":{\"api-a\":\"spark-1\",\"api-b\":\"spark-2\",\"indexer\":\"spark-1\",\"encoder\":\"spark-2\",\"worker\":\"spark-2\"},\"used_gib\":{\"spark-1\":20,\"spark-2\":24},\"remaining_gib\":{\"spark-1\":4,\"spark-2\":0}}",
+      "reasoning": "We need answer user's request. Need solve bin packing constraints. Need output only JSON no markdown. Let's analyze carefully.\n\nProblem: Two nodes each have exactly 24 GiB available for new workloads after reserves. Place every indivisible workload once: api-a 6, api-b 6,",
+      "elapsed_ms": 4429.219033000001,
+      "ttft_ms": 785.8954609999928,
+      "time_to_first_answer_ms": 2620.287314999994,
+      "reasoning_duration_ms": 1672.2750640000013,
+      "answer_duration_ms": 1808.8734399999958,
+      "decode_tokens_per_s": 38.4270671231553,
+      "end_to_end_tokens_per_s": 31.834054479915345,
+      "validation": {
+        "truncated": false,
+        "words": 1,
+        "valid_json": true,
+        "exact_pass": true
+      },
+      "reasoning_tokens_native": 63,
+      "reasoning_tokens_retokenized": 63,
+      "answer_tokens_retokenized": 76,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": 64,
+        "native_budget_within_limit": true,
+        "budget_accounting": "native-count"
+      },
+      "answer_decode_tokens_per_s_estimate": 41.46227057211928,
+      "reasoning_decode_tokens_per_s_estimate": 37.07524039239035,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        "reasoning_effort": "xhigh",
+        "thinking_token_budget": 64
+      }
+    },
+    {
+      "id": "budget-64-c4-r1-json-schedule",
+      "case_id": "json-schedule",
+      "kind": "json",
+      "profile": "budget-64",
+      "concurrency": 4,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 296,
+        "total_tokens": 529,
+        "completion_tokens": 233,
+        "completion_tokens_details": {
+          "reasoning_tokens": 63
+        }
+      },
+      "finish_reason": "stop",
+      "answer": "\n\n{\n  \"makespan_minutes\": 8,\n  \"critical_path\": [\"A\", \"C\", \"E\"],\n  \"schedule\": [\n    {\"job\": \"A\", \"worker\": 1, \"start\": 0, \"end\": 3},\n    {\"job\": \"B\", \"worker\": 2, \"start\": 0, \"end\": 2},\n    {\"job\": \"C\", \"worker\": 1, \"start\": 3, \"end\": 7},\n    {\"job\": \"D\", \"worker\": 2, \"start\": 3, \"end\": 5},\n    {\"job\": \"E\", \"worker\": 1, \"start\": 7, \"end\": 8}\n  ]\n}",
+      "reasoning": "We need answer user's scheduling problem. Need produce final only JSON no markdown. Need analyze carefully.\n\nProblem: non-preemptible jobs on two identical workers. Jobs available at time zero subject to dependencies. A 3 no deps; B 2 no deps; C 4 depends on A; D ",
+      "elapsed_ms": 6165.931792000003,
+      "ttft_ms": 302.0638739999995,
+      "time_to_first_answer_ms": 2539.715240000005,
+      "reasoning_duration_ms": 2068.929189000002,
+      "answer_duration_ms": 3557.5957859999908,
+      "decode_tokens_per_s": 40.03280514445955,
+      "end_to_end_tokens_per_s": 37.78828697104729,
+      "validation": {
+        "truncated": false,
+        "words": 51,
+        "valid_json": true,
+        "exact_pass": true
+      },
+      "reasoning_tokens_native": 63,
+      "reasoning_tokens_retokenized": 63,
+      "answer_tokens_retokenized": 168,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": 64,
+        "native_budget_within_limit": true,
+        "budget_accounting": "native-count"
+      },
+      "answer_decode_tokens_per_s_estimate": 46.941814091748654,
+      "reasoning_decode_tokens_per_s_estimate": 29.96719285011737,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        "reasoning_effort": "xhigh",
+        "thinking_token_budget": 64
+      }
+    },
+    {
+      "id": "budget-64-c4-r1-prose-cache",
+      "case_id": "prose-cache",
+      "kind": "prose",
+      "profile": "budget-64",
+      "concurrency": 4,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 201,
+        "total_tokens": 622,
+        "completion_tokens": 421,
+        "completion_tokens_details": {
+          "reasoning_tokens": 63
+        }
+      },
+      "finish_reason": "stop",
+      "answer": "\n\nWhen you look at `free` or similar tools, “free” memory is only the RAM that is completely unused right now. Linux often keeps that number low on purpose. It uses spare RAM for file cache, such as recently read files, directory metadata, and block device buffers. This cache is reclaimable: if an application needs memory, the kernel can drop clean cached pages or write dirty pages back to disk and reuse the space. So a server with little free RAM but lots of cache may be healthy.\n\nAnonymous application memory is different. It is memory allocated by processes that is not backed by a file, such as heaps, stacks, and many runtime buffers. This memory cannot simply be discarded. If it grows too large, the kernel may need to swap it out or, if memory is exhausted, invoke the OOM killer.\n\n“Available” memory is usually the better signal. It estimates how much memory can be reclaimed without heavily hurting performance, including reclaimable cache and some other kernel-managed memory. Swap activity also matters. A little swap-in or swap-out can be normal, but sustained swapping, high PSI memory pressure, or frequent page faults on swapped pages suggests real pressure.\n\nContainer limits add another layer. A container limit is not a suggestion that applications should use less memory; it is a hard accounting boundary. If a process inside the container exceeds the limit, the kernel may kill it with OOM even if the host still has free RAM. For example, a Java service may be given a 2 GiB container limit. The JVM heap plus native memory, thread stacks, and buffers may exceed 2 GiB, causing the container’s cgroup to trigger an OOM kill, while the host still has plenty of available memory.",
+      "reasoning": "We need answer user's request. Need produce final 220-280 words. Need explain to junior engineer why Linux reporting little free RAM doesn't necessarily mean memory pressure. Distinguish free memory, reclaimable file cache, anonymous application memory, available memory, swap activity. Explain why container memory limit",
+      "elapsed_ms": 14374.49940700001,
+      "ttft_ms": 534.2555270000012,
+      "time_to_first_answer_ms": 2194.7261,
+      "reasoning_duration_ms": 1484.8913820000016,
+      "answer_duration_ms": 12179.70968900001,
+      "decode_tokens_per_s": 30.346425555826315,
+      "end_to_end_tokens_per_s": 29.287976442155884,
+      "validation": {
+        "truncated": false,
+        "words": 290,
+        "exact_pass": null,
+        "review_required": true
+      },
+      "reasoning_tokens_native": 63,
+      "reasoning_tokens_retokenized": 63,
+      "answer_tokens_retokenized": 356,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": 64,
+        "native_budget_within_limit": true,
+        "budget_accounting": "native-count"
+      },
+      "answer_decode_tokens_per_s_estimate": 29.146835931616245,
+      "reasoning_decode_tokens_per_s_estimate": 41.753895774175845,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        "reasoning_effort": "xhigh",
+        "thinking_token_budget": 64
+      }
+    },
+    {
+      "id": "budget-64-c4-r1-prose-change-review",
+      "case_id": "prose-change-review",
+      "kind": "prose",
+      "profile": "budget-64",
+      "concurrency": 4,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 253,
+        "total_tokens": 574,
+        "completion_tokens": 321,
+        "completion_tokens_details": {
+          "reasoning_tokens": 63
+        }
+      },
+      "finish_reason": "stop",
+      "answer": "\n\nThe plan is unsafe. With three replicas and a disruption budget requiring two available, draining two nodes simultaneously can leave only one replica, violating the budget and risking outage. The requirement of one replica on each of three nodes also means simultaneous node drains may make scheduling impossible if the remaining node cannot host additional replicas. The 512 MiB memory limit is below the measured 900 MiB peak, so pods would likely be throttled or OOM-killed, causing involuntary failures unrelated to maintenance.\n\nA safer sequence is: verify the application can tolerate one node being unavailable; drain one node; confirm the remaining two replicas are healthy and still satisfy the budget; update and restore that node; confirm the third replica is scheduled and healthy; then repeat for the second node. Do not drain both nodes at once.\n\nBefore lowering memory limits, verify actual peak usage under realistic load, including upload processing and shared filesystem access, and confirm the limit leaves headroom for bursts. Also verify the application’s memory behavior, cache settings, and failure mode when constrained.\n\nDisruption-budget protections prevent voluntary disruptions, such as node drains, from reducing availability below a threshold. They do not protect against involuntary failures, such as OOM kills, crashes, or node faults.",
+      "reasoning": "We need answer user's request. Need review proposed maintenance plan in 200-260 words. Need only supplied facts and general reasoning. No tools. Need output format? They ask review in 200-260 words. Need distinguish disruption-budget protections from protection against involuntary failures.",
+      "elapsed_ms": 12213.67895799999,
+      "ttft_ms": 534.123511999991,
+      "time_to_first_answer_ms": 2364.3699320000014,
+      "reasoning_duration_ms": 1660.2936340000015,
+      "answer_duration_ms": 9781.338458999991,
+      "decode_tokens_per_s": 27.55868413611068,
+      "end_to_end_tokens_per_s": 26.28200733815295,
+      "validation": {
+        "truncated": false,
+        "words": 205,
+        "exact_pass": null,
+        "review_required": true
+      },
+      "reasoning_tokens_native": 63,
+      "reasoning_tokens_retokenized": 63,
+      "answer_tokens_retokenized": 256,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": 64,
+        "native_budget_within_limit": true,
+        "budget_accounting": "native-count"
+      },
+      "answer_decode_tokens_per_s_estimate": 26.07005176938436,
+      "reasoning_decode_tokens_per_s_estimate": 37.34279210035202,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        "reasoning_effort": "xhigh",
+        "thinking_token_budget": 64
+      }
+    },
+    {
+      "id": "budget-64-c4-r1-prose-incident",
+      "case_id": "prose-incident",
+      "kind": "prose",
+      "profile": "budget-64",
+      "concurrency": 4,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 280,
+        "total_tokens": 621,
+        "completion_tokens": 341,
+        "completion_tokens_details": {
+          "reasoning_tokens": 63
+        }
+      },
+      "finish_reason": "stop",
+      "answer": "\n\n**Incident update: photo upload interruption**\n\n**Known impact**\nAt 14:02, a network switch lost power. From 14:03 through 14:09, photo uploads failed. The database stayed healthy during the incident. We do not know whether every upload attempted during that period was eventually completed.\n\n**Recovery**\nAt 14:05, an automated alert fired. Power returned at 14:07, and network connectivity returned at 14:08. Application retries cleared the upload queue at 14:09. Checks at 14:15 found no missing completed uploads.\n\n**Uncertainty**\nThe cause of the power loss remains unknown. We have not confirmed why the switch lost power, and we have not confirmed that every upload attempted between 14:03 and 14:09 succeeded. The checks at 14:15 only found no missing completed uploads; they do not prove that all attempted uploads were successful.\n\n**Proposed follow-up**\nA redundant network path is proposed but not approved. Until that proposal is approved and implemented, similar power-related network interruptions could affect upload services again. Further investigation is needed to determine the cause of the power loss and to assess whether additional safeguards are required.",
+      "reasoning": "We need answer user's request. Need produce final 180-240 words incident update for non-specialist colleagues using only facts. Need clearly separate known impact, recovery, uncertainty, proposed follow-up. Do not imply all attempted uploads succeeded or invent root cause. Need count words 180",
+      "elapsed_ms": 10409.208285999994,
+      "ttft_ms": 534.2405199999921,
+      "time_to_first_answer_ms": 2019.0577740000008,
+      "reasoning_duration_ms": 1400.7351990000025,
+      "answer_duration_ms": 8390.082244999998,
+      "decode_tokens_per_s": 34.43073015927205,
+      "end_to_end_tokens_per_s": 32.7594559192972,
+      "validation": {
+        "truncated": false,
+        "words": 174,
+        "exact_pass": null,
+        "review_required": true
+      },
+      "reasoning_tokens_native": 63,
+      "reasoning_tokens_retokenized": 63,
+      "answer_tokens_retokenized": 276,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": 64,
+        "native_budget_within_limit": true,
+        "budget_accounting": "native-count"
+      },
+      "answer_decode_tokens_per_s_estimate": 32.77679431138879,
+      "reasoning_decode_tokens_per_s_estimate": 44.262470197266666,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        "reasoning_effort": "xhigh",
+        "thinking_token_budget": 64
+      }
+    },
+    {
+      "id": "budget-64-c4-r1-prose-model-choice",
+      "case_id": "prose-model-choice",
+      "kind": "prose",
+      "profile": "budget-64",
+      "concurrency": 4,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 274,
+        "total_tokens": 655,
+        "completion_tokens": 381,
+        "completion_tokens_details": {
+          "reasoning_tokens": 63
+        }
+      },
+      "finish_reason": "stop",
+      "answer": "\n\nModel A’s per-attempt time is 20 seconds of prompt processing, 8,000 tokens ÷ 40 tokens/s = 200 seconds of generation, and 30 seconds of tool execution, totaling 250 seconds. With an 80% pass rate, the expected number of attempts until the first pass is 1 ÷ 0.8 = 1.25, so the expected time to a passing attempt is 250 × 1.25 = 312.5 seconds.\n\nModel B’s per-attempt time is 10 seconds of prompt processing, 12,000 tokens ÷ 60 tokens/s = 200 seconds of generation, and 30 seconds of tool execution, totaling 240 seconds. With a 95% pass rate, the expected number of attempts is 1 ÷ 0.95 ≈ 1.0526, giving an expected time of 240 × 1.0526 ≈ 252.6 seconds.\n\nUnder these assumptions, Model B is recommended because it reaches a passing attempt faster in expectation, despite generating more tokens. Its higher pass rate more than offsets the extra generation length.\n\nIn the real world, the ranking could change if Model B’s longer outputs increase review, debugging, or integration costs, or if its higher pass rate is not stable across harder tasks, hidden tests, or different tool environments.",
+      "reasoning": "We need answer user's request. Need calculate expected time to first passing attempt for Model A and B. Need 180-240 words. Need recommend one under assumptions, explain two reasons real-world ranking could change. Do not treat faster token generation alone as objective.\n\nLet's compute.\n",
+      "elapsed_ms": 11414.204157999993,
+      "ttft_ms": 534.1852669999935,
+      "time_to_first_answer_ms": 2280.1783739999955,
+      "reasoning_duration_ms": 1571.6777560000046,
+      "answer_duration_ms": 9133.951937000005,
+      "decode_tokens_per_s": 34.92664700632469,
+      "end_to_end_tokens_per_s": 33.37946252984835,
+      "validation": {
+        "truncated": false,
+        "words": 188,
+        "exact_pass": null,
+        "review_required": true
+      },
+      "reasoning_tokens_native": 63,
+      "reasoning_tokens_retokenized": 63,
+      "answer_tokens_retokenized": 316,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": 64,
+        "native_budget_within_limit": true,
+        "budget_accounting": "native-count"
+      },
+      "answer_decode_tokens_per_s_estimate": 34.48671529833558,
+      "reasoning_decode_tokens_per_s_estimate": 39.4482900602939,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "xhigh"
+        },
+        "reasoning_effort": "xhigh",
+        "thinking_token_budget": 64
+      }
+    }
+  ],
+  "batches": [
+    {
+      "profile": "budget-64",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "budget-64-c1-r1-prose-cache"
+      ],
+      "elapsed_ms": 9532.550304999999,
+      "aggregate_tokens_per_s": 36.92610988009888
+    },
+    {
+      "profile": "budget-64",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "budget-64-c1-r1-prose-incident"
+      ],
+      "elapsed_ms": 7189.433682000001,
+      "aggregate_tokens_per_s": 47.01343874222553
+    },
+    {
+      "profile": "budget-64",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "budget-64-c1-r1-prose-model-choice"
+      ],
+      "elapsed_ms": 7130.207025,
+      "aggregate_tokens_per_s": 50.06867244503325
+    },
+    {
+      "profile": "budget-64",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "budget-64-c1-r1-prose-change-review"
+      ],
+      "elapsed_ms": 61190.151347000006,
+      "aggregate_tokens_per_s": 47.94889267983231
+    },
+    {
+      "profile": "budget-64",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "budget-64-c1-r1-json-extraction"
+      ],
+      "elapsed_ms": 2807.5062400000024,
+      "aggregate_tokens_per_s": 52.35963429238892
+    },
+    {
+      "profile": "budget-64",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "budget-64-c1-r1-json-schedule"
+      ],
+      "elapsed_ms": 3340.557608999996,
+      "aggregate_tokens_per_s": 49.39295151068901
+    },
+    {
+      "profile": "budget-64",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "budget-64-c1-r1-json-placement"
+      ],
+      "elapsed_ms": 10352.10998400001,
+      "aggregate_tokens_per_s": 53.12926551689151
+    },
+    {
+      "profile": "budget-64",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "budget-64-c1-r1-json-event-reduction"
+      ],
+      "elapsed_ms": 9572.556714999999,
+      "aggregate_tokens_per_s": 50.77013534309471
+    },
+    {
+      "profile": "budget-64",
+      "concurrency": 4,
+      "repeat": 1,
+      "ids": [
+        "budget-64-c4-r1-prose-cache",
+        "budget-64-c4-r1-prose-incident",
+        "budget-64-c4-r1-prose-model-choice",
+        "budget-64-c4-r1-prose-change-review"
+      ],
+      "elapsed_ms": 14374.90423,
+      "aggregate_tokens_per_s": 101.84415677321003
+    },
+    {
+      "profile": "budget-64",
+      "concurrency": 4,
+      "repeat": 1,
+      "ids": [
+        "budget-64-c4-r1-json-extraction",
+        "budget-64-c4-r1-json-schedule",
+        "budget-64-c4-r1-json-placement",
+        "budget-64-c4-r1-json-event-reduction"
+      ],
+      "elapsed_ms": 13721.782751000006,
+      "aggregate_tokens_per_s": 85.48451912449313
+    }
+  ]
+}

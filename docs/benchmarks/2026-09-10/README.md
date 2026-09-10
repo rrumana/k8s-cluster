@@ -217,8 +217,9 @@ All 80 [main requests](qwen.json) completed without transport/server failures
 or pod restarts. All **40 JSON answers were exact**, including thinking off.
 Six prose attempts hit the 4096-token total allowance: low incident/C1,
 low cache/C4, low incident/C4, high incident/C1, high maintenance/C1, and high
-incident/C4. Those failures returned no final answer, spending the allowance
-on reasoning. Manual drafting/word-counting is visible in the incident traces;
+incident/C4. Five returned no final answer, spending the allowance on reasoning;
+low cache/C4 spent 3905 tokens on reasoning and returned only a truncated answer.
+Manual drafting/word-counting is visible in the incident traces;
 this is not evidence of a parser split failure.
 
 Prose-only medians, including unsuccessful attempts:
@@ -262,7 +263,16 @@ Single-request prose rubric review:
 These are observations from one pass with different opaque condition markers,
 not a causal quality score or a general coding-agent ranking. The 2048 pass
 resolved the severe 512/C1 leakage/incompleteness in this corpus, at higher latency.
-The tight-cap, context, vision, and final memory checks are in progress.
+The additional [64-token diagnostic](qwen-tight.json) completed all 16 requests
+without transport/control errors, each reporting **63 native reasoning tokens**.
+JSON was correct on 2/4 at C1 and 3/4 at C4; the failures were invalid JSON with
+continued analysis exposed as answer text. The C1 maintenance response similarly
+continued planning/drafting in the answer channel: 2867 answer tokens and 61.19
+seconds total despite the 64-token reasoning cap. No total-cap termination is
+needed for a response to be unusable. Very early forced termination was worse
+than thinking off for these structured tasks.
+
+Context, vision, and final memory checks are in progress.
 
 ## Deployment handling
 
