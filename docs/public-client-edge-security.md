@@ -24,7 +24,7 @@ three HAProxy replicas; it is a protective throttle, not an accounting quota.
 ## Workload ingress isolation
 
 NetworkPolicies restrict the HTTP listeners for Authentik, Dashboard,
-LibreChat, Immich, Nextcloud, Vaultwarden, Jellyfin, and the shared ARR/Seerr
+OpenWebUI, Immich, Nextcloud, Vaultwarden, Jellyfin, and the shared ARR/Seerr
 pod to HAProxy. Explicit exceptions retain:
 
 - Homepage and client-dashboard widget calls

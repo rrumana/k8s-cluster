@@ -51,7 +51,6 @@ resources:
   - homepage-client-app.yaml
   - hypermind-app.yaml
   - jellyfin-app.yaml
-  - librechat-app.yaml
   - llama-backend-app.yaml
   - immich-app.yaml
   - nextcloud-app.yaml

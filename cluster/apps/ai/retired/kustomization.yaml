@@ -1,4 +1,0 @@
-# Keep the legacy Argo Application until its formerly owned objects are pruned.
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-resources: []

@@ -170,7 +170,7 @@ forced update test and alerting.
    - `app-hypermind`
    - `app-immich`
    - `app-jellyfin`
-   - `app-librechat`
+   - `app-openwebui`
    - `app-nextcloud`
    - `app-uptime-kuma`
    - `headscale-users`

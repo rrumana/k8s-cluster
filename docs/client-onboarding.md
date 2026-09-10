@@ -65,8 +65,9 @@ The dashboard links to each available service:
 - **Nextcloud:** normal web login redirects to Authentik. Desktop and mobile
   clients should use `https://nextcloud.rcrumana.xyz` as the server address and
   complete the browser authorization.
-- **LibreChat:** choose **Continue with Authentik**. Your account is created on
-  first login.
+- **OpenWebUI:** choose **Continue with Authentik** at `https://chat.rcrumana.xyz`.
+  Access requires `app-openwebui` (normal user) or `platform-admins` (admin).
+  The administrator's first-login bootstrap has been completed.
 - **Jellyfin:** first open `https://jellyfin.rcrumana.xyz` in a browser and use
   Authentik. This creates or links the Jellyfin profile. On every television,
   streaming, or mobile client, use `https://jellyfin.rcrumana.xyz` as the

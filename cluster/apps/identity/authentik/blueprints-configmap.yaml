@@ -46,14 +46,9 @@ data:
         attrs:
           is_superuser: false
 
-      - model: authentik_core.group
-        identifiers:
-          name: app-librechat
-        attrs:
-          is_superuser: false
-
-      # Kept for the legacy LibreChat application and its existing memberships.
-      # OpenWebUI deliberately starts with a separate, empty access group.
+      # Membership is invitation-managed. Existing LibreChat memberships were
+      # transferred before retiring the old group; admin comes only from
+      # platform-admins, never from this ordinary application-access group.
       - model: authentik_core.group
         identifiers:
           name: app-openwebui
@@ -334,7 +329,7 @@ data:
                 "app-gitea",
                 "app-immich",
                 "app-jellyfin",
-                "app-librechat",
+                "app-openwebui",
                 "app-nextcloud",
                 "app-uptime-kuma",
             }
@@ -971,16 +966,6 @@ data:
           target: !KeyOf gitea-application
           group: !Find [authentik_core.group, [name, platform-admins]]
           order: 1
-
-      - model: authentik_core.application
-        state: absent
-        identifiers:
-          slug: librechat
-
-      - model: authentik_providers_oauth2.oauth2provider
-        state: absent
-        identifiers:
-          name: LibreChat
 
       - model: authentik_providers_oauth2.oauth2provider
         id: openwebui-provider

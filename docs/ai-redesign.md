@@ -299,7 +299,8 @@ cleanup of the explicitly discarded, prune-protected model cache.
    changed to Delete, then the PVC was deleted; CSI removed the PV and subvolume
    (both verified absent). This discarded 260,788,389,569 logical bytes, about
    243 GiB, without touching the new Spark-local checkpoints. The empty
-   LibreChat Application remains as a harmless retirement tombstone.
+   LibreChat Application and retirement Kustomization were subsequently removed
+   in the September 10 cleanup after confirming zero managed resources.
 
 Old LibreChat data is intentionally not migrated, per the owner's instruction.
 Argo pruned its old serving workloads and application PVCs. Source manifests

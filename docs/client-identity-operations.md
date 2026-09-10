@@ -44,11 +44,14 @@ The flow assigns exactly these groups:
 - `app-gitea`
 - `app-immich`
 - `app-jellyfin`
-- `app-librechat`
+- `app-openwebui`
 - `app-nextcloud`
 - `app-uptime-kuma`
 
 It cannot grant `platform-admins` or `headscale-users`.
+
+OpenWebUI uses `app-openwebui` for normal user access. Only `platform-admins`
+grants OpenWebUI admin; application access does not grant administrative roles.
 
 Usernames must match `^[a-z][a-z0-9._-]{2,31}$`, must be unique without regard
 to case, and cannot use a reserved operational name. Invalid values produce a
@@ -85,7 +88,7 @@ Then have the client verify:
 - Passkey login in a fresh private browser session
 - Password plus TOTP fallback
 - Dashboard access
-- Immich, Nextcloud, LibreChat, Jellyfin, Jellyseerr, Gitea, and Uptime Kuma
+- Immich, Nextcloud, OpenWebUI, Jellyfin, Jellyseerr, Gitea, and Uptime Kuma
 - No administrative role in any application
 - Vaultwarden registration, native MFA, logout, and login
 
