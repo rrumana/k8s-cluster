@@ -23,7 +23,8 @@ spec:
         imageNamespace: mirror/jetstack
         replicaCount: 2
         extraArgs:
-          - --dns01-recursive-nameservers=1.1.1.1:53,8.8.8.8:53
+          # Use HTTPS to bypass DNS interception and Unbound's LAN overrides.
+          - --dns01-recursive-nameservers=https://1.1.1.1/dns-query,https://8.8.8.8/dns-query
           - --dns01-recursive-nameservers-only
         podDnsPolicy: None
         podDnsConfig:
