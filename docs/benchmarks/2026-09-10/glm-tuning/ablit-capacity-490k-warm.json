@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "family": "glm",
+  "model": "GLM-5.3-Flash",
+  "target_prompt_tokens": 490000,
+  "advertised_max_model_len": 500000,
+  "actual_prompt_tokens_tokenize": 489987,
+  "actual_prompt_tokens_native": 489987,
+  "max_tokens": 2048,
+  "profile": "low",
+  "prefix_tag": "native-http-cold-1",
+  "case_id": "json-event-reduction",
+  "padding": {
+    "filler_bytes": 2325914,
+    "line_utf8_bytes": 95,
+    "line_sha256": "34a5a6d81b60b571ea00142bc9804a1f3003dc4d8c13822678730c8e6acff048",
+    "initial_probe_bytes": 65536,
+    "base_prompt_tokens": 321,
+    "probe_prompt_tokens": 14118,
+    "estimated_tokens_per_byte": 0.2105255126953125,
+    "initial_safety_margin": 0.005,
+    "tolerance_tokens_below_target": 128,
+    "refinement_attempts": [
+      {
+        "attempt": 1,
+        "filler_bytes": 2314354,
+        "prompt_tokens": 487554
+      },
+      {
+        "attempt": 2,
+        "filler_bytes": 2325914,
+        "prompt_tokens": 489987
+      }
+    ]
+  },
+  "result": {
+    "usage": {
+      "prompt_tokens": 489987,
+      "total_tokens": 490102,
+      "completion_tokens": 115
+    },
+    "finish_reason": "stop",
+    "answer": "{\"state\":{\"a\":7,\"b\":2,\"c\":4},\"applied_ids\":[\"e1\",\"e2\",\"e3\",\"e4\",\"e5\",\"e6\"],\"duplicate_ids\":[\"e3\"],\"sum\":13}",
+    "reasoning": "Dedup: e3 duplicate. Sort by seq: e1 put a=3, e2 put b=5, e3 put a=7, e4 delete b, e5 put b=2, e6 put c=4. State a=7,b=2,c=4 sum=13.",
+    "elapsed_ms": 6149.135035,
+    "ttft_ms": 3428.9878479999998,
+    "time_to_first_answer_ms": 5094.764397,
+    "reasoning_duration_ms": 1665.7765490000002,
+    "answer_duration_ms": 1053.8380070000003,
+    "decode_tokens_per_s": 41.917704752864246,
+    "end_to_end_tokens_per_s": 18.701817303642933
+  },
+  "validation": {
+    "truncated": false,
+    "words": 1,
+    "valid_json": true,
+    "exact_pass": true,
+    "capacity_prompt_pass": true
+  }
+}

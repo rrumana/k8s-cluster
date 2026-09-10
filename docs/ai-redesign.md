@@ -11,8 +11,15 @@ session cookies are verified. The first **human platform-admin login** remains
 required; browser sessions, WebSocket reconnection, and per-user RAG isolation
 still require user-facing testing.
 
-The EXL3 image is published and both rank manifests pin
-`sha256:09b431327c7b0dd937124a3ee8f13893d10ec2511052deeb3e68ed5b3cab7e26`.
+Current tuning status: GLM is selected again after the recipe comparison, with
+adaptive 2/4/7 verification, a pinned abliteration transplant, a 500,000-token
+context ceiling and fixed 11.5 GiB KV per rank. Both rank manifests pin
+`sha256:1e9621dbb02f946eff88d9ef5247dc0cdd5fe653f280b4a8e3833d92e8a5328c`.
+A 489,987-token fresh-prefix capacity check passed; minimum host MemAvailable
+was 6.43/8.56 GiB. See [current tuning results](ai-glm-tuning.md) for cold/warm
+latency, memory, caveats and the next compact-cache pilot. Media coexistence
+is not yet qualified. The following initial-cutover figures are historical.
+
 The first GLM request succeeded (18 prompt tokens, 3 output tokens, 2.37 seconds,
 including initial JIT). GLM-only streaming, four short concurrent requests,
 tool calls, reasoning, and 128,084-token retrieval have passed. The second
@@ -20,7 +27,7 @@ coordinated start succeeded without rank restarts, followed by real inference.
 RAG replicas are intentionally parked at zero in `9baae31` for a controlled
 GLM-only baseline after concurrent RAG reduced host MemAvailable to 1.9 GiB on
 spark-1 and 3.1 GiB on spark-2. No OOM occurred; 131,072 context and 0.82 GPU
-utilization remain unchanged.
+utilization were retained for that initial baseline, not the current tuning.
 
 ## Placement and data ownership
 
@@ -28,7 +35,7 @@ utilization remain unchanged.
 | --- | --- | --- |
 | OpenWebUI v0.11.3 | 3 control nodes, 3 replicas, required anti-affinity, PDB minAvailable 2 | Public with Authentik; migration/Qdrant hooks, 3/3 readiness, and one-pod replacement passed |
 | LiteLLM | 2 control nodes | Existing master key and `llm-gateway:4000`; one GLM route; no redundant prompt cache |
-| GLM-5.3-Flash EXL3 + DFlash | rank 0 spark-1, rank 1 spark-2 | Exact pinned checkpoints downloaded and image digest-pinned; GLM-only 128K retrieval and short-request concurrency tested |
+| GLM-5.3-Flash EXL3 + DFlash | rank 0 spark-1, rank 1 spark-2 | Adaptive verification + transplant; 500K ceiling, 490K input capacity and short C4 tested; media coexistence unqualified |
 | Qwen3-Embedding-0.6B | spark-1 | Actual 1024-dimensional embedding tested; intentionally parked at zero |
 | Qwen3-Reranker-0.6B | spark-2 | Actual authenticated `/v1/rerank` tested; intentionally parked at zero |
 | Valkey AI | 3 control nodes, Sentinel quorum 2 | Dedicated password-protected tier; Ceph RBD AOF and Sentinel state |
@@ -46,21 +53,22 @@ Deployment selectors are immutable.
 The [pinned Mia EXL3/DFlash runtime](https://github.com/MiaAI-Lab/GLM-5.3-Flash-EXL3-2x-DGX-Sparks/tree/1caea9a10b26ae93b88d08e82d1e7abb0dc45a42)
 is the build basis, not the former LimeChain/NVFP4 profile. Build with
 `scripts/ai/build-mia-glm53.sh`; the intended derived image tag is
-`exl3-1caea9a@sha256:09b431327c7b0dd937124a3ee8f13893d10ec2511052deeb3e68ed5b3cab7e26`.
+`exl3-1caea9a-adaptive1@sha256:1e9621dbb02f946eff88d9ef5247dc0cdd5fe653f280b4a8e3833d92e8a5328c`.
 The runtime uses EXL3
 target weights and DFlash7 speculative decoding: target TP2, draft TP2, and
 automatic draft KV sizing. FP8 KV cache, prefix caching, and CUDA graphs are
-enabled. Adaptive scheduling, dense-FP8 alternatives, and abliteration are
-experimental and remain off.
+enabled. Adaptive speculative verification and the pinned transplant are now
+enabled. Dense-FP8 and the separate compact-cache/DCP2 recipe remain unpiloted.
 
 The [DFlash2 model card](https://huggingface.co/incoai/GLM-5.3-Flash-DFlash2#license)
 specifies CC BY-NC-ND 4.0 for research/evaluation. This is a hobby pilot, not a
 commercial-use authorization. Review its terms before changing that use case;
 the target weights and runtime dependencies retain their separate licenses.
 
-The 131,072-token geometry passed a 128,084-token retrieval test. It uses GPU-memory
+The historical 131,072-token geometry passed a 128,084-token retrieval test. It used GPU-memory
 utilization `0.82` with automatic KV sizing (no explicit KV-token cap), at most
-four sequences, and 7,168 batched tokens. `skip-mm-profiling=true` is required
+four sequences, and 7,168 batched tokens. Current tuning replaces automatic KV
+sizing with explicit bytes; see the linked tuning notes. `skip-mm-profiling=true` is required
 because upstream's maximum-size multimodal dummy allocation OOMs. Vision is
 limited to two images and zero video; a memory test is required before relaxing
 either limit. Initial vLLM profiling reported 11.6 GiB KV cache, 181,362 total

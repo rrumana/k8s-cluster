@@ -67,6 +67,30 @@ was slower than adaptive-only. The incident answer no longer incorrectly
 claimed that every attempted upload recovered, but the small sample does not
 prove the edit improves quality, and prose length/factual issues remain.
 
+### Near-window capacity and post-load smoke
+
+The fresh-prefix capacity run accepted **489,987 actual prompt tokens**, with a
+2,048 output cap and low reasoning enabled. Its exact JSON check passed without
+truncation: cold-prefix TTFT **346.875 s**, end-to-end **349.171 s**. An identical
+warm-prefix request passed with **3.429 s** TTFT and **6.149 s** end-to-end.
+"Cold" refers to an uncached prefix in an already running/warmed engine, not a
+cold boot. This padded archive/event-reduction test proves capacity and a simple
+answer, not broad long-context reasoning quality. Cached latency must not be
+presented as fresh-prefill performance.
+
+Across the 23:45:11–23:51:14 UTC sampling interval, minimum MemAvailable was
+**6.43 GiB on spark-1 / 8.56 GiB on spark-2**, versus 9.52/11.37 GiB in the
+short transplant pass. Swap-out was 6.05/0.09 MiB; sampled memory PSI averages
+were zero. Cache occupancy reached about 99.6%, with zero observed KV
+preemptions, OOMs or pod restarts. The explicit pool remains 11.5 GiB per rank
+(23 GiB physical across the pair), **523,041 logical tokens total**. Long prefill
+needs memory beyond the preallocated cache; do not increase its byte budget
+without measuring companion loads. Neither Jellyfin nor Immich-ML was moved.
+A post-load two-image red/blue vision check passed in 9.04 s; that isolated
+vision smoke used thinking off, not the reasoning-enabled comparison profile.
+
+Receipts are in [the tuning benchmark directory](benchmarks/2026-09-10/glm-tuning/).
+
 ## Companion budget and acceptance gates
 
 Each Spark exposes about 121.69 GiB RAM to Linux. On 2026-09-10, Prometheus

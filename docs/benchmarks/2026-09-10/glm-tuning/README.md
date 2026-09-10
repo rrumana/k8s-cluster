@@ -9,6 +9,13 @@ one repetition, 4096 total output cap. Results are not a general quality ranking
   adaptive 2/4/7 verification, stock target weights.
 - `ablit.json`: same profile with pinned donor `o_proj` transplant enabled.
 - `*-hosts.json`: sampled OS memory/swap/PSI during the matching short tests.
+- `ablit-capacity-490k-{cold,warm}.json`: 489,987 actual input tokens,
+  low reasoning, 2,048 output cap; both exact JSON checks passed. Fresh-prefix
+  TTFT/total 346.875/349.171 s, reused-prefix 3.429/6.149 s. Cold prefix does
+  not mean cold engine. This is a padded capacity check, not a quality benchmark.
+- `ablit-capacity-hosts.json`: minimum available 6.43/8.56 GiB during that test;
+  companion media/ML workloads were absent.
+- `ablit-vision.json`: separate two-image smoke, thinking off, passed in 9.04 s.
 
 The first attempted 490K capacity run ended with Node/undici
 `UND_ERR_BODY_TIMEOUT` (300-second stream body idle limit), despite a 900-second

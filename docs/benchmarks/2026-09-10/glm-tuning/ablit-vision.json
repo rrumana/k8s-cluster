@@ -1,0 +1,21 @@
+{
+  "family": "glm",
+  "model": "GLM-5.3-Flash",
+  "images": "two synthetic 224px RGB PNGs, red then blue",
+  "usage": {
+    "prompt_tokens": 164,
+    "total_tokens": 177,
+    "completion_tokens": 13
+  },
+  "finish_reason": "stop",
+  "answer": "{\"first\": \"red\", \"second\": \"blue\"}",
+  "reasoning": "",
+  "elapsed_ms": 9042.49223,
+  "ttft_ms": 8804.500668,
+  "time_to_first_answer_ms": 8804.500668,
+  "reasoning_duration_ms": null,
+  "answer_duration_ms": 237.4618759999994,
+  "decode_tokens_per_s": 50.53442768219363,
+  "end_to_end_tokens_per_s": 1.437656750964109,
+  "pass": true
+}
