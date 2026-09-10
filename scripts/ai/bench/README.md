@@ -77,3 +77,16 @@ model, and deployment pins belong in the accompanying operator receipt.
 Pilot build/download/launch helpers live under `../pilots/`. They do not
 activate themselves or silently change the production model. Temporary GitOps
 changes used to park/replace the serving pair must be reverted after testing.
+
+## Companion checks
+
+`context.mjs <family> <new-directory> --execute` repeats the event-reduction
+question after fixed amounts of irrelevant text, once cold and once with the
+exact same prefix. Native prompt-token counts are recorded; the bytes, not
+tokenizer-specific padding, are identical across models. These checks are
+separate from the eight-task score and do not establish general retrieval quality.
+
+`vision.mjs <family> <new-result.json> --execute` asks for the colors of two
+synthetic PNG images. It verifies basic multi-image input and the answer, not
+OCR, document understanding, or vision quality. Both helpers use the same
+loopback endpoint and environment-only API credential as the main runner.
