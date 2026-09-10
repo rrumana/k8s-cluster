@@ -3,7 +3,8 @@ kind: Deployment
 metadata:
   name: qwen3-reranker
 spec:
-  replicas: 1
+  # Park the optional GPU companion while qualifying GLM's unified-memory peak.
+  replicas: 0
   revisionHistoryLimit: 2
   strategy: {type: Recreate}
   selector:
