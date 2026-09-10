@@ -830,6 +830,7 @@ data:
         attrs:
           name: Immich
           provider: !KeyOf immich-provider
+          meta_launch_url: https://immich.rcrumana.xyz
           policy_engine_mode: any
 
       - model: authentik_policies.policybinding
