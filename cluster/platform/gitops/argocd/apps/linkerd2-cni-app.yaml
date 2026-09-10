@@ -18,7 +18,7 @@ spec:
         releaseName: linkerd2-cni
         valueFiles:
           - $values/cluster/platform/service-mesh/linkerd/cni/values.yaml
-    - repoURL: https://github.com/rrumana/k8s-homelab-2.git
+    - repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
       targetRevision: main
       ref: values
   destination:

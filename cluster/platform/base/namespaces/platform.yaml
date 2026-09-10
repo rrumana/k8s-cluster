@@ -41,6 +41,17 @@ metadata:
 apiVersion: v1
 kind: Namespace
 metadata:
+  name: gpu-operator
+  annotations:
+    linkerd.io/inject: disabled
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/warn: privileged
+---
+apiVersion: v1
+kind: Namespace
+metadata:
   name: search
   annotations:
     linkerd.io/inject: disabled

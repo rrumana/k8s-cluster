@@ -16,10 +16,10 @@ spec:
         releaseName: valkey-queue
         valueFiles:
           - $values/cluster/platform/base/data/data-definitions/valkey/queue/values.yaml
-    - repoURL: https://github.com/rrumana/k8s-homelab-2.git
+    - repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
       targetRevision: main
       ref: values
-    - repoURL: https://github.com/rrumana/k8s-homelab-2.git
+    - repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
       targetRevision: main
       path: cluster/platform/base/data/data-definitions/valkey/queue
       kustomize: {}

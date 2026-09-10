@@ -301,6 +301,20 @@
       "registryUrls": ["https://quay.io"]
     },
     {
+      "description": "Upstream mapping: harbor.rcrumana.xyz/mirror/nvidia/ -> nvcr.io/nvidia/",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["harbor.rcrumana.xyz/mirror/nvidia/**"],
+      "overridePackageName": "{{replace 'harbor.rcrumana.xyz/mirror/nvidia/' 'nvcr.io/nvidia/' packageName}}",
+      "registryUrls": ["https://nvcr.io"]
+    },
+    {
+      "description": "Upstream mapping: harbor.rcrumana.xyz/mirror/nfd/ -> registry.k8s.io/nfd/",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["harbor.rcrumana.xyz/mirror/nfd/**"],
+      "overridePackageName": "{{replace 'harbor.rcrumana.xyz/mirror/nfd/' 'registry.k8s.io/nfd/' packageName}}",
+      "registryUrls": ["https://registry.k8s.io"]
+    },
+    {
       "description": "Upstream mapping: harbor.rcrumana.xyz/mirror/sig-storage/ -> registry.k8s.io/sig-storage/",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["harbor.rcrumana.xyz/mirror/sig-storage/**"],
@@ -474,6 +488,13 @@
       "matchPackageNames": ["kube-prometheus-stack", "harbor.rcrumana.xyz/thirdparty-charts/kube-prometheus-stack"],
       "overridePackageName": "kube-prometheus-stack",
       "registryUrls": ["https://prometheus-community.github.io/helm-charts"]
+    },
+    {
+      "description": "Resolve mirrored NVIDIA GPU Operator chart upstream",
+      "matchDatasources": ["helm"],
+      "matchPackageNames": ["gpu-operator", "harbor.rcrumana.xyz/thirdparty-charts/gpu-operator"],
+      "overridePackageName": "gpu-operator",
+      "registryUrls": ["https://helm.ngc.nvidia.com/nvidia"]
     },
     {
       "description": "Resolve mirrored Linkerd edge charts upstream",

@@ -1,0 +1,124 @@
+# DGX OS owns the tested host driver and NVIDIA Container Toolkit. The
+# operator supplies Kubernetes discovery, device allocation, validation, and
+# telemetry without replacing that host stack.
+driver:
+  enabled: false
+
+toolkit:
+  enabled: false
+
+cdi:
+  enabled: true
+  nriPluginEnabled: false
+
+operator:
+  repository: harbor.rcrumana.xyz/mirror/nvidia
+  image: gpu-operator
+  # The Spark containerd configuration provides this handler and also makes
+  # it the default runtime on GPU nodes.
+  runtimeClass: nvidia
+  imagePullSecrets:
+    - harbor-pull-creds
+  nodeSelector:
+    homelab.rcrumana.xyz/node-plane: control
+
+validator:
+  repository: harbor.rcrumana.xyz/mirror/nvidia
+  image: gpu-operator
+  imagePullSecrets:
+    - harbor-pull-creds
+
+daemonsets:
+  tolerations:
+    - key: nvidia.com/gpu
+      operator: Exists
+      effect: NoSchedule
+    - key: homelab.rcrumana.xyz/accelerator
+      operator: Equal
+      value: nvidia-gb10
+      effect: NoSchedule
+
+devicePlugin:
+  repository: harbor.rcrumana.xyz/mirror/nvidia
+  image: k8s-device-plugin
+  imagePullSecrets:
+    - harbor-pull-creds
+  # The GB10 has no MIG partitioning. Advertise three time-sliced claims so
+  # vLLM, Immich ML, and Jellyfin can coexist without pretending they have
+  # memory or fault isolation. Each pod must request exactly one shared GPU.
+  config:
+    create: true
+    name: gb10-time-slicing
+    default: gb10-shared
+    data:
+      gb10-shared: |-
+        version: v1
+        flags:
+          migStrategy: none
+        sharing:
+          timeSlicing:
+            renameByDefault: false
+            failRequestsGreaterThanOne: true
+            resources:
+              - name: nvidia.com/gpu
+                replicas: 3
+
+gfd:
+  repository: harbor.rcrumana.xyz/mirror/nvidia
+  image: k8s-device-plugin
+  imagePullSecrets:
+    - harbor-pull-creds
+
+dcgmExporter:
+  enabled: true
+  repository: harbor.rcrumana.xyz/mirror/nvidia/k8s
+  image: dcgm-exporter
+  imagePullSecrets:
+    - harbor-pull-creds
+  serviceMonitor:
+    enabled: true
+    interval: 15s
+
+# GB10 does not expose MIG partitions. Avoid deploying an unused manager.
+migManager:
+  enabled: false
+
+# The Sparks provide ordinary container GPU workloads only. Keep VM,
+# passthrough, Kata, and confidential-computing managers out of this cluster.
+vgpuDeviceManager:
+  enabled: false
+
+vfioManager:
+  enabled: false
+
+sandboxDevicePlugin:
+  enabled: false
+
+kataSandboxDevicePlugin:
+  enabled: false
+
+ccManager:
+  enabled: false
+
+nfd:
+  enabled: true
+
+node-feature-discovery:
+  image:
+    repository: harbor.rcrumana.xyz/mirror/nfd/node-feature-discovery
+  imagePullSecrets:
+    - name: harbor-pull-creds
+  master:
+    nodeSelector:
+      homelab.rcrumana.xyz/node-plane: control
+  gc:
+    nodeSelector:
+      homelab.rcrumana.xyz/node-plane: control
+  worker:
+    nodeSelector:
+      homelab.rcrumana.xyz/node-plane: accelerator
+    tolerations:
+      - key: homelab.rcrumana.xyz/accelerator
+        operator: Equal
+        value: nvidia-gb10
+        effect: NoSchedule

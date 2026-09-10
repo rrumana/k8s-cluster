@@ -4,6 +4,8 @@ kind: Kustomization
 resources:
   - namespaces-app.yaml
   - monitoring-shared-app.yaml
+  - gpu-operator-shared-app.yaml
+  - gpu-operator-app.yaml
   - search-shared-app.yaml
   - kube-prometheus-stack-app.yaml
   - opensearch-operator-app.yaml

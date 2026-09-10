@@ -28,6 +28,10 @@ spec:
           operator: Equal
           value: "true"
           effect: NoSchedule
+        - key: homelab.rcrumana.xyz/accelerator
+          operator: Equal
+          value: nvidia-gb10
+          effect: NoSchedule
       containers:
         - name: shaper
           image: alpine:3.24

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "harborHost": "harbor.rcrumana.xyz",
-  "requiredPlatforms": ["linux/amd64"],
+  "requiredPlatforms": ["linux/amd64", "linux/arm64"],
   "imageMappings": [
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/linuxserver/", "sourcePrefix": "lscr.io/linuxserver/", "registryUrl": "https://lscr.io" },
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/cloudnative-pg/", "sourcePrefix": "ghcr.io/cloudnative-pg/", "registryUrl": "https://ghcr.io" },
@@ -25,6 +25,8 @@
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/kiwigrid/", "sourcePrefix": "quay.io/kiwigrid/", "registryUrl": "https://quay.io" },
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/prometheus-operator/", "sourcePrefix": "quay.io/prometheus-operator/", "registryUrl": "https://quay.io" },
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/prometheus/", "sourcePrefix": "quay.io/prometheus/", "registryUrl": "https://quay.io" },
+    { "destinationPrefix": "harbor.rcrumana.xyz/mirror/nvidia/", "sourcePrefix": "nvcr.io/nvidia/", "registryUrl": "https://nvcr.io" },
+    { "destinationPrefix": "harbor.rcrumana.xyz/mirror/nfd/", "sourcePrefix": "registry.k8s.io/nfd/", "registryUrl": "https://registry.k8s.io" },
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/sig-storage/", "sourcePrefix": "registry.k8s.io/sig-storage/", "registryUrl": "https://registry.k8s.io" },
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/autoscaling/", "sourcePrefix": "registry.k8s.io/autoscaling/", "registryUrl": "https://registry.k8s.io" },
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/metrics-server/", "sourcePrefix": "registry.k8s.io/metrics-server/", "registryUrl": "https://registry.k8s.io" },
@@ -49,6 +51,7 @@
     { "name": "descheduler", "applicationPath": "cluster/platform/gitops/argocd/apps/descheduler-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://kubernetes-sigs.github.io/descheduler/" },
     { "name": "external-secrets", "applicationPath": "cluster/platform/gitops/argocd/apps/external-secrets-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://charts.external-secrets.io" },
     { "name": "gitea", "applicationPath": "cluster/platform/gitops/argocd/apps/gitea-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://dl.gitea.com/charts/" },
+    { "name": "gpu-operator", "applicationPath": "cluster/platform/gitops/argocd/apps/gpu-operator-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://helm.ngc.nvidia.com/nvidia" },
     { "name": "actions", "applicationPath": "cluster/platform/gitops/argocd/apps/gitea-actions-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://dl.gitea.com/charts/" },
     { "name": "haproxy-ingress", "applicationPath": "cluster/platform/gitops/argocd/apps/haproxy-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://haproxy-ingress.github.io/charts" },
     { "name": "kube-prometheus-stack", "applicationPath": "cluster/platform/gitops/argocd/apps/kube-prometheus-stack-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://prometheus-community.github.io/helm-charts" },

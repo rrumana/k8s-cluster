@@ -10,7 +10,7 @@ spec:
   project: default
 
   source:
-    repoURL: https://github.com/rrumana/k8s-homelab-2.git
+    repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
     targetRevision: main
     path: cluster/apps/ai/librechat
 

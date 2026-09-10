@@ -21,7 +21,7 @@ spec:
         valueFiles:
           - $values/cluster/platform/scheduling/descheduler/values.yaml
 
-    - repoURL: https://github.com/rrumana/k8s-homelab-2.git
+    - repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
       targetRevision: main
       ref: values
 

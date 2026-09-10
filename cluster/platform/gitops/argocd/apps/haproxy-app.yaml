@@ -26,12 +26,12 @@ spec:
           - $values/cluster/platform/ingress/haproxy/values.yaml
     
     # Source 2: Values from your Git repo
-    - repoURL: https://github.com/rrumana/k8s-homelab-2.git
+    - repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
       targetRevision: main
       ref: values
     
     # Source 3: IngressClass definitions from your Git repo
-    - repoURL: https://github.com/rrumana/k8s-homelab-2.git
+    - repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
       targetRevision: main
       path: cluster/platform/ingress/haproxy/ingress-classes
   

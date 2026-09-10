@@ -24,12 +24,33 @@ discoveryDaemonInterval: "60m"
 discover:
   tolerations:
     - operator: Exists
+  # Discover only the hosts that can become Ceph storage nodes. In particular,
+  # do not inspect or claim the accelerator nodes' local model/scratch NVMe.
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: homelab.rcrumana.xyz/node-plane
+              operator: In
+              values:
+                - storage
 
 nodeSelector:
   homelab.rcrumana.xyz/node-plane: control
 
 # Keep CSI enabled so we can validate provisioning as soon as a CephCluster exists.
 csi:
+  # CSI node plugins are clients, not Ceph daemons. Run them on every plane
+  # that may mount RBD or CephFS while keeping discovery storage-only above.
+  pluginTolerations:
+    - key: homelab.rcrumana.xyz/storage
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
+    - key: homelab.rcrumana.xyz/accelerator
+      operator: Equal
+      value: nvidia-gb10
+      effect: NoSchedule
   cephcsi:
     repository: harbor.rcrumana.xyz/mirror/cephcsi/cephcsi
     tag: v3.16.1

@@ -1,11 +1,13 @@
 # Workload Placement Plan
 
-Current as of 2026-07-22, after the Ceph storage-shape and CephFS media
-migrations.
+Current as of 2026-09-09, after adding the GB10 accelerator plane.
 
 This document is the placement contract for steady-state scheduling. It is not a
 record of where pods happen to be today. It states where workloads should land
 once placement is implemented through GitOps.
+
+The accelerator-plane implementation and remaining workload rollout are
+tracked in [`gb10-accelerator-plan.md`](gb10-accelerator-plan.md).
 
 ## Hardware Model
 
@@ -29,7 +31,7 @@ Primary job:
 
 - Kubernetes control plane.
 - General application compute.
-- AI inference and GPU-oriented workloads.
+- AI front ends, gateways, and supporting application services.
 - Stateless and low-IO stateful services.
 
 ### Storage plane
@@ -55,6 +57,28 @@ Primary job:
 - Ceph management daemons that need to follow the storage quorum.
 - High-throughput storage-adjacent workloads where the control-node 2.5 Gb link
   or extra Ceph network hop is a material bottleneck.
+
+### Accelerator plane
+
+Nodes:
+
+- `spark-1` (`192.168.1.19`)
+- `spark-2` (`192.168.1.20`)
+
+Hardware posture:
+
+- NVIDIA GB10 Grace Blackwell and 20 ARM64 CPU cores per node.
+- 128 GB unified CPU/GPU memory per node.
+- 10 Gb cluster LAN plus a private nominal 200 Gb two-lane interconnect.
+- Local NVMe reserved for disposable model, build, and transcode caches.
+- Worker-only nodes, tainted with
+  `homelab.rcrumana.xyz/accelerator=nvidia-gb10:NoSchedule`.
+
+Primary job:
+
+- Distributed vLLM inference and explicitly selected NVIDIA workloads.
+- Interruptible ARM64/GPU batch work when inference capacity is idle.
+- No control-plane, Ceph OSD, or authoritative state ownership.
 
 ## Placement Principles
 
@@ -83,6 +107,14 @@ true:
   storage backbone removes a meaningful hop.
 - It needs to be near the CephFS media namespace for sustained streaming,
   seeding, scanning, or hardlink-heavy media workflows.
+
+### Accelerator Nodes Are Opt-In
+
+Only workloads that need the GB10 GPU, ARM64 validation, or its local scratch
+capacity may tolerate the accelerator taint. Durable state stays on the
+existing Ceph, PostgreSQL, Valkey, and Qdrant tiers. Required node-local agents
+must support both ARM64 and AMD64; Rook disk discovery must remain restricted
+to the storage plane.
 
 ### Data Spread Beats Manual Node Pinning
 
@@ -185,6 +217,15 @@ Recommended explicit control label:
 homelab.rcrumana.xyz/node-plane=control
 ```
 
+Accelerator labels and taint:
+
+```text
+node-role.kubernetes.io/gpu-accelerator=
+homelab.rcrumana.xyz/node-plane=accelerator
+homelab.rcrumana.xyz/accelerator=nvidia-gb10
+homelab.rcrumana.xyz/accelerator=nvidia-gb10:NoSchedule
+```
+
 The control label should be added to `melchior-1`, `balthasar-2`, and
 `casper-3` before GitOps selectors are converted away from implicit scheduling.
 
@@ -205,9 +246,10 @@ that toleration.
 
 | Placement | Nodes | Workload shape |
 | --- | --- | --- |
-| `control` | `melchior-1`, `balthasar-2`, `casper-3` | Default for apps, controllers, AI, web, service mesh control plane, security, low-IO stateful services |
+| `control` | `melchior-1`, `balthasar-2`, `casper-3` | Default for apps, controllers, AI front ends/gateways, web, service mesh control plane, security, and low-IO stateful services |
 | `storage` | `eva-1`, `eva-2`, `eva-3` | Ceph daemons, Ceph gateways, high-throughput media, IO-heavy database/search/registry workloads |
-| `all nodes` | all six nodes | Network, CNI, CSI node plugins, logging agents, node metrics, device plugins |
+| `accelerator` | `spark-1`, `spark-2` | vLLM, NVIDIA-accelerated canaries, and explicitly admitted batch jobs |
+| `all nodes` | all eight nodes | Network, CNI, CSI node plugins, logging agents, and node metrics |
 | `external` | not scheduled | Services backed by external endpoints |
 
 ## Exact Workload Decisions
@@ -234,7 +276,10 @@ that toleration.
 | `search/fluent-bit` | all nodes | one per node | Log collection must cover both control and storage nodes. |
 | `rook-ceph/csi-rbdplugin` | all nodes | one per node | Any node that can run an RBD-backed pod needs the node plugin. |
 | `rook-ceph/csi-cephfsplugin` | all nodes | one per node | Any node that can run a CephFS-backed pod needs the node plugin. |
-| `kube-system/amdgpu-device-plugin-daemonset` | all GPU-capable nodes | one per GPU-capable node | Device discovery is node-local. Scheduling policy decides which GPUs are consumed. |
+| `kube-system/amdgpu-device-plugin-daemonset` | AMD control nodes | one per AMD GPU-capable node | AMD device discovery remains isolated from the ARM64/NVIDIA plane. |
+| `gpu-operator/nvidia-device-plugin-daemonset` | accelerator | one per Spark | Advertises three time-sliced `nvidia.com/gpu` claims per physical GB10. This permits the planned vLLM, Immich ML, and Jellyfin overlap but provides no GPU-memory or fault isolation. |
+| `gpu-operator/gpu-feature-discovery` | accelerator | one per Spark | Publishes NVIDIA scheduling labels without changing the host driver. |
+| `gpu-operator/nvidia-dcgm-exporter` | accelerator | one per Spark | Exposes GB10 health and utilization metrics. |
 | `kube-system/egress-qos` | all nodes unless narrowed later | one per node | Egress policy is node-local. Keep broad unless it becomes control-only by design. |
 
 ### Core Cluster Controllers
@@ -359,10 +404,10 @@ run on Eva.
 | Workload | Target | Exact preferred node | Spread | Justification |
 | --- | --- | --- | --- | --- |
 | `media/arr-stack` | storage | `eva-3` for current thermal balancing | sole active qBittorrent | Main qBittorrent/Servarr stack is sustained network and CephFS IO. Use the node-affine `media-library-bulk-torrent-eva-3` mount with `noatime` and 128 KiB readahead, and keep `/temp` local. |
-| `media/plex` | storage | `eva-2` preferred | anti-affined from Jellyfin | Plex reads large media files from CephFS. Direct-play workloads benefit from storage proximity. Keep transcode on local scratch. If transcoding load proves Radeon 610 is insufficient, move Plex to a control GPU node and accept the storage hop. |
-| `media/jellyfin` | storage | `eva-3` preferred | anti-affined from Plex | Same media-read reasoning as Plex. Jellyfin should use local cache/transcode and canonical `media-library-bulk`, not the torrent alias. |
+| `media/plex` | storage | `eva-2` preferred | independent of Jellyfin pilot | Keep Plex as the current fallback while Jellyfin/NVENC is validated; retire it if that pilot is successful. |
+| `media/jellyfin` | accelerator pilot | either Spark | one active media server | Test NVIDIA NVENC/NVDEC with transcodes on local scratch and media on canonical CephFS. Inference remains the higher-priority GPU consumer. |
 | `media/immich-server` | control | spread/any control node | control preferred | Immich is compute/GPU and app-latency oriented. Its photo PVC is important but not the same high-throughput immutable media path. The HX370/890M nodes are better suited for video/photo processing. |
-| `media/immich-machine-learning` | control | spread/any control node | control preferred | ML inference/cache workload. Better CPU/GPU/memory posture on the control nodes. |
+| `media/immich-machine-learning` | accelerator pilot | either Spark | one active worker initially | Move the failure-prone AMD inference path to ARM64/NVIDIA after the current job backlog is complete; durable photos and database state remain external to the Spark. |
 | `media/media-library-bulk` PVC consumers | depends on consumer | n/a | n/a | Sequential readers use canonical `media-library-bulk`; ARR uses the tuned `media-library-bulk-torrent-eva-3` alias to the same subvolume. |
 
 The current media placement is:
@@ -383,17 +428,14 @@ the least busy Eva rather than starting a duplicate seeding client.
 
 | Workload | Target | Spread | Justification |
 | --- | --- | --- | --- |
-| `ai/llama-static-a` | control | one control node, anti-affined from other llama backends where possible | AI belongs on the HX370/890M nodes. Offloading Ceph has freed system memory on those nodes, which directly helps inference. |
-| `ai/llama-static-b` | control | different control node from `llama-static-a` when possible | Same GPU/memory reasoning. |
-| `ai/llama-swap` | control | remaining control node when possible | Same GPU/memory reasoning; model cache can stay on CephFS. |
-| `ai/llm-gateway` | control | two replicas across different control nodes | Stateless gateway. No storage-locality benefit. |
-| `ai/librechat` | control | single replica, control preferred | User-facing app with small PVC; not storage-throughput bound. |
-| `ai/librechat-rag-api` | control | two replicas across different control nodes | Compute/API workload. No Eva benefit. |
-| `ai/librechat-mongodb` | control | single stateful pod, control preferred | Singleton app database. It has PVC storage, but no evidence that storage throughput dominates. Keep near LibreChat unless it becomes IO-bound. |
-| `ai/librechat-meilisearch` | control | single stateful pod, control preferred | Search index service for LibreChat. Keep on control unless index IO becomes a proven bottleneck. |
+| `ai/vllm` | accelerator | tensor parallel across both Sparks | Replace all three `llama.cpp` serving deployments with `nvidia/DeepSeek-V4-Flash-0731-NVFP4`; reserve roughly 80 GB unified memory per node for weights and leave the balance for KV cache, OS, and node services. |
+| `ai/llm-gateway` (LiteLLM) | control | existing HA placement | Retain the stable OpenAI-compatible routing layer while changing inference backends. |
+| `ai/open-webui` | control | three replicas, one per control node | Replace LibreChat with a stateless HA front end close to its backing services. |
+| OpenWebUI PostgreSQL, Valkey, and Qdrant | existing data tiers | follow each service's HA/storage policy | Keep durable chat, cache, and RAG state off the accelerator nodes. |
+| Retiring `llama.cpp` and LibreChat components | control | remove after cutover validation | Preserve rollback until vLLM and OpenWebUI pass representative use, then simplify the old serving topology. |
 
-Model cache storage now uses the `llama-models-cache-bulk` claim on
-`cephfs-bulk`, while the model-serving pods stay on control nodes.
+Durable model cache remains on CephFS; hot model and build caches may be seeded
+onto Spark-local NVMe because they are reconstructible.
 
 ### Search And Logs
 
@@ -518,9 +560,13 @@ it on control.
 
 These checks decide whether any target should be adjusted:
 
-- Plex/Jellyfin transcoding: if Radeon 610 transcode quality or throughput is
-  insufficient, move the affected media server to a control GPU node and keep
-  the CephFS mount over the network.
+- Jellyfin accelerator pilot: validate ARM64 image support, NVENC/NVDEC,
+  quality, concurrent transcodes, CephFS reads, and coexistence with vLLM
+  before retiring Plex.
+- Immich ML accelerator pilot: validate the exact ARM64/CUDA image and confirm
+  jobs resume normally when vLLM pressure delays inference.
+- Distributed vLLM: validate NCCL traffic on the private 200 Gb fabric and
+  unified-memory headroom before making the dual-node model the default.
 - qBittorrent after the final 10 Gb move: confirm RX/TX symmetry remains
   acceptable with `noatime` and `rasize=131072`, and remeasure before changing
   the tuned alias.
@@ -538,7 +584,8 @@ These checks decide whether any target should be adjusted:
 - Control nodes run the cluster and normal apps.
 - Eva nodes run Ceph and the few workloads that can prove storage locality pays
   for itself.
-- AI stays on control nodes.
+- Model execution runs on the Spark accelerator plane; LiteLLM, OpenWebUI, and
+  durable AI data services stay on their appropriate control/data planes.
 - Torrenting, media serving, CNPG, OpenSearch data, Harbor registry/jobservice,
   Harbor Trivy, and Prometheus are the main Eva candidates.
 - NFS is for non-cluster devices; cluster pods should use CephFS/RBD through

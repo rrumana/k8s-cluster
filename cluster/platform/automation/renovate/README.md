@@ -32,7 +32,7 @@ request code. Images are copied by digest and verified after upload. Existing ta
 with different content are never overwritten. A legacy single-platform Harbor image
 is accepted as equivalent to an upstream multi-platform tag only when its immutable
 image config digest matches every platform listed in `requiredPlatforms`; this
-cluster currently requires `linux/amd64`. Mirrored Helm charts are pulled from their
+mixed-architecture cluster requires `linux/amd64` and `linux/arm64`. Mirrored Helm charts are pulled from their
 cataloged upstream, rendered with the pull request's value files, and have all mapped
 transitive images promoted before the chart is pushed. Cataloged chart version
 policies are enforced again by the promoter as a merge-safety backstop.

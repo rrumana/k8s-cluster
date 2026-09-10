@@ -1,6 +1,6 @@
 # k8s-cluster
 
-A live, six-node bare-metal Kubernetes homelab run with GitOps and real workloads for family and friends.
+A live, eight-node bare-metal Kubernetes homelab run with GitOps and real workloads for family and friends.
 
 
 > This is a production-adjacent cluster. Kubernetes changes belong in Git and are reconciled by Argo CD; direct `kubectl apply`, `edit`, `patch`, `delete`, `scale`, and `rollout` operations are not part of the normal operating model.
@@ -8,8 +8,10 @@ A live, six-node bare-metal Kubernetes homelab run with GitOps and real workload
 ## Cluster At A Glance
 
 - Kubernetes `v1.36.2`, bootstrapped with kubeadm and running on containerd
-- Three control/compute nodes and three tainted storage/IO nodes
+- Three control/compute nodes, three tainted storage/IO nodes, and two tainted
+  NVIDIA GB10 accelerator workers
 - Kube-proxy-free Cilium datapath with native routing and Hubble
+- NVIDIA GPU Operator with three time-sliced claims per physical GB10
 - HA API endpoint provided by kube-vip at `192.168.1.11`
 - Argo CD root application with automated pruning and self-healing
 - Rook/Ceph with 12 NVMe OSDs and approximately `36 TB` raw capacity
@@ -30,18 +32,23 @@ A live, six-node bare-metal Kubernetes homelab run with GitOps and real workload
 | `eva-1` | storage/IO | `192.168.1.16` | NixOS |
 | `eva-2` | storage/IO | `192.168.1.17` | NixOS |
 | `eva-3` | storage/IO | `192.168.1.18` | NixOS |
+| `spark-1` | accelerator | `192.168.1.19` | DGX OS / Ubuntu 24.04 |
+| `spark-2` | accelerator | `192.168.1.20` | DGX OS / Ubuntu 24.04 |
 
 
 ### Hardware And Placement Model
 
 | Plane | Hardware per node | Primary responsibility |
 |---|---|---|
-| control/compute | Ryzen 9 AI HX 370, Radeon 890M, 96 GiB physical RAM with an intended 48 GiB system / 48 GiB GPU split, 2.5 Gb LAN | Kubernetes control plane, ordinary application compute, AI inference, and low-IO services |
+| control/compute | Ryzen 9 AI HX 370, Radeon 890M, 96 GiB physical RAM with an intended 48 GiB system / 48 GiB GPU split, 2.5 Gb LAN | Kubernetes control plane, ordinary application compute, AI front ends and gateways, and low-IO services |
 | storage/IO | Ryzen 7 7745HX, Radeon 610-class iGPU, 64 GiB RAM, four dedicated NVMe OSDs, 10 Gb LAN | Ceph, storage gateways, PostgreSQL, and selected high-throughput storage-adjacent workloads |
+| accelerator | NVIDIA GB10 Grace Blackwell, 20 ARM64 CPU cores, 128 GB unified memory, local NVMe, 10 Gb LAN, private 200 Gb interconnect | vLLM, explicitly selected GPU workloads, and interruptible accelerator work |
 
-The `eva-*` nodes carry
-`homelab.rcrumana.xyz/storage=true:NoSchedule`. Workloads default to the
-control/compute plane and need an explicit storage affinity and toleration to land on the storage plane.
+The `eva-*` nodes carry `homelab.rcrumana.xyz/storage=true:NoSchedule`. The
+`spark-*` nodes carry the `node-role.kubernetes.io/gpu-accelerator` role label
+and `homelab.rcrumana.xyz/accelerator=nvidia-gb10:NoSchedule`. Workloads default to
+the control/compute plane and require explicit placement and toleration to use
+either specialized plane.
 
 ## Architecture
 
@@ -91,6 +98,11 @@ The following remain deliberate bootstrap or external responsibilities:
 Routine cluster changes should be committed to this repository and allowed to
 flow through Argo CD. Bootstrap exceptions should still be represented here
 where practical, then applied deliberately using the relevant runbook.
+
+Gitea at `git.rcrumana.xyz/rcrumana/k8s-cluster` is the authoritative GitOps
+source. GitHub is a downstream mirror and is not a second write authority. The
+root bootstrap projects a read-only Gitea access token from Vault before Argo
+CD attempts to reconcile the root Application.
 
 ### Exposure And Identity
 

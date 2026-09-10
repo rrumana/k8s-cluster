@@ -1,0 +1,33 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gpu-operator
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+    - repoURL: harbor.rcrumana.xyz/thirdparty-charts
+      chart: gpu-operator
+      # renovate: datasource=helm depName=gpu-operator versioning=helm registryUrl=https://helm.ngc.nvidia.com/nvidia
+      targetRevision: "v26.7.0"
+      helm:
+        releaseName: gpu-operator
+        valueFiles:
+          - $values/cluster/platform/base/gpu/gpu-operator/values.yaml
+    - repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gpu-operator
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

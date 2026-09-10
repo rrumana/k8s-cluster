@@ -115,7 +115,9 @@ Migrate repositories in controlled batches:
    narrowly scoped GitHub token, then verify the mirror remains current.
 6. Move developer `origin` to the SSH Gitea URL. Keep a read-only `github`
    remote for diagnostics if useful.
-7. Leave Argo CD pointed at GitHub until the later controlled GitOps cutover.
+7. Cut Argo CD over to the authoritative Gitea repository only after its
+   read-only repository credential is present and every Application source URL
+   is updated in the same commit.
 
 Gitea push mirroring is deliberately one-way. Do not accept independent writes
 to both Gitea and GitHub after cutover; that creates divergent authorities.
