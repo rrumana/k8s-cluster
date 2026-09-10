@@ -1,0 +1,27 @@
+{
+  "family": "deepseek",
+  "model": "deepseek-v4-flash-vision-exp",
+  "images": "two synthetic 224px RGB PNGs, red then blue",
+  "usage": {
+    "prompt_tokens": 264,
+    "total_tokens": 277,
+    "completion_tokens": 13,
+    "prompt_tokens_details": {
+      "cached_tokens": 0,
+      "multimodal_tokens": {
+        "image": 233
+      }
+    }
+  },
+  "finish_reason": "stop",
+  "answer": "{\"first\": \"red\", \"second\": \"blue\"}",
+  "reasoning": "",
+  "elapsed_ms": 1339.930012,
+  "ttft_ms": 1080.56321,
+  "time_to_first_answer_ms": 1080.56321,
+  "reasoning_duration_ms": null,
+  "answer_duration_ms": 259.25429299999996,
+  "decode_tokens_per_s": 46.28660093200463,
+  "end_to_end_tokens_per_s": 9.701999271287312,
+  "pass": true
+}

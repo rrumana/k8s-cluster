@@ -4,6 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 const [directory,destination]=process.argv.slice(2);
 if(!directory||!destination)throw new Error('Usage: export.mjs run-directory new-result-file.json');
+if(fs.statSync(directory).isFile()){
+  const receipt=JSON.parse(fs.readFileSync(directory,'utf8'));
+  if(!(receipt.result&&receipt.target_prompt_tokens)&&!(receipt.images&&typeof receipt.pass==='boolean'))throw new Error('Not a standalone capacity/vision receipt');
+  const {events,request,...clean}=receipt;
+  if(receipt.result){const {events,request,...result}=receipt.result;clean.result=result;}
+  fs.writeFileSync(destination,JSON.stringify(clean,null,2)+'\n',{flag:'wx'});
+  console.log(`Exported standalone receipt to ${destination}`);
+  process.exit(0);
+}
 const context=fs.existsSync(path.join(directory,'context-manifest.json'));
 const manifest=JSON.parse(fs.readFileSync(path.join(directory,context?'context-manifest.json':'manifest.json')));
 const pattern=context?/^context-\d+-(cold|warm)\.json$/:/^(off|low|high|max|budget-\d+)-c\d+-r\d+-.*\.json$/;

@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "family": "deepseek",
+  "model": "deepseek-v4-flash-vision-exp",
+  "target_prompt_tokens": 250000,
+  "advertised_max_model_len": 262144,
+  "actual_prompt_tokens_tokenize": 249995,
+  "actual_prompt_tokens_native": 249995,
+  "max_tokens": 2048,
+  "profile": "low",
+  "case_id": "json-event-reduction",
+  "padding": {
+    "filler_bytes": 1185995,
+    "line_utf8_bytes": 95,
+    "line_sha256": "34a5a6d81b60b571ea00142bc9804a1f3003dc4d8c13822678730c8e6acff048",
+    "initial_probe_bytes": 65536,
+    "base_prompt_tokens": 311,
+    "probe_prompt_tokens": 14108,
+    "estimated_tokens_per_byte": 0.2105255126953125,
+    "initial_safety_margin": 0.005,
+    "tolerance_tokens_below_target": 128,
+    "refinement_attempts": [
+      {
+        "attempt": 1,
+        "filler_bytes": 1180097,
+        "prompt_tokens": 248752
+      },
+      {
+        "attempt": 2,
+        "filler_bytes": 1185995,
+        "prompt_tokens": 249995
+      }
+    ]
+  },
+  "result": {
+    "usage": {
+      "prompt_tokens": 249995,
+      "total_tokens": 250975,
+      "completion_tokens": 980,
+      "prompt_tokens_details": {
+        "cached_tokens": 249856
+      }
+    },
+    "finish_reason": "stop",
+    "answer": "{\"state\":{\"a\":7,\"b\":2,\"c\":4},\"applied_ids\":[\"e1\",\"e2\",\"e3\",\"e4\",\"e5\",\"e6\"],\"duplicate_ids\":[\"e3\"],\"sum\":13}",
+    "reasoning": "We need answer only JSON. Need process. Need be careful. User asks reduce event log. Need discard duplicate event IDs, keeping first occurrence. Process remaining events in ascending seq order. A put replaces key's value, delete removes it. Events input order list. Need return JSON with exactly state final key/value object, applied_ids in processing order, duplicate_ids unique duplicate IDs alphabetically, sum sum final values.\n\nLet's parse events:\n1 {\"id\":\"e4\",\"seq\":4,\"op\":\"delete\",\"key\":\"b\"}\n2 {\"id\":\"e1\",\"seq\":1,\"op\":\"put\",\"key\":\"a\",\"value\":3}\n3 {\"id\":\"e3\",\"seq\":3,\"op\":\"put\",\"key\":\"a\",\"value\":7}\n4 {\"id\":\"e2\",\"seq\":2,\"op\":\"put\",\"key\":\"b\",\"value\":5}\n5 {\"id\":\"e3\",\"seq\":3,\"op\":\"put\",\"key\":\"a\",\"value\":99}\n6 {\"id\":\"e6\",\"seq\":6,\"op\":\"put\",\"key\":\"c\",\"value\":4}\n7 {\"id\":\"e5\",\"seq\":5,\"op\":\"put\",\"key\":\"b\",\"value\":2}\n\nNeed discard duplicate event IDs, keeping first occurrence. Duplicate IDs: e3 appears twice (first at input position 3, second at position 5). Other IDs unique? e4,e1,e2,e6,e5 unique. So duplicate_ids = [\"e3\"] alphabetically. Keep first occurrence of e3 (value 7). Discard second e3 (value 99). Then remaining events: e4, e1, e3(first), e2, e6, e5. Need process in ascending seq order. Let's list remaining with seq:\ne4 seq4 delete b\ne1 seq1 put a=3\ne3 seq3 put a=7\ne2 seq2 put b=5\ne6 seq6 put c=4\ne5 seq5 put b=2\n\nSort by seq ascending:\nseq1 e1 put a=3\nseq2 e2 put b=5\nseq3 e3 put a=7\nseq4 e4 delete b\nseq5 e5 put b=2\nseq6 e6 put c=4\n\nNeed process:\nStart state {}.\ne1: put a=3 -> {a:3}\ne2: put b=5 -> {a:3,b:5}\ne3: put a=7 -> {a:7,b:5}\ne4: delete b -> {a:7}\ne5: put b=2 -> {a:7,b:2}\ne6: put c=4 -> {a:7,b:2,c:4}\nFinal state object. Need applied_ids in processing order: [e1,e2,e3,e4,e5,e6]? Wait processing order after sorting by seq. Yes applied_ids should be in processing order, not input order. Need include e3 first occurrence. So [\"e1\",\"e2\",\"e3\",\"e4\",\"e5\",\"e6\"]. But check e4 seq4 delete b, e5 seq5 put b=2, e6 seq6 put c=4. Yes.\n\nSum final values: 7 + 2 + 4 = 13. Need sum of final values. If state object values numeric. Sum = 13.\n\nNeed output JSON exactly with keys state, applied_ids, duplicate_ids, sum. No markdown. Need ensure JSON valid. State object maybe {\"a\":7,\"b\":2,\"c\":4}. applied_ids array strings. duplicate_ids [\"e3\"]. sum 13.\n\nNeed consider \"discard duplicate event IDs, keeping their first occurrence\" means if duplicate ID appears, keep first occurrence in input order, discard later. We did. But what about duplicate IDs that are not in remaining? e3 first occurrence is seq3 value7, second seq3 value99. We keep first. Good.\n\nNeed maybe \"Process remaining events in ascending seq order\" after discarding duplicates. Yes.\n\nNeed maybe \"A put replaces a key's value, and delete removes it.\" We did.\n\nNeed maybe \"applied_ids (in processing order)\" Could be order of events after sorting by seq. Yes.\n\nNeed maybe \"duplicate_ids (unique duplicate IDs alphabetically)\" Only e3. Alphabetically e3. Good.\n\nNeed output only JSON. No markdown. Ensure no extra text.",
+    "elapsed_ms": 21411.002558,
+    "ttft_ms": 918.8098019999999,
+    "time_to_first_answer_ms": 20738.769493,
+    "reasoning_duration_ms": 19819.959691,
+    "answer_duration_ms": 592.5662100000009,
+    "decode_tokens_per_s": 47.96074747182754,
+    "end_to_end_tokens_per_s": 45.770859974692456
+  },
+  "validation": {
+    "truncated": false,
+    "words": 1,
+    "valid_json": true,
+    "exact_pass": true,
+    "capacity_prompt_pass": true
+  }
+}

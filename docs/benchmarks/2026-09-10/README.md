@@ -173,7 +173,20 @@ The runtime reported 80.04 GiB model allocation per rank, approximately
 9.54/9.49 GiB available for KV cache, and a 620,320-token KV pool. Its reported
 full-window concurrency is 2.37 at 262,144 tokens per request: a four-sequence
 scheduler limit does **not** mean four full 256K contexts fit simultaneously.
-Near-window request qualification and final host-memory statistics are pending.
+The near-window check passed at **249,995 prompt tokens**, with 185.06 seconds
+cold TTFT and 0.92 seconds on the exact cached repeat (205.48/21.41 seconds
+total). This is a capacity check with irrelevant padding, not proof of useful
+retrieval or reasoning over a 250K document. Receipts:
+[cold](deepseek-capacity250k-cold.json), [warm](deepseek-capacity250k-warm.json),
+[vision](deepseek-vision.json).
+
+[Host observations](deepseek-hosts.json), including the near-window check but
+excluding model startup/shutdown, show median OS MemAvailable of **14.02 GiB
+on spark-1 / 15.97 GiB on spark-2**, with minima **12.75 / 15.10 GiB**.
+Swap-out during this interval was only 0.0625 MiB / zero; existing swap
+occupancy is not evidence of active thrashing. This leaves more sampled host
+headroom than GLM, but not enough to promise an arbitrary background workload
+without reserving its memory and retesting.
 
 ## Deployment handling
 
