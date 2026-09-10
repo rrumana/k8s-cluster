@@ -27,6 +27,46 @@ The previous matched GLM run had a 131,072 context cap, 12.52 GiB automatically
 sized KV, 189,678 logical cache tokens, and minimum host MemAvailable of
 7.15/9.86 GiB. These are **previous measured** figures, not the candidate's.
 
+### Adaptive-only measured pass
+
+The candidate boot reported **523,041 logical KV tokens**, or 1.05x 500,000,
+with 11.5 GiB KV per rank and 82.05 GiB reported model allocation per rank.
+It captured uniform decode lengths `[3, 5, 8]`; live scheduler histograms
+confirmed that verification actually selected 2/4/7 rather than only accepting
+an unused environment variable.
+
+One matched low-effort pass (same eight prompts, C1 then two C4 batches,
+4096 output cap, temperature zero) completed 2026-09-10 23:27 UTC:
+
+| Configuration | C1 output tokens / total latency | C4 two-batch elapsed | Exact JSON | Truncated |
+| --- | --- | --- | --- | --- |
+| Previous GLM 131K baseline | 2,190 / 92.21 s | 49.16 s | 8/8 | 0/16 |
+| Adaptive + fixed 500K geometry | 2,226 / 88.13 s | 43.32 s | 8/8 | 0/16 |
+| Adaptive + transplant, same 500K geometry | 2,077 / 79.51 s | 47.05 s | 8/8 | 0/16 |
+
+This is an overall configuration comparison, not an isolated adaptive-k A/B:
+cache geometry and allocated bytes changed too, and only one repetition was
+run. C4 prose improved while C4 JSON slowed. Prose is not an accuracy pass:
+the incident answer still overclaims recovery of attempted uploads, and several
+answers exceed requested word counts. The small corpus cannot establish general
+intelligence or absence of quality regressions.
+
+During the 23:25:00–23:27:08 sampling interval, minimum/median MemAvailable was
+10.10/10.14 GiB on spark-1 and 11.91/11.96 GiB on spark-2. Swap-out was zero
+on both; swap-in was 16.19/0.70 MiB. These are GLM-only short-request samples,
+not a coexistence or long-context stress result.
+
+The transplant pass (23:35:55–23:37:50 UTC sampled interval) had
+9.52/9.59 GiB minimum/median available on spark-1 and 11.37/11.73 GiB on
+spark-2. Swap-out was 0/0.14 MiB; swap-in 14.62/0.45 MiB. C1 generated
+249 reasoning / 1,812 final-answer retokenized tokens, versus 232/1,978 for
+adaptive-only and 226/1,948 for the original baseline. Native total counts
+include delimiters and therefore do not exactly equal the channel sums.
+The transplant's shorter C1 answers helped end-to-end latency; its C4 result
+was slower than adaptive-only. The incident answer no longer incorrectly
+claimed that every attempted upload recovered, but the small sample does not
+prove the edit improves quality, and prose length/factual issues remain.
+
 ## Companion budget and acceptance gates
 
 Each Spark exposes about 121.69 GiB RAM to Linux. On 2026-09-10, Prometheus
@@ -42,6 +82,20 @@ for Immich-ML, plus at least 2–3 GiB of host/CUDA transient margin **after**
 those processes are active. Revise using real concurrent pilot measurements.
 The current 12/48 GiB media limits are not safe additive Spark reservations.
 GPU time-sharing allocatable claims do not provide memory or fault isolation.
+
+Companion portability check: the published Immich
+`ghcr.io/immich-app/immich-machine-learning:v3.1.0-cuda` manifest has an AMD64
+image, not an ARM64 CUDA image. A GPU ML pilot therefore needs a separately
+validated ARM64 CUDA/ONNX Runtime GPU build. The plain `v3.1.0` image **does**
+publish native ARM64 (child manifest
+`sha256:3c9f3128955d4069f53de10a498aed06e86140a3b2acac65a580808a8dd605eb`),
+so CPU-only ML on Spark is a simpler first option without a custom build.
+The [pinned workflow](https://github.com/immich-app/immich/blob/v3.1.0/.github/workflows/docker.yml#L111-L136)
+explicitly restricts the CUDA flavor to AMD64. The exact Jellyfin LinuxServer tag does have
+ARM64 packaging and NVENC/NVDEC-enabled FFmpeg. Its actual encode, decode and
+CUDA-filter paths still need a GB10 test. Neither media deployment was moved.
+See the [Immich ARM64 CUDA discussion](https://github.com/immich-app/immich/discussions/10647)
+and [Jellyfin NVIDIA documentation](https://jellyfin.org/docs/general/post-install/transcoding/hardware-acceleration/nvidia/).
 
 Do not target literal zero MemAvailable. Reclaimable filesystem cache may use
 otherwise idle RAM, but non-reclaimable CUDA allocations cannot safely consume

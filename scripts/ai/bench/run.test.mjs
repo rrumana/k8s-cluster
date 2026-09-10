@@ -72,3 +72,19 @@ test('incomplete stream and server errors cannot become successful timing record
     finally {await new Promise(r=>server.close(r));}
   }
 });
+
+test('stream deadline covers a silent response body and redirects are not followed',async()=>{
+  let requests=0;
+  const server=http.createServer((req,res)=>{
+    requests++;
+    if(requests===1){res.writeHead(200,{'Content-Type':'text/event-stream'});res.flushHeaders();}
+    else {res.writeHead(302,{Location:'/redirect-target'});res.end();}
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  try {
+    const base=`http://127.0.0.1:${server.address().port}`;
+    await assert.rejects(stream(base,'test',{},50));
+    await assert.rejects(stream(base,'test',{},1000),/HTTP 302/);
+    assert.equal(requests,2);
+  } finally {server.closeAllConnections();await new Promise(r=>server.close(r));}
+});

@@ -74,6 +74,14 @@ effort names remain correct. Optional selectors: `--profiles off,low,high`,
 `--revision` records the immutable recipe source in the run manifest; image,
 model, and deployment pins belong in the accompanying operator receipt.
 
+Streaming uses native Node HTTP with the requested total deadline; `fetch`'s
+separate 300-second body-idle timeout can abort long cold prefills even when
+an AbortSignal specifies a longer deadline. Redirects remain forbidden.
+For capacity tests, `VLLM_CAPACITY_PREFIX_TAG` supplies an optional recorded
+prefix marker. Change it after an interrupted prefill to test a new uncached
+prefix; leave it identical for an intentional warm repeat. Kernel caches can
+still be warm, so describe these as cold/warm *prefix* tests, not cold boots.
+
 Pilot build/download/launch helpers live under `../pilots/`. They do not
 activate themselves or silently change the production model. Temporary GitOps
 changes used to park/replace the serving pair must be reverted after testing.

@@ -57,7 +57,9 @@ const corpus = JSON.parse(fs.readFileSync(new URL('./corpus.json', import.meta.u
 const test = corpus.cases.find(item => item.id === 'json-event-reduction');
 if (!test) throw new Error('json-event-reduction corpus case is missing');
 const archiveLine = 'Archive note: this entry has no event IDs or values relevant to the final question; ignore it.\n';
-const system = `CAPACITY-ONLY ${family} target-${target}; this prefix is distinct from matched benchmarks.\n${corpus.system}`;
+const prefixTag = process.env.VLLM_CAPACITY_PREFIX_TAG || '';
+if (!/^[a-zA-Z0-9_-]{0,80}$/.test(prefixTag)) throw new Error('Invalid capacity prefix tag');
+const system = `CAPACITY-ONLY ${family} target-${target}${prefixTag ? ` ${prefixTag}` : ''}; this prefix is distinct from matched benchmarks.\n${corpus.system}`;
 
 function filler(bytes) {
   if (!Number.isSafeInteger(bytes) || bytes < 0) throw new Error(`Invalid filler byte count ${bytes}`);
@@ -146,6 +148,7 @@ const record = {
   actual_prompt_tokens_native: nativePromptTokens,
   max_tokens: 2048,
   profile: 'low',
+  prefix_tag: prefixTag,
   case_id: test.id,
   padding: {
     filler_bytes: selected.bytes,

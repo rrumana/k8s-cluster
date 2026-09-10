@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -29,11 +30,28 @@ export async function stream(base, key, body, timeoutMs = 600000) {
   const events = [];
   let usage = null, finish = null, answer = '', reasoning = '', done = false;
   let first = null, last = null, firstAnswer = null, firstReasoning = null, lastReasoning = null, lastAnswer = null;
-  const res = await fetch(`${base}/v1/chat/completions`, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  // Native HTTP has no hidden fetch/undici 300-second body-idle deadline.
+  // Long cold prefills can legitimately emit no SSE data for longer than that.
+  // Keep one explicit total deadline and never follow redirects with credentials.
+  const url = new URL(`${base}/v1/chat/completions`);
+  if (url.protocol !== 'http:') throw new Error('Benchmark streaming requires HTTP');
+  const payload = JSON.stringify(body);
+  const res = await new Promise((resolve, reject) => {
+    const req = http.request(url, {
+      method: 'POST', signal: AbortSignal.timeout(timeoutMs),
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) },
+    }, resolve);
+    req.on('error', reject);
+    req.end(payload);
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 1200)}`);
+  if (res.statusCode < 200 || res.statusCode >= 300) {
+    let message = '';
+    for await (const chunk of res) {
+      message += chunk.toString('utf8');
+      if (message.length >= 1200) break;
+    }
+    throw new Error(`HTTP ${res.statusCode}: ${message.slice(0, 1200)}`);
+  }
   let pending = '';
   const decoder = new TextDecoder();
   function consume(line) {
@@ -56,7 +74,7 @@ export async function stream(base, key, body, timeoutMs = 600000) {
     // Preserve chunk timing, not a fabricated one-token-per-SSE assumption.
     events.push({ ms: t, reasoning: r, content: a, token_ids: choice?.token_ids ?? delta.token_ids ?? null });
   }
-  for await (const chunk of res.body) {
+  for await (const chunk of res) {
     pending += decoder.decode(chunk, { stream: true });
     const lines = pending.split('\n'); pending = lines.pop();
     for (const line of lines) consume(line.trimEnd());
