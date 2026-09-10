@@ -1,0 +1,88 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: vllm-deepseek-pilot-rank-0, namespace: ai}
+spec:
+  replicas: 0 # deliberate prepare-only gate; set both ranks to 1 together
+  revisionHistoryLimit: 2
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: vllm-deepseek-pilot, rank: "0"}}
+  template:
+    metadata: {labels: {app: vllm-deepseek-pilot, rank: "0"}, annotations: {linkerd.io/inject: disabled}}
+    spec:
+      enableServiceLinks: false
+      serviceAccountName: vllm
+      runtimeClassName: nvidia
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 30
+      nodeSelector: {kubernetes.io/hostname: spark-1, kubernetes.io/arch: arm64}
+      tolerations: [{key: homelab.rcrumana.xyz/accelerator, operator: Equal, value: nvidia-gb10, effect: NoSchedule}]
+      containers:
+        - name: vllm
+          image: harbor.rcrumana.xyz/apps-private/vllm-deepseek-v4-vision@sha256:REPLACE_WITH_BUILT_IMAGE_DIGEST
+          imagePullPolicy: IfNotPresent
+          securityContext: {privileged: true}
+          envFrom: [{secretRef: {name: ai-inference}}]
+          env:
+            - {name: NODE_RANK, value: "0"}
+            - {name: API_BIND_IP, value: 192.168.1.19}
+            - {name: VLLM_HOST_IP, value: 192.168.100.10}
+            - {name: DEFAULT_THINKING, value: low}
+            - {name: DSPARK_ENABLE_THINKING_BUDGET, value: "0"}
+            - {name: DSPARK_ENABLE_SP_INDEXER, value: "0"}
+            - {name: DSPARK_ENABLE_DEEPGEMM_SM121_ALIAS, value: "0"}
+            - {name: HF_HOME, value: /cache/huggingface}
+            - {name: HF_HUB_DISABLE_XET, value: "1"}
+            - {name: VLLM_CACHE_ROOT, value: /cache/vllm}
+            - {name: FLASHINFER_WORKSPACE_BASE, value: /cache/flashinfer}
+            - {name: TILELANG_CACHE_DIR, value: /cache/tilelang}
+            - {name: TRITON_CACHE_DIR, value: /cache/triton}
+            - {name: B12X_CUTE_COMPILE_CACHE_DIR, value: /cache/b12x-cute}
+            - {name: VLLM_PREFIX_CACHE_RETENTION_INTERVAL, value: "4096"}
+            - {name: VLLM_SPARSE_INDEXER_MAX_LOGITS_MB, value: "256"}
+            - {name: VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS, value: "0"}
+            - {name: VLLM_USE_FLASHINFER_SAMPLER, value: "1"}
+            - {name: TILELANG_CLEANUP_TEMP_FILES, value: "1"}
+            - {name: PYTORCH_CUDA_ALLOC_CONF, value: expandable_segments:True}
+            - {name: DSPARK_MAX_INFLIGHT_PREFILLS, value: "1"}
+            - {name: HF_HUB_OFFLINE, value: "1"}
+            - {name: TRANSFORMERS_OFFLINE, value: "1"}
+            - {name: VLLM_NO_USAGE_STATS, value: "1"}
+            - {name: DO_NOT_TRACK, value: "1"}
+            - {name: VLLM_USE_BREAKABLE_CUDAGRAPH, value: "0"}
+            - {name: VLLM_USE_B12X_MOE, value: "1"}
+            - {name: CUTE_DSL_ARCH, value: sm_121a}
+            - {name: FLASHINFER_DISABLE_VERSION_CHECK, value: "1"}
+            - {name: VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS, value: "1800"}
+            - {name: NCCL_NET, value: IB}
+            - {name: NCCL_IB_DISABLE, value: "0"}
+            - {name: NCCL_IB_HCA, value: rocep1s0f1}
+            - {name: FABRIC_SECONDARY_HCA, value: roceP2p1s0f1}
+            - {name: FABRIC_SECONDARY_IP, value: 192.168.101.10}
+            - {name: NCCL_SOCKET_IFNAME, value: enp1s0f1np1}
+            - {name: GLOO_SOCKET_IFNAME, value: enp1s0f1np1}
+            - {name: TP_SOCKET_IFNAME, value: enp1s0f1np1}
+            - {name: NCCL_IB_ROCE_VERSION_NUM, value: "2"}
+            - {name: NCCL_IB_ADDR_FAMILY, value: AF_INET}
+            - {name: NCCL_CUMEM_ENABLE, value: "0"}
+            - {name: NCCL_NVLS_ENABLE, value: "0"}
+            - {name: NCCL_CROSS_NIC, value: "0"}
+            - {name: NCCL_IGNORE_CPU_AFFINITY, value: "1"}
+            - {name: NCCL_DEBUG, value: WARN}
+            - {name: TORCH_CUDA_ARCH_LIST, value: 12.1a}
+            - {name: FLASHINFER_CUDA_ARCH_LIST, value: 12.1a}
+          resources:
+            requests: {cpu: "12", memory: 100Gi, nvidia.com/gpu: "1"}
+            limits: {memory: 110Gi, nvidia.com/gpu: "1"}
+          startupProbe: {httpGet: {host: 192.168.1.19, path: /health, port: 8000}, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 360}
+          readinessProbe: {httpGet: {host: 192.168.1.19, path: /health, port: 8000}, periodSeconds: 10, timeoutSeconds: 5}
+          volumeMounts:
+            - {name: model, mountPath: /model, readOnly: true}
+            - {name: cache, mountPath: /cache}
+            - {name: rdma, mountPath: /dev/infiniband}
+            - {name: shm, mountPath: /dev/shm}
+      volumes:
+        - {name: model, hostPath: {path: /var/lib/ai/models/DeepSeek-V4-Flash-Vision-Exp, type: Directory}}
+        - {name: cache, hostPath: {path: /var/lib/ai/cache/deepseek-pilot, type: DirectoryOrCreate}}
+        - {name: rdma, hostPath: {path: /dev/infiniband, type: Directory}}
+        - {name: shm, emptyDir: {medium: Memory, sizeLimit: 16Gi}}

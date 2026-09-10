@@ -1,0 +1,147 @@
+# Deliberately invalid until the locally built/pushed derived image digest is substituted.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: qwen38-pilot-launcher, namespace: ai}
+data:
+  launch.py: |
+    # Replace this block from launch.py before rendering/applying; see README.md.
+    raise RuntimeError("render manifests.yaml with the exact launch.py")
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: qwen38-pilot-rank-0, namespace: ai}
+spec:
+  replicas: 0
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: qwen38-pilot, rank: "0"}}
+  template:
+    metadata:
+      labels: {app: qwen38-pilot, rank: "0"}
+      annotations: {linkerd.io/inject: disabled}
+    spec:
+      enableServiceLinks: false
+      serviceAccountName: vllm
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      runtimeClassName: nvidia
+      nodeSelector: {kubernetes.io/hostname: spark-1, kubernetes.io/arch: arm64}
+      tolerations: [{key: homelab.rcrumana.xyz/accelerator, operator: Equal, value: nvidia-gb10, effect: NoSchedule}]
+      containers:
+        - name: vllm
+          image: harbor.rcrumana.xyz/apps-private/vllm-qwen38-next:pilot-d2ae28a@sha256:PILOT_IMAGE_DIGEST
+          command: [python3, -S, /launcher/launch.py]
+          securityContext: {privileged: true}
+          envFrom: [{secretRef: {name: ai-inference}}]
+          env:
+            - {name: NODE_RANK, value: "0"}
+            - {name: MODEL_PATH, value: /model}
+            - {name: MODEL_REVISION, value: fc694b54fb0174e0913e6adf86691ef85a4ead47}
+            - {name: VLLM_HOST_IP, value: 192.168.100.10}
+            - {name: NCCL_IB_HCA, value: rocep1s0f1}
+            - {name: SECONDARY_HCA, value: roceP2p1s0f1}
+            - {name: SECONDARY_IP, value: 192.168.101.10}
+            - {name: NCCL_SOCKET_IFNAME, value: enp1s0f1np1}
+            - {name: GLOO_SOCKET_IFNAME, value: enp1s0f1np1}
+            - {name: TP_SOCKET_IFNAME, value: enp1s0f1np1}
+            - {name: NCCL_IB_DISABLE, value: "0"}
+            - {name: NCCL_NET, value: IB}
+            - {name: NCCL_NET_PLUGIN, value: none}
+            - {name: NCCL_IB_ROCE_VERSION_NUM, value: "2"}
+            - {name: NCCL_CROSS_NIC, value: "0"}
+            - {name: NCCL_IB_MERGE_NICS, value: "0"}
+            - {name: NCCL_NVLS_ENABLE, value: "0"}
+            - {name: NCCL_CUMEM_ENABLE, value: "0"}
+            - {name: HF_HUB_OFFLINE, value: "1"}
+            - {name: TRANSFORMERS_OFFLINE, value: "1"}
+            - {name: VLLM_NO_USAGE_STATS, value: "1"}
+            - {name: DO_NOT_TRACK, value: "1"}
+          resources:
+            requests: {cpu: "12", memory: 96Gi, nvidia.com/gpu: "1"}
+            limits: {memory: 108Gi, nvidia.com/gpu: "1"}
+          startupProbe: {httpGet: {host: 192.168.1.19, path: /health, port: 8000}, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 180}
+          readinessProbe: {httpGet: {host: 192.168.1.19, path: /health, port: 8000}, periodSeconds: 10, timeoutSeconds: 5}
+          volumeMounts:
+            - {name: model, mountPath: /model, readOnly: true}
+            - {name: cache, mountPath: /root/.cache/vllm}
+            - {name: rdma, mountPath: /dev/infiniband}
+            - {name: shm, mountPath: /dev/shm}
+            - {name: launcher, mountPath: /launcher, readOnly: true}
+      volumes:
+        - {name: model, hostPath: {path: /var/lib/ai/models/Qwen3.8-Flash-Next-NVFP4-pilot, type: Directory}}
+        - {name: cache, hostPath: {path: /var/lib/ai/cache/qwen38-pilot, type: DirectoryOrCreate}}
+        - {name: rdma, hostPath: {path: /dev/infiniband, type: Directory}}
+        - {name: shm, emptyDir: {medium: Memory, sizeLimit: 12Gi}}
+        - {name: launcher, configMap: {name: qwen38-pilot-launcher}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: qwen38-pilot-rank-1, namespace: ai}
+spec:
+  replicas: 0
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: qwen38-pilot, rank: "1"}}
+  template:
+    metadata:
+      labels: {app: qwen38-pilot, rank: "1"}
+      annotations: {linkerd.io/inject: disabled}
+    spec:
+      enableServiceLinks: false
+      serviceAccountName: vllm
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      runtimeClassName: nvidia
+      nodeSelector: {kubernetes.io/hostname: spark-2, kubernetes.io/arch: arm64}
+      tolerations: [{key: homelab.rcrumana.xyz/accelerator, operator: Equal, value: nvidia-gb10, effect: NoSchedule}]
+      containers:
+        - name: vllm
+          image: harbor.rcrumana.xyz/apps-private/vllm-qwen38-next:pilot-d2ae28a@sha256:PILOT_IMAGE_DIGEST
+          command: [python3, -S, /launcher/launch.py]
+          securityContext: {privileged: true}
+          envFrom: [{secretRef: {name: ai-inference}}]
+          env:
+            - {name: NODE_RANK, value: "1"}
+            - {name: MODEL_PATH, value: /model}
+            - {name: MODEL_REVISION, value: fc694b54fb0174e0913e6adf86691ef85a4ead47}
+            - {name: VLLM_HOST_IP, value: 192.168.100.11}
+            - {name: NCCL_IB_HCA, value: rocep1s0f1}
+            - {name: SECONDARY_HCA, value: roceP2p1s0f1}
+            - {name: SECONDARY_IP, value: 192.168.101.11}
+            - {name: NCCL_SOCKET_IFNAME, value: enp1s0f1np1}
+            - {name: GLOO_SOCKET_IFNAME, value: enp1s0f1np1}
+            - {name: TP_SOCKET_IFNAME, value: enp1s0f1np1}
+            - {name: NCCL_IB_DISABLE, value: "0"}
+            - {name: NCCL_NET, value: IB}
+            - {name: NCCL_NET_PLUGIN, value: none}
+            - {name: NCCL_IB_ROCE_VERSION_NUM, value: "2"}
+            - {name: NCCL_CROSS_NIC, value: "0"}
+            - {name: NCCL_IB_MERGE_NICS, value: "0"}
+            - {name: NCCL_NVLS_ENABLE, value: "0"}
+            - {name: NCCL_CUMEM_ENABLE, value: "0"}
+            - {name: HF_HUB_OFFLINE, value: "1"}
+            - {name: TRANSFORMERS_OFFLINE, value: "1"}
+            - {name: VLLM_NO_USAGE_STATS, value: "1"}
+            - {name: DO_NOT_TRACK, value: "1"}
+          resources:
+            requests: {cpu: "12", memory: 96Gi, nvidia.com/gpu: "1"}
+            limits: {memory: 108Gi, nvidia.com/gpu: "1"}
+          startupProbe:
+            exec: {command: [python3, -S, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8000/health',timeout=3).read()"]}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 180
+          readinessProbe:
+            exec: {command: [python3, -S, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8000/health',timeout=3).read()"]}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: model, mountPath: /model, readOnly: true}
+            - {name: cache, mountPath: /root/.cache/vllm}
+            - {name: rdma, mountPath: /dev/infiniband}
+            - {name: shm, mountPath: /dev/shm}
+            - {name: launcher, mountPath: /launcher, readOnly: true}
+      volumes:
+        - {name: model, hostPath: {path: /var/lib/ai/models/Qwen3.8-Flash-Next-NVFP4-pilot, type: Directory}}
+        - {name: cache, hostPath: {path: /var/lib/ai/cache/qwen38-pilot, type: DirectoryOrCreate}}
+        - {name: rdma, hostPath: {path: /dev/infiniband, type: Directory}}
+        - {name: shm, emptyDir: {medium: Memory, sizeLimit: 12Gi}}
+        - {name: launcher, configMap: {name: qwen38-pilot-launcher}}
