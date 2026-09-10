@@ -188,6 +188,33 @@ occupancy is not evidence of active thrashing. This leaves more sampled host
 headroom than GLM, but not enough to promise an arbitrary background workload
 without reserving its memory and retesting.
 
+## Qwen3.8 Flash Next — running
+
+Pinned image/version: see [pilot pins](pilot-pins.json); the live runtime is
+`0.1.dev20073+g8e685d198`. TP2 + expert parallelism, MTP3, FP8 KV, native
+262144 context, four sequences, utilization .80. Logical high maps to native
+`xhigh`; it is not equal compute to the other models' high setting.
+
+The initial launcher missed NVIDIA's required PLE dtype override. That startup
+was deliberately stopped before benchmarking. The corrected launcher derives
+and validates the nested FP8 override from the pinned quantization metadata;
+both live ranks then confirmed the runtime FP8 PLE method. No weights changed.
+Six offline tests cover accepted and conflicting/missing metadata.
+
+The corrected runtime loaded **64.3 GiB model memory per rank**. It reported
+30.39/28.49 GiB available for KV cache, a **3,247,531-token pool**, and 12.39x
+full-window capacity. Graph capture reported 0.28/0.77 GiB. The configured
+four-sequence limit remains the actual scheduler ceiling; these capacity logs
+are not a four-long-request load-test result.
+
+Unauthenticated `/v1/models` returned 401. All three [control probes](qwen-smoke.json)
+answered the scheduling question correctly: off returned no reasoning,
+budget zero returned no reasoning, and budget 64 returned 63 retokenized
+reasoning tokens. First-use JIT compilation appeared in the smoke logs, so
+their latency is diagnostic rather than a headline performance result.
+
+The full matched matrix and companion checks are in progress.
+
 ## Deployment handling
 
 GLM is temporarily parked by setting both GitOps-managed rank replicas to zero

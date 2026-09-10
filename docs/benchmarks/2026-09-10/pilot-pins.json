@@ -31,6 +31,8 @@
     "speculation": "MTP, k3, without reduced-vocabulary opt-in",
     "logical_high_effort": "xhigh",
     "checkpoint_config_adjustments": "MTP absolute-layer aliases and FP8_BLOCK_SCALES normalization from pinned recipe; weight shards unchanged",
+    "runtime_hf_overrides": {"text_config": {"ple_embedding_dtype": "float8_e4m3fn"}},
+    "launcher_fix_commit": "7f009f3",
     "build_patch_checks": "passed"
   }
 }
