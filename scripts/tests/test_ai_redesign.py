@@ -78,6 +78,8 @@ class ManifestContracts(unittest.TestCase):
         self.assertEqual(config["VECTOR_DB"], "qdrant")
         self.assertEqual(config["QDRANT_PREFER_GRPC"], "false")
         self.assertEqual(config["ENABLE_PERSISTENT_CONFIG"], "false")
+        self.assertEqual(config["WEBUI_SESSION_COOKIE_SECURE"], "true")
+        self.assertEqual(config["WEBUI_AUTH_COOKIE_SECURE"], "true")
         self.assertEqual(config["ENABLE_DB_MIGRATIONS"], "false")
         self.assertNotIn("WEBUI_AUTH", config)
         self.assertEqual(config["PGSSLCERT"], "/data-ca/client.crt")

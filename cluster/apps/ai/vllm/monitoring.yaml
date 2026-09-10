@@ -31,7 +31,8 @@ spec:
           annotations:
             summary: Two-Spark GLM inference is unavailable
         - alert: RAGInferenceUnavailable
-          expr: kube_deployment_status_replicas_available{namespace="ai",deployment=~"qwen3-(embedding|reranker)"} < 1
+          # Intentionally parked optional services are not availability failures.
+          expr: (kube_deployment_status_replicas_available{namespace="ai",deployment=~"qwen3-(embedding|reranker)"} < 1) and on(namespace,deployment) (kube_deployment_spec_replicas{namespace="ai",deployment=~"qwen3-(embedding|reranker)"} > 0)
           for: 5m
           labels: {severity: warning}
           annotations:
