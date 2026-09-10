@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ai
+resources:
+  - manifests.yaml
+configMapGenerator:
+  - name: qwen38-pilot-launcher
+    namespace: ai
+    behavior: replace
+    files:
+      - launch.py

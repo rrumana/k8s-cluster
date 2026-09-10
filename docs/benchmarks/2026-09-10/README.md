@@ -38,6 +38,10 @@ hard limits or as an isolated budget-effect experiment. Profile-specific
 opaque cache markers also change the prompt slightly; small quality/speed
 differences need repetitions, not causal claims from one pass.
 
+A separate [zero-budget probe](glm-zero.json) returned nonempty reasoning
+(96 retokenized tokens) despite `thinking_token_budget: 0`, confirming that
+the current numeric-control path is not enforcing the requested limit.
+
 - [Main answers and metrics](glm.json)
 - [Tight-cap diagnostic answers and metrics](glm-tight.json)
 - Raw SSE receipts and host samples: `/tmp/ai-comparison-20260910/` on the
