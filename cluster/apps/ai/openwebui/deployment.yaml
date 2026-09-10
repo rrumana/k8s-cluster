@@ -1,0 +1,101 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openwebui
+  annotations:
+    argocd.argoproj.io/sync-wave: "10"
+spec:
+  replicas: 3
+  revisionHistoryLimit: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: openwebui
+  template:
+    metadata:
+      labels:
+        app: openwebui
+        qdrant.rcrumana.xyz/client: "true"
+      annotations:
+        linkerd.io/inject: enabled
+    spec:
+      serviceAccountName: openwebui
+      terminationGracePeriodSeconds: 60
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: control
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: openwebui
+              topologyKey: kubernetes.io/hostname
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+      initContainers:
+        - name: trust-bundle
+          image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.11.3
+          command: [python, -c]
+          args:
+            - |
+              from pathlib import Path
+              Path("/trust/ca-bundle.crt").write_bytes(
+                  Path("/etc/ssl/certs/ca-certificates.crt").read_bytes()
+                  + b"\n" + Path("/data-ca/qdrant.crt").read_bytes())
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 128Mi}
+          volumeMounts:
+            - {name: trust, mountPath: /trust}
+            - {name: data-ca, mountPath: /data-ca, readOnly: true}
+      containers:
+        - name: openwebui
+          image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.11.3
+          ports:
+            - {name: http, containerPort: 8080}
+          envFrom:
+            - configMapRef: {name: openwebui-config}
+            - secretRef: {name: openwebui}
+          # ConfigMap env-file values do not interpret backslash escapes.
+          env:
+            - name: RAG_EMBEDDING_QUERY_PREFIX
+              value: "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: "
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: "4", memory: 6Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 20
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: appdata, mountPath: /app/backend/data}
+            - {name: data-ca, mountPath: /data-ca, readOnly: true}
+            - {name: trust, mountPath: /trust, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: appdata
+          persistentVolumeClaim: {claimName: openwebui-data-replicated}
+        - name: data-ca
+          secret: {secretName: openwebui-data-ca}
+        - name: trust
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {sizeLimit: 4Gi}

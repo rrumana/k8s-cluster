@@ -1,0 +1,46 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openwebui-qdrant-init
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        app: openwebui-qdrant-init
+        qdrant.rcrumana.xyz/client: "true"
+      annotations: {linkerd.io/inject: disabled}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: openwebui
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: control
+      containers:
+        - name: initialize
+          image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.11.3
+          command: [python, /bootstrap/bootstrap-qdrant.py]
+          env:
+            - name: QDRANT_API_KEY
+              valueFrom:
+                secretKeyRef: {name: openwebui, key: QDRANT_API_KEY}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: "1", memory: 128Mi}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: bootstrap, mountPath: /bootstrap, readOnly: true}
+            - {name: data-ca, mountPath: /data-ca, readOnly: true}
+      volumes:
+        - name: bootstrap
+          configMap: {name: openwebui-bootstrap}
+        - name: data-ca
+          secret: {secretName: openwebui-data-ca}

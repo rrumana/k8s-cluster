@@ -1,0 +1,66 @@
+# Sync hook (not PreSync): credentials/PVCs must already exist on initial install.
+# One migration process; application replicas never migrate concurrently.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openwebui-db-migrate
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels: {app: openwebui-migrate}
+      annotations:
+        linkerd.io/inject: disabled
+    spec:
+      restartPolicy: Never
+      serviceAccountName: openwebui
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: control
+      containers:
+        - name: migrate
+          image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.11.3
+          command: [python, -c]
+          args:
+            - |
+              import time
+              from alembic import command
+              from alembic.config import Config
+              from sqlalchemy import create_engine
+              from open_webui.env import DATABASE_URL, OPEN_WEBUI_DIR
+              # pg-ai is a separate Argo application; wait for its managed
+              # role/database without granting this job database-admin access.
+              engine = create_engine(DATABASE_URL, connect_args={"connect_timeout": 5})
+              deadline = time.monotonic() + 900
+              while True:
+                  try:
+                      with engine.connect() as conn:
+                          conn.exec_driver_sql("SELECT 1")
+                      break
+                  except Exception:
+                      if time.monotonic() >= deadline:
+                          raise RuntimeError("pg-ai/openwebui did not become ready") from None
+                      time.sleep(10)
+              engine.dispose()
+              cfg = Config(OPEN_WEBUI_DIR / "alembic.ini")
+              cfg.set_main_option("script_location", str(OPEN_WEBUI_DIR / "migrations"))
+              command.upgrade(cfg, "head")
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: openwebui, key: DATABASE_URL}
+            - {name: ENABLE_DB_MIGRATIONS, value: "false"}
+            - {name: HF_HUB_OFFLINE, value: "1"}
+            - {name: GLOBAL_LOG_LEVEL, value: WARNING}
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          volumeMounts:
+            - {name: data-ca, mountPath: /data-ca, readOnly: true}
+      volumes:
+        - name: data-ca
+          secret: {secretName: openwebui-data-ca}
