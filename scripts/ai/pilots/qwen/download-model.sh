@@ -5,18 +5,34 @@ umask 022
 readonly REPOSITORY=nvidia/Qwen3.8-Flash-Next-NVFP4
 readonly REVISION=fc694b54fb0174e0913e6adf86691ef85a4ead47
 readonly DESTINATION="${MODEL_ROOT:-/var/lib/ai/models}/Qwen3.8-Flash-Next-NVFP4-pilot"
-[[ "${1:-}" == --serving-stopped && $# == 1 ]] || { echo "Usage: $0 --serving-stopped" >&2; exit 2; }
-command -v hf >/dev/null || { echo 'Hugging Face CLI (hf) is required' >&2; exit 1; }
+serving_stopped=false
+verify_only=false
+while (($#)); do
+  case "$1" in
+    --serving-stopped) serving_stopped=true ;;
+    --verify-only) verify_only=true ;;
+    *) echo "Usage: $0 --serving-stopped [--verify-only]" >&2; exit 2 ;;
+  esac
+  shift
+done
+"$serving_stopped" || { echo "Usage: $0 --serving-stopped [--verify-only]" >&2; exit 2; }
 [[ -d "$(dirname "$DESTINATION")" && -w "$(dirname "$DESTINATION")" ]] || { echo 'MODEL_ROOT must already exist and be writable' >&2; exit 1; }
-free="$(df -PB1 "$(dirname "$DESTINATION")" | awk 'NR==2 {print $4}')"
-(( free >= 150 * 1024 * 1024 * 1024 )) || { echo '150 GiB free staging room is required' >&2; exit 1; }
+if "$verify_only"; then
+  [[ -d "$DESTINATION" ]] || { echo "Verification target does not exist: $DESTINATION" >&2; exit 1; }
+else
+  command -v hf >/dev/null || { echo 'Hugging Face CLI (hf) is required' >&2; exit 1; }
+  free="$(df -PB1 "$(dirname "$DESTINATION")" | awk 'NR==2 {print $4}')"
+  (( free >= 150 * 1024 * 1024 * 1024 )) || { echo '150 GiB free staging room is required' >&2; exit 1; }
+fi
 marker="$DESTINATION/.ready"
 if [[ -e "$marker" || -L "$marker" ]]; then
   [[ -f "$marker" && ! -L "$marker" ]] || { echo "Refusing non-regular readiness marker: $marker" >&2; exit 1; }
   [[ "$(cat "$marker")" == "$REVISION" ]] || { echo "Refusing unexpected readiness revision in $marker" >&2; exit 1; }
   rm -f -- "$marker"
 fi
-hf download "$REPOSITORY" --revision "$REVISION" --local-dir "$DESTINATION"
+if ! "$verify_only"; then
+  hf download "$REPOSITORY" --revision "$REVISION" --local-dir "$DESTINATION"
+fi
 DESTINATION="$DESTINATION" REVISION="$REVISION" python3 - <<'PY'
 import json, os, pathlib, struct
 root = pathlib.Path(os.environ["DESTINATION"])
@@ -29,6 +45,9 @@ for filename in ("config.json", "hf_quant_config.json"):
     doc = json.loads(path.read_text())
     quant = doc.get("quantization_config") or doc.get("quantization") or doc
     layers = quant.get("quantized_layers", {})
+    for key, value in list(layers.items()):
+        if isinstance(key, str) and isinstance(value, dict) and key.startswith("mtp.layers.") and value.get("quant_algo") == "FP8_PB_WO" and value.get("group_size") == 128:
+            value["quant_algo"] = "FP8_BLOCK_SCALES"
     for key, value in list(layers.items()):
         if key.startswith("mtp.layers.0."):
             alias = key.replace("mtp.layers.0.", f"mtp.layers.{n}.", 1)

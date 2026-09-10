@@ -41,10 +41,15 @@ omitting the request field never installs a default budget.
 
 Operator sequence (not performed by preparation):
 
-1. Run `download-model.sh` on both Sparks for a new isolated destination.
-   `--serving-stopped` is required only when replacing an existing `.ready`
-   snapshot. `HF_TOKEN`, if needed, must be supplied only in the environment
-   and is never printed.
+1. Run `download-model.sh` on the head for a new isolated destination.
+   Alternatively copy that directory to the worker over the private fabric,
+   explicitly excluding `.ready`, then run `download-model.sh --verify-only`
+   on the worker. Verify-only makes no Hugging Face or WAN call, validates all
+   local shards and the pinned encoder, and writes its own marker only after
+   validation. `--serving-stopped` is required when replacing an existing
+   `.ready` snapshot and can be combined with `--verify-only`. `HF_TOKEN`, if
+   needed for the head download, must be supplied only in the environment and
+   is never printed.
 2. Build on ARM64 with `build.sh`; use `--push` only after inspection.
 3. Replace `REPLACE_WITH_BUILT_IMAGE_DIGEST` in both manifests with the pushed
    image digest. Never deploy a tag-only image.

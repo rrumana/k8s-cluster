@@ -32,6 +32,10 @@ Operator preparation (not authorization to deploy):
 # On spark-1 and spark-2, only after the currently benchmarked server is stopped
 ./download-model.sh --serving-stopped
 
+# Or download on the head, rsync the pilot directory to the worker without
+# .ready, then perform a completely offline local verification on the worker:
+./download-model.sh --serving-stopped --verify-only
+
 # Substitute the digest reported by the registry; default stays replicas: 0
 ./render.sh sha256:<64-hex-derived-image-digest> > /tmp/qwen38-pilot.yaml
 kubectl apply --dry-run=server -f /tmp/qwen38-pilot.yaml
@@ -58,6 +62,13 @@ environment rather than command-line arguments. The derived image also applies
 a source-locked startup-log redaction fix at build time; the build fails if the
 pinned vLLM logging source does not match. Usage reporting is disabled with
 `VLLM_NO_USAGE_STATS=1` and `DO_NOT_TRACK=1`.
+
+`--verify-only` never invokes `hf`, checks no WAN prerequisites, and performs no
+download. It removes only an existing regular `.ready` containing the pinned
+revision, idempotently normalizes the MTP aliases, validates every indexed
+safetensors file, and atomically writes `.ready` last. This is intended for a
+head-to-worker rsync that explicitly excludes `.ready`; an unexpected marker
+revision or non-regular marker fails closed.
 
 ## Reasoning controls
 
