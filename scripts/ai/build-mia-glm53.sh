@@ -4,7 +4,7 @@ set -Eeuo pipefail
 readonly REVISION=1caea9a10b26ae93b88d08e82d1e7abb0dc45a42
 readonly SOURCE=https://github.com/MiaAI-Lab/GLM-5.3-Flash-EXL3-2x-DGX-Sparks.git
 readonly BASE_TAG=mia-glm53-base:1caea9a
-readonly IMAGE=harbor.rcrumana.xyz/apps-private/vllm-glm53:exl3-1caea9a
+readonly IMAGE=harbor.rcrumana.xyz/apps-private/vllm-glm53:exl3-1caea9a-adaptive1
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repository_root="$(cd -- "$script_dir/../.." && pwd)"
 publish=false

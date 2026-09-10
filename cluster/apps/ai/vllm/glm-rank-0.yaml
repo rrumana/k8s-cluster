@@ -4,7 +4,7 @@ kind: Deployment
 metadata:
   name: vllm-glm-rank-0
 spec:
-  replicas: 0 # temporarily parked for the ordered recipe comparison
+  replicas: 1
   revisionHistoryLimit: 2
   strategy: {type: Recreate}
   selector:
@@ -31,7 +31,7 @@ spec:
       containers:
         - name: vllm
           # Build scripts/ai/build-mia-glm53.sh; pin registry digest before rollout.
-          image: harbor.rcrumana.xyz/apps-private/vllm-glm53:exl3-1caea9a@sha256:09b431327c7b0dd937124a3ee8f13893d10ec2511052deeb3e68ed5b3cab7e26
+          image: harbor.rcrumana.xyz/apps-private/vllm-glm53:exl3-1caea9a-adaptive1@sha256:1e9621dbb02f946eff88d9ef5247dc0cdd5fe653f280b4a8e3833d92e8a5328c
           command: [python3, -S, /launcher/launch.py]
           securityContext:
             # Temporary, explicit RDMA pilot exception: host verbs device access.
@@ -45,7 +45,10 @@ spec:
             - {name: SERVING_ROLE, value: glm}
             - {name: NODE_RANK, value: "0"}
             # Change identically on BOTH ranks for runtime/profile-only changes.
-            - {name: PAIR_GENERATION, value: "exl3-1caea9a-20260910-2"}
+            - {name: PAIR_GENERATION, value: "exl3-adaptive-500k-11g5-20260910-1"}
+            # Fixed per-rank KV budget; companion headroom must be load-tested.
+            - {name: GLM_MAX_MODEL_LEN, value: "500000"}
+            - {name: GLM_KV_CACHE_BYTES, value: "12348030976"}
             - {name: WAIT_FOR_RAG, value: "false"}
             - {name: VLLM_HOST_IP, value: "192.168.100.10"}
             - {name: API_BIND_IP, value: "192.168.1.19"}
@@ -99,7 +102,10 @@ spec:
             - {name: GLM53_MIXED_PREFILL_CHUNK, value: skip}
             - {name: GLM53_INDEXER_WORKSPACE, value: rightsize}
             - {name: GLM53_SPINWAIT_MS, value: stock}
-            - {name: GLM53_ADAPTIVE_K, value: "off"}
+            - {name: GLM53_ADAPTIVE_K, value: ema}
+            - {name: GLM53_ADAPTIVE_K_SET, value: "2,4,7"}
+            # An absent, immutable path prevents stale cache overrides.
+            - {name: GLM53_ADAPTIVE_K_FILE, value: /launcher/adaptive-override-disabled.json}
             - {name: GLM53_DENSE_FP8, value: "off"}
             - {name: ABLIT, value: "0"}
           resources:

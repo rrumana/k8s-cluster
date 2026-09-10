@@ -75,6 +75,21 @@ def configure_fabric():
     os.environ["NCCL_IB_GID_INDEX"] = gid
 
 
+def glm_memory_args():
+    context = int(os.environ.get("GLM_MAX_MODEL_LEN", "131072"))
+    if not 4096 <= context <= 1_000_000:
+        raise ValueError("GLM_MAX_MODEL_LEN must be between 4096 and 1000000")
+    args = ["--max-model-len", str(context)]
+    # Pin bytes per rank: free RAM must remain available to node/companion
+    # workloads instead of being silently consumed by the KV autosizer.
+    if "GLM_KV_CACHE_BYTES" in os.environ:
+        cache_bytes = int(os.environ["GLM_KV_CACHE_BYTES"])
+        if not 1 <= cache_bytes <= 16 * 1024**3:
+            raise ValueError("GLM_KV_CACHE_BYTES must be positive and at most 16 GiB")
+        args += ["--kv-cache-memory-bytes", str(cache_bytes)]
+    return args
+
+
 def main():
     verify_model(os.environ["MODEL_PATH"], os.environ["MODEL_REVISION"])
     args = ["vllm", "serve", os.environ["MODEL_PATH"]]
@@ -103,11 +118,12 @@ def main():
             "--nnodes", "2", "--node-rank", os.environ["NODE_RANK"],
             "--master-addr", "192.168.100.10", "--master-port", "25053",
             "--gpu-memory-utilization", "0.82",
-            "--max-model-len", "131072", "--max-num-seqs", "4",
+            "--max-num-seqs", "4",
             "--max-num-batched-tokens", "7168",
             "--quantization", "exl3", "--kv-cache-dtype", "fp8",
             "--enable-prefix-caching", "--no-enable-flashinfer-autotune",
-            "--cudagraph-capture-sizes", "1", "2", "4", "8", "16", "24", "32",
+            "--cudagraph-capture-sizes", "1", "2", "3", "4", "5", "6",
+            "8", "9", "10", "12", "15", "16", "20", "24", "32",
             "--tool-call-parser", "glm47", "--enable-auto-tool-choice",
             "--reasoning-parser", "glm45",
             "--default-chat-template-kwargs", '{"enable_thinking":true,"reasoning_effort":"high"}',
@@ -119,6 +135,7 @@ def main():
             "--skip-mm-profiling",
             "--limit-mm-per-prompt", '{"image":2,"video":0}',
         ]
+        args += glm_memory_args()
         if os.environ["NODE_RANK"] == "1":
             args.append("--headless")
     else:
