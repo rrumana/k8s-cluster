@@ -72,6 +72,30 @@ def main() -> int:
         assert headers_seen and all(header == f"Bearer {TOKEN}" for header in headers_seen)
 
         headers_seen.clear()
+        glm_only = subprocess.run(
+            [str(Path(__file__).resolve().parents[1] / "smoke-ai-endpoints.sh"), "--exercise", "--glm-base", urls[0]],
+            env=environment,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert glm_only.returncode == 0, glm_only.stderr
+        assert "GLM_SMOKE_OK" in glm_only.stdout
+        assert "INFERENCE_SMOKE_OK" not in glm_only.stdout
+        assert TOKEN not in glm_only.stdout + glm_only.stderr
+        assert headers_seen and all(header == f"Bearer {TOKEN}" for header in headers_seen)
+
+        partial_rag = subprocess.run(
+            [str(Path(__file__).resolve().parents[1] / "smoke-ai-endpoints.sh"), "--exercise", "--glm-base", urls[0], "--embedding-base", urls[1]],
+            env=environment,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert partial_rag.returncode != 0
+        assert "INFERENCE_SMOKE_OK" not in partial_rag.stdout
+
+        headers_seen.clear()
         normal = subprocess.run(
             [str(Path(__file__).resolve().parents[1] / "smoke-ai-endpoints.sh"), "--base-url", urls[0]],
             env=environment,

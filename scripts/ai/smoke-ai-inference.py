@@ -79,10 +79,16 @@ def main() -> int:
             require_endpoints("endpoint", base, api_key)
             print(f"SMOKE_OK {base}")
         return 0
-    if not (args.glm_base and args.embedding_base and args.reranker_base):
-        parser.error("--glm-base, --embedding-base, and --reranker-base are required for inference exercise")
-    for role, base in (("glm", args.glm_base), ("embedding", args.embedding_base), ("reranker", args.reranker_base)):
+    if not args.glm_base:
+        parser.error("--glm-base is required for inference exercise")
+    rag_bases = (args.embedding_base, args.reranker_base)
+    if any(rag_bases) and not all(rag_bases):
+        parser.error("--embedding-base and --reranker-base must be supplied together")
+    for role, base in (("glm", args.glm_base),):
         require_endpoints(role, base, api_key)
+    if all(rag_bases):
+        for role, base in (("embedding", args.embedding_base), ("reranker", args.reranker_base)):
+            require_endpoints(role, base, api_key)
 
     completion = request(
         args.glm_base,
@@ -102,6 +108,10 @@ def main() -> int:
         raise SmokeError("GLM response lacks chat completion content") from error
     if not isinstance(content, str) or re.search(r"(?<!\d)391(?!\d)", content) is None:
         raise SmokeError("GLM deterministic arithmetic assertion failed")
+
+    if not all(rag_bases):
+        print("GLM_SMOKE_OK")
+        return 0
 
     embedding = request(
         args.embedding_base,

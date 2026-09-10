@@ -9,8 +9,7 @@ spec:
   project: default
   source:
     repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
-    # Qualify inference independently before merging the public-chat cutover.
-    targetRevision: ai/openwebui-mia-exl3
+    targetRevision: main
     path: cluster/apps/ai/vllm
   destination:
     server: https://kubernetes.default.svc
