@@ -53,6 +53,10 @@ spec:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef: {name: openwebui, key: DATABASE_URL}
+            # This one-shot Alembic process imports open_webui.env but never
+            # serves requests. Disable auth only in its process so upstream
+            # does not require the application session signing key here.
+            - {name: WEBUI_AUTH, value: "false"}
             - {name: ENABLE_DB_MIGRATIONS, value: "false"}
             - {name: HF_HUB_OFFLINE, value: "1"}
             - {name: GLOBAL_LOG_LEVEL, value: WARNING}
