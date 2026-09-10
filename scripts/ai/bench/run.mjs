@@ -13,7 +13,7 @@ export function profile(name, family = 'glm') {
     chat_template_kwargs: { thinking: true, enable_thinking: true, reasoning_effort: family === 'qwen' && name !== 'low' ? 'xhigh' : name },
   };
   const match = /^budget-(\d+)$/.exec(name);
-  if (!match || Number(match[1]) < 1) throw new Error(`Unknown profile ${name}`);
+  if (!match || !Number.isSafeInteger(Number(match[1])) || Number(match[1]) > 32768) throw new Error(`Unknown profile ${name}`);
   return { ...profile('high', family), thinking_token_budget: Number(match[1]) };
 }
 

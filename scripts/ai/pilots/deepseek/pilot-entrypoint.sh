@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+[[ -n "${VLLM_API_KEY:-}" ]] || { echo 'VLLM_API_KEY is required; refusing an unauthenticated LAN listener' >&2; exit 1; }
 readonly expected_revision='86f746b36186f0e567729a5c06a8c918caba82a9'
 [[ "$(</model/.ready)" == "$expected_revision" && -f /model/config.json && -f /model/encoding/encoding_dsv4.py ]] || { echo 'pinned model is not ready' >&2; exit 1; }
 

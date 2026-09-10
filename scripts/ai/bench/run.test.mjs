@@ -11,7 +11,8 @@ test('profiles distinguish reasoning cap from total completion cap',()=>{
   assert.equal(profile('budget-512').max_tokens,undefined);
   assert.equal(profile('high','qwen').reasoning_effort,'xhigh');
   assert.equal(profile('budget-2048','qwen').chat_template_kwargs.reasoning_effort,'xhigh');
-  assert.throws(()=>profile('budget-0'));
+  assert.equal(profile('budget-0').thinking_token_budget,0);
+  assert.throws(()=>profile('budget--1'));
 });
 test('corpus contains eight unique fixed tasks and four exact JSON answers',()=>{
   const corpus=JSON.parse(fs.readFileSync(new URL('./corpus.json',import.meta.url)));
