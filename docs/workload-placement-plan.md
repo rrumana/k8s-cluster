@@ -428,14 +428,15 @@ the least busy Eva rather than starting a duplicate seeding client.
 
 | Workload | Target | Spread | Justification |
 | --- | --- | --- | --- |
-| `ai/vllm` | accelerator | tensor parallel across both Sparks | Replace all three `llama.cpp` serving deployments with `nvidia/DeepSeek-V4-Flash-0731-NVFP4`; reserve roughly 80 GB unified memory per node for weights and leave the balance for KV cache, OS, and node services. |
+| `ai/vllm` | accelerator | tensor parallel across both Sparks | Unregistered Mia EXL3/DFlash7 TP2 target/draft runtime at pinned source `1caea9a10b26ae93b88d08e82d1e7abb0dc45a42`; 131,072 context geometry and `0.82` auto-KV budget are unvalidated. Keep ~164Gi target weights plus DFlash/Qwen assets on each host and qualify real unified-memory peaks before rollout. |
 | `ai/llm-gateway` (LiteLLM) | control | existing HA placement | Retain the stable OpenAI-compatible routing layer while changing inference backends. |
-| `ai/open-webui` | control | three replicas, one per control node | Replace LibreChat with a stateless HA front end close to its backing services. |
+| `ai/openwebui` | control | three replicas, one per control node | Internal-only staged startup is being registered to test migration, Qdrant init, and three-node readiness while models download. It does not change Authentik, ingress, LiteLLM/gateway, retirement, or public LibreChat. |
 | OpenWebUI PostgreSQL, Valkey, and Qdrant | existing data tiers | follow each service's HA/storage policy | Keep durable chat, cache, and RAG state off the accelerator nodes. |
 | Retiring `llama.cpp` and LibreChat components | control | remove after cutover validation | Preserve rollback until vLLM and OpenWebUI pass representative use, then simplify the old serving topology. |
 
-Durable model cache remains on CephFS; hot model and build caches may be seeded
-onto Spark-local NVMe because they are reconstructible.
+Model weights and compiler caches are local on each Spark and reconstructible
+from pinned sources; the old CephFS model cache is retired after cutover.
+See [AI redesign](ai-redesign.md) for the staged implementation and known gaps.
 
 ### Search And Logs
 

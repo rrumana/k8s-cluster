@@ -52,6 +52,14 @@ data:
         attrs:
           is_superuser: false
 
+      # Kept for the legacy LibreChat application and its existing memberships.
+      # OpenWebUI deliberately starts with a separate, empty access group.
+      - model: authentik_core.group
+        identifiers:
+          name: app-openwebui
+        attrs:
+          is_superuser: false
+
       - model: authentik_core.group
         identifiers:
           name: app-jellyfin
@@ -964,10 +972,20 @@ data:
           group: !Find [authentik_core.group, [name, platform-admins]]
           order: 1
 
+      - model: authentik_core.application
+        state: absent
+        identifiers:
+          slug: librechat
+
       - model: authentik_providers_oauth2.oauth2provider
-        id: librechat-provider
+        state: absent
         identifiers:
           name: LibreChat
+
+      - model: authentik_providers_oauth2.oauth2provider
+        id: openwebui-provider
+        identifiers:
+          name: OpenWebUI
         attrs:
           authorization_flow: !Find
             - authentik_flows.flow
@@ -976,17 +994,14 @@ data:
             - authentik_flows.flow
             - [slug, default-provider-invalidation-flow]
           client_type: confidential
-          client_id: librechat
-          client_secret: !Env AUTHENTIK_OIDC_LIBRECHAT_CLIENT_SECRET
+          client_id: openwebui
+          client_secret: !Env AUTHENTIK_OIDC_OPENWEBUI_CLIENT_SECRET
           grant_types:
             - authorization_code
           redirect_uris:
             - matching_mode: strict
-              url: https://chat.rcrumana.xyz/oauth/openid/callback
+              url: https://chat.rcrumana.xyz/oauth/oidc/callback
               redirect_uri_type: authorization
-            - matching_mode: strict
-              url: https://chat.rcrumana.xyz/login
-              redirect_uri_type: logout
           access_code_validity: minutes=1
           access_token_validity: minutes=5
           include_claims_in_id_token: true
@@ -1006,19 +1021,25 @@ data:
             - [name, authentik Self-signed Certificate]
 
       - model: authentik_core.application
-        id: librechat-application
+        id: openwebui-application
         identifiers:
-          slug: librechat
+          slug: openwebui
         attrs:
-          name: LibreChat
-          provider: !KeyOf librechat-provider
+          name: OpenWebUI
+          provider: !KeyOf openwebui-provider
           policy_engine_mode: any
 
       - model: authentik_policies.policybinding
         identifiers:
-          target: !KeyOf librechat-application
-          group: !Find [authentik_core.group, [name, app-librechat]]
+          target: !KeyOf openwebui-application
+          group: !Find [authentik_core.group, [name, app-openwebui]]
           order: 0
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf openwebui-application
+          group: !Find [authentik_core.group, [name, platform-admins]]
+          order: 1
 
       # Vaultwarden uses its native invitation, master-password, and MFA flow.
       # Keep it independent from Authentik so the password vault remains usable

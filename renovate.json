@@ -97,7 +97,7 @@
       "matchDatasources": ["docker"],
       "matchPackageNames": [
         "harbor.rcrumana.xyz/mirror/lemker/unifi-os-server",
-        "harbor.rcrumana.xyz/mirror/mostlygeek/llama-swap",
+        "harbor.rcrumana.xyz/proxy-dockerhub/vllm/vllm-openai",
         "harbor.rcrumana.xyz/mirror/lklynet/hypermind",
         "harbor.rcrumana.xyz/mirror/library/nextcloud",
         "harbor.rcrumana.xyz/proxy-ghcr/berriai/litellm"

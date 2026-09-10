@@ -1,0 +1,38 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: vllm
+  labels: {release: kube-prometheus-stack}
+spec:
+  selector:
+    matchLabels: {ai.rcrumana.xyz/metrics: vllm}
+  endpoints:
+    - {port: http, path: /metrics, interval: 30s}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ai-serving
+  labels: {release: kube-prometheus-stack}
+spec:
+  groups:
+    - name: ai-serving.availability
+      rules:
+        - alert: OpenWebUIQuorumLost
+          expr: (kube_deployment_status_replicas_available{namespace="ai",deployment="openwebui"} < 2) or absent(kube_deployment_status_replicas_available{namespace="ai",deployment="openwebui"})
+          for: 5m
+          labels: {severity: critical}
+          annotations:
+            summary: OpenWebUI has fewer than two available replicas
+        - alert: GLMInferenceUnavailable
+          expr: (sum(up{namespace="ai",service="vllm-glm"}) < 1) or absent(up{namespace="ai",service="vllm-glm"})
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: Two-Spark GLM inference is unavailable
+        - alert: RAGInferenceUnavailable
+          expr: kube_deployment_status_replicas_available{namespace="ai",deployment=~"qwen3-(embedding|reranker)"} < 1
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: A Qwen RAG inference service is unavailable

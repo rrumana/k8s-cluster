@@ -34,7 +34,7 @@ spec:
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: librechat-data-backup-restic
+  name: openwebui-data-backup-restic
   namespace: ai
   annotations:
     argocd.argoproj.io/sync-wave: "-20"
@@ -44,12 +44,12 @@ spec:
     name: vault
     kind: ClusterSecretStore
   target:
-    name: librechat-data-backup-restic
+    name: openwebui-data-backup-restic
     creationPolicy: Owner
     template:
       engineVersion: v2
       data:
-        RESTIC_REPOSITORY: "{{ .resticRepository }}/librechat-data-backup"
+        RESTIC_REPOSITORY: "{{ .resticRepository }}/openwebui-data-backup"
         RESTIC_PASSWORD: "{{ .resticPassword }}"
         AWS_ACCESS_KEY_ID: "{{ .awsAccessKeyId }}"
         AWS_SECRET_ACCESS_KEY: "{{ .awsSecretAccessKey }}"
@@ -74,153 +74,23 @@ spec:
 apiVersion: volsync.backube/v1alpha1
 kind: ReplicationSource
 metadata:
-  name: librechat-data-backup
+  name: openwebui-data-backup
   namespace: ai
 spec:
-  sourcePVC: librechat-data-critical
+  sourcePVC: openwebui-data-replicated
   trigger:
     schedule: "5 7 * * *"
   restic:
     copyMethod: Snapshot
-    storageClassName: ceph-block-critical
-    cacheStorageClassName: ceph-block-critical
-    volumeSnapshotClassName: ceph-block-snap
-    repository: librechat-data-backup-restic
+    storageClassName: cephfs-replicated
+    cacheStorageClassName: ceph-block-app-replicated
+    volumeSnapshotClassName: ceph-filesystem-snap
+    repository: openwebui-data-backup-restic
     pruneIntervalDays: 14
     moverSecurityContext:
-      runAsUser: 0
-      runAsGroup: 0
-      fsGroup: 0
-    retain:
-      daily: 7
-      weekly: 4
-      monthly: 3
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: librechat-mongodb-data-backup-restic
-  namespace: ai
-  annotations:
-    argocd.argoproj.io/sync-wave: "-20"
-spec:
-  refreshInterval: 1h
-  secretStoreRef:
-    name: vault
-    kind: ClusterSecretStore
-  target:
-    name: librechat-mongodb-data-backup-restic
-    creationPolicy: Owner
-    template:
-      engineVersion: v2
-      data:
-        RESTIC_REPOSITORY: "{{ .resticRepository }}/librechat-mongodb-data-backup"
-        RESTIC_PASSWORD: "{{ .resticPassword }}"
-        AWS_ACCESS_KEY_ID: "{{ .awsAccessKeyId }}"
-        AWS_SECRET_ACCESS_KEY: "{{ .awsSecretAccessKey }}"
-  data:
-    - secretKey: resticRepository
-      remoteRef:
-        key: apps/ai/volsync-object-store
-        property: RESTIC_REPOSITORY
-    - secretKey: resticPassword
-      remoteRef:
-        key: apps/ai/volsync-object-store
-        property: RESTIC_PASSWORD
-    - secretKey: awsAccessKeyId
-      remoteRef:
-        key: apps/ai/volsync-object-store
-        property: AWS_ACCESS_KEY_ID
-    - secretKey: awsSecretAccessKey
-      remoteRef:
-        key: apps/ai/volsync-object-store
-        property: AWS_SECRET_ACCESS_KEY
----
-apiVersion: volsync.backube/v1alpha1
-kind: ReplicationSource
-metadata:
-  name: librechat-mongodb-data-backup
-  namespace: ai
-spec:
-  sourcePVC: librechat-mongodb-data-critical
-  trigger:
-    schedule: "20 7 * * *"
-  restic:
-    copyMethod: Snapshot
-    storageClassName: ceph-block-critical
-    cacheStorageClassName: ceph-block-critical
-    volumeSnapshotClassName: ceph-block-snap
-    repository: librechat-mongodb-data-backup-restic
-    pruneIntervalDays: 14
-    moverSecurityContext:
-      runAsUser: 0
-      runAsGroup: 0
-      fsGroup: 0
-    retain:
-      daily: 7
-      weekly: 4
-      monthly: 3
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: librechat-meilisearch-data-backup-restic
-  namespace: ai
-  annotations:
-    argocd.argoproj.io/sync-wave: "-20"
-spec:
-  refreshInterval: 1h
-  secretStoreRef:
-    name: vault
-    kind: ClusterSecretStore
-  target:
-    name: librechat-meilisearch-data-backup-restic
-    creationPolicy: Owner
-    template:
-      engineVersion: v2
-      data:
-        RESTIC_REPOSITORY: "{{ .resticRepository }}/librechat-meilisearch-data-backup"
-        RESTIC_PASSWORD: "{{ .resticPassword }}"
-        AWS_ACCESS_KEY_ID: "{{ .awsAccessKeyId }}"
-        AWS_SECRET_ACCESS_KEY: "{{ .awsSecretAccessKey }}"
-  data:
-    - secretKey: resticRepository
-      remoteRef:
-        key: apps/ai/volsync-object-store
-        property: RESTIC_REPOSITORY
-    - secretKey: resticPassword
-      remoteRef:
-        key: apps/ai/volsync-object-store
-        property: RESTIC_PASSWORD
-    - secretKey: awsAccessKeyId
-      remoteRef:
-        key: apps/ai/volsync-object-store
-        property: AWS_ACCESS_KEY_ID
-    - secretKey: awsSecretAccessKey
-      remoteRef:
-        key: apps/ai/volsync-object-store
-        property: AWS_SECRET_ACCESS_KEY
----
-apiVersion: volsync.backube/v1alpha1
-kind: ReplicationSource
-metadata:
-  name: librechat-meilisearch-data-backup
-  namespace: ai
-spec:
-  sourcePVC: librechat-meilisearch-data-critical
-  trigger:
-    schedule: "35 7 * * *"
-  restic:
-    copyMethod: Snapshot
-    storageClassName: ceph-block-critical
-    cacheStorageClassName: ceph-block-critical
-    volumeSnapshotClassName: ceph-block-snap
-    repository: librechat-meilisearch-data-backup-restic
-    pruneIntervalDays: 14
-    moverSecurityContext:
-      runAsUser: 0
-      runAsGroup: 0
-      fsGroup: 0
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
     retain:
       daily: 7
       weekly: 4

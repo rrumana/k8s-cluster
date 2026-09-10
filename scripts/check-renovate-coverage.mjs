@@ -184,26 +184,26 @@ for (const file of scannedFiles) {
 
 const manualTrackPath = path.join(repoRoot, 'dependencies/renovate-manual-tracks.yaml');
 const manualTracks = fs.readFileSync(manualTrackPath, 'utf8');
-for (const requiredTrack of [
+const requiredManualTracks = [
   'cloudnativePg',
   'snapshotController',
   'nextcloudBase',
   'nextcloudUserOidc',
   'unifiOsServer',
-  'llamaSwap',
   'liteLlm',
   'hypermind',
   'vueTorrent',
   'jellyfinSsoPlugin',
   'harborVendoredChart',
   'ciliumBootstrapChart',
-]) {
+];
+for (const requiredTrack of requiredManualTracks) {
   if (!new RegExp(`^  ${requiredTrack}:`, 'm').test(manualTracks)) {
     fail(`manual compatibility track is missing: ${requiredTrack}`);
   }
 }
 const annotationCount = (manualTracks.match(/# renovate: datasource=/g) ?? []).length;
-if (annotationCount < 12) fail(`manual compatibility tracks expose only ${annotationCount} Renovate dependencies`);
+if (annotationCount < requiredManualTracks.length) fail(`manual compatibility tracks expose only ${annotationCount} Renovate dependencies`);
 
 for (const requiredDisabledFile of [
   'cluster/platform/base/data/data-operators/postgres-operator/kustomization.yaml',

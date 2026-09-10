@@ -1,0 +1,77 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm-gateway
+  labels:
+    app: llm-gateway
+spec:
+  replicas: 2
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app: llm-gateway
+  template:
+    metadata:
+      annotations:
+        linkerd.io/inject: enabled
+      labels:
+        app: llm-gateway
+    spec:
+      serviceAccountName: llm-gateway
+      terminationGracePeriodSeconds: 60
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: control
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels: {app: llm-gateway}
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: litellm
+          image: harbor.rcrumana.xyz/proxy-ghcr/berriai/litellm:v1.81.14-stable.gpt-5.4-patch7
+          imagePullPolicy: IfNotPresent
+          command:
+            - litellm
+            - --config
+            - /app/config.yaml
+            - --port
+            - "4000"
+            - --num_workers
+            - "4"
+          ports:
+            - name: http
+              containerPort: 4000
+          envFrom:
+            - secretRef: {name: ai-inference}
+          env:
+            - name: LITELLM_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: vllm-shared-secret
+                  key: LITELLM_MASTER_KEY
+          volumeMounts:
+            - name: gateway-config
+              mountPath: /app/config.yaml
+              subPath: config.yaml
+          resources:
+            requests:
+              cpu: "300m"
+              memory: "256Mi"
+            limits:
+              cpu: "2"
+              memory: "2Gi"
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+      volumes:
+        - name: gateway-config
+          configMap:
+            name: llm-gateway-config

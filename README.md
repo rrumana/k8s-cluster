@@ -202,7 +202,7 @@ CephNFS gateway exposes a LAN endpoint for the bulk filesystem at
 | Namespace/domain | Workloads |
 |---|---|
 | `identity` | Authentik identity provider, invitation enrollment, OIDC providers, and embedded forward-auth outpost |
-| `ai` | LibreChat, MongoDB, Meilisearch, RAG API, LiteLLM gateway, and `llama.cpp` workers sharing CephFS model cache |
+| `ai` | Staged redesign: HA OpenWebUI, LiteLLM, two-Spark GLM vLLM, and Qwen embedding/reranking; see [rollout status](docs/ai-redesign.md) |
 | `media` | qBittorrent/Servarr stack, Jellyseerr, Jellyfin, Plex, and Immich |
 | `productivity` | Nextcloud, Collabora, admin and client Homepage dashboards, UniFi OS Server, Uptime Kuma, Vaultwarden, Whiteboard, and Elasticsearch |
 | `other` | Headscale and UI, Hypermind, and the OPNsense service bridge |

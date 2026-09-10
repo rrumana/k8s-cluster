@@ -33,12 +33,6 @@ dependencies:
     currentVersion: 1.0.0
     action: Validate upstream image behavior against the known-working local snapshot before changing the deployment.
 
-  llamaSwap:
-    deployedArtifact: harbor.rcrumana.xyz/mirror/mostlygeek/llama-swap:v174-vulkan
-    # renovate: datasource=github-releases depName=mostlygeek/llama-swap versioning=loose
-    currentVersion: v174
-    action: Build and validate an equivalent Vulkan variant before updating all three llama-swap consumers.
-
   liteLlm:
     deployedArtifact: harbor.rcrumana.xyz/proxy-ghcr/berriai/litellm:v1.81.14-stable.gpt-5.4-patch7
     # renovate: datasource=github-releases depName=BerriAI/litellm versioning=loose

@@ -5,7 +5,6 @@ namespace: ai
 
 resources:
   - externalsecret.yaml
-  - llama-models-cache-bulk-pv.yaml
 
 labels:
   - pairs:

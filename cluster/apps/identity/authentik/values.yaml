@@ -37,7 +37,7 @@ global:
   podAnnotations:
     # ExternalSecret-backed environment values are read only at pod startup.
     # Bump this whenever a blueprint introduces a new !Env dependency.
-    identity.rcrumana.xyz/config-revision: "2026-08-12-gitea"
+    identity.rcrumana.xyz/config-revision: "2026-09-10-openwebui"
     linkerd.io/inject: enabled
     config.linkerd.io/skip-outbound-ports: "587"
 
@@ -51,6 +51,12 @@ global:
       type: RuntimeDefault
 
   env:
+    # Gate new pods on the refreshed ESO key, not just the old Secret's existence.
+    - name: AUTHENTIK_OIDC_OPENWEBUI_CLIENT_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: authentik-config
+          key: AUTHENTIK_OIDC_OPENWEBUI_CLIENT_SECRET
     - name: AUTHENTIK_LOG_LEVEL
       value: info
     - name: AUTHENTIK_ERROR_REPORTING__ENABLED

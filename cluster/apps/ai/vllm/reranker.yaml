@@ -1,0 +1,79 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qwen3-reranker
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: qwen3-reranker}
+  template:
+    metadata:
+      labels: {app: qwen3-reranker, component: rag-inference}
+      annotations: {linkerd.io/inject: disabled}
+    spec:
+      serviceAccountName: vllm
+      runtimeClassName: nvidia
+      terminationGracePeriodSeconds: 30
+      nodeSelector:
+        kubernetes.io/hostname: spark-2
+        kubernetes.io/arch: arm64
+      tolerations:
+        - key: homelab.rcrumana.xyz/accelerator
+          operator: Equal
+          value: nvidia-gb10
+          effect: NoSchedule
+      containers:
+        - name: vllm
+          # Pooling uses the unmodified CUDA 13 base, not the GLM-specific overlay.
+          image: harbor.rcrumana.xyz/proxy-dockerhub/vllm/vllm-openai:glm53-flash-arm64-cu130@sha256:905c02933be6021301db2dc284e24e3727467aa3a0f63b41d609885778a07bce
+          command: [python, /launcher/launch.py]
+          ports:
+            - {name: http, containerPort: 8000}
+          envFrom:
+            - secretRef: {name: ai-inference}
+          env:
+            - {name: SERVING_ROLE, value: reranker}
+            - {name: SERVED_MODEL_NAME, value: Qwen3-Reranker-0.6B}
+            - {name: MODEL_PATH, value: /model}
+            - {name: MODEL_REVISION, value: "e61197ed45024b0ed8a2d74b80b4d909f1255473"}
+            - {name: HF_HUB_OFFLINE, value: "1"}
+            - {name: TRANSFORMERS_OFFLINE, value: "1"}
+            - {name: VLLM_NO_USAGE_STATS, value: "1"}
+            - {name: HF_HOME, value: /cache/huggingface}
+            - {name: VLLM_CACHE_ROOT, value: /cache/vllm}
+            - {name: TORCHINDUCTOR_CACHE_DIR, value: /cache/torch}
+            - {name: TORCH_CUDA_ARCH_LIST, value: "12.1a"}
+            - {name: FLASHINFER_CUDA_ARCH_LIST, value: "12.1a"}
+            - {name: PYTORCH_CUDA_ALLOC_CONF, value: "expandable_segments:True"}
+          resources:
+            requests: {cpu: "1", memory: 3Gi, nvidia.com/gpu: "1"}
+            limits: {cpu: "4", memory: 6Gi, nvidia.com/gpu: "1"}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: 120
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 6
+          volumeMounts:
+            - {name: model, mountPath: /model, readOnly: true}
+            - {name: cache, mountPath: /cache}
+            - {name: shm, mountPath: /dev/shm}
+            - {name: launcher, mountPath: /launcher, readOnly: true}
+      volumes:
+        - name: model
+          hostPath: {path: /var/lib/ai/models/Qwen3-Reranker-0.6B, type: Directory}
+        - name: cache
+          hostPath: {path: /var/lib/ai/cache/reranker, type: DirectoryOrCreate}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 1Gi}
+        - name: launcher
+          configMap: {name: vllm-launcher}

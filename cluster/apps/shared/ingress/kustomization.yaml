@@ -14,7 +14,7 @@ resources:
   - headscale.yaml
   - hypermind.yaml
   - hypermind-auth-service.yaml
-  - librechat.yaml
+  - openwebui.yaml
   - nextcloud.yaml
   - jellyfin.yaml
   - jellyseerr.yaml

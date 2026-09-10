@@ -57,8 +57,8 @@ snapshot.
 
 | App | One-sentence description |
 |---|---|
-| LibreChat | Browser-based AI chat UI with local-model and RAG support. |
-| llama-backend | Internal AMD GPU-backed `llama.cpp` workers plus a LiteLLM OpenAI-compatible gateway. |
+| OpenWebUI | Staged replacement for LibreChat: three control-node replicas with shared Postgres, Valkey and Qdrant. |
+| vLLM / LiteLLM | Staged two-Spark GLM-5.3-Flash NVFP4 and Qwen RAG inference behind the existing gateway. |
 | arr-stack | Main media automation pod bundling qBittorrent, Servarr apps, Jellyseerr, FlareSolverr, and Gluetun. |
 | Jellyfin | Self-hosted media streaming server. |
 | Plex | Self-hosted media streaming server with native-client LAN exposure. |
@@ -223,27 +223,21 @@ snapshot.
 
 ## `ai` namespace
 
-### LibreChat stack
+### Staged OpenWebUI / vLLM redesign
 
-- `librechat` is the main user-facing deployment and is exposed at `chat.rcrumana.xyz`.
-- The namespace also contains:
-- `librechat-mongodb` statefulset
-- `librechat-meilisearch` statefulset
-- `librechat-rag-api` deployment with 2 replicas
-- LibreChat and the RAG API use shared `pg-ai` and `valkey-cache` rather than in-namespace relational or cache services.
-- Persistent data is stored on Ceph-backed PVCs for uploads, MongoDB, and Meilisearch.
+The new manifests replace LibreChat and the three llama workers. They are not
+yet deployed; [the redesign runbook](ai-redesign.md) records prerequisites,
+benchmark gates, known gaps, and exact retirement behavior.
 
-### Llama backend + gateway
-
-- `llm-gateway` is a 2-replica LiteLLM deployment that exposes an OpenAI-compatible internal API.
-- Three GPU-backed workers sit behind it:
-- `llama-static-a`
-- `llama-static-b`
-- `llama-swap`
-- Each worker requests one `amd.com/gpu` device.
-- All model workers share a `500Gi` RWX CephFS PVC named `llama-models-cache`.
-- Current fixed models are `Qwen3.6-35B-A3B` and `Qwen3-Next-80B-A3B-Instruct`.
-- The swap pool currently seeds `Qwen3-Next-80B-A3B-Thinking`, `GLM-4.7-Flash`, `gpt-oss-20b`, `gemma-3-12b-it`, and `Qwen3-Coder-Next`.
+- OpenWebUI: three control-node replicas, PDB minAvailable 2, Authentik OIDC,
+  50Gi CephFS RWX appdata, dedicated database/role on existing pg-ai.
+- Dedicated three-node Valkey AI/Sentinel and the existing Qdrant storage tier.
+- LiteLLM: the existing two-replica `llm-gateway` endpoint and master key remain.
+- GLM-5.3-Flash NVFP4: one TP2 vLLM service spanning both Sparks over RoCE.
+- Qwen3-Embedding-0.6B on spark-1 and Qwen3-Reranker-0.6B on spark-2.
+- All inference weights are pinned local-NVMe snapshots. The old Ceph model
+  cache has prune protection and requires explicit post-cutover retirement.
+- Hybrid BM25 ranking still runs inside OpenWebUI; external FTS needs an adapter.
 
 ## `media` namespace
 
@@ -398,7 +392,7 @@ snapshot.
 - `monitoring`: kube-prometheus-stack, Grafana, and dashboard provisioning.
 - `search`: shared OpenSearch log cluster, Data Prepper, and Fluent Bit.
 - `scheduling`: VPA components and descheduler.
-- `ai`: LibreChat and local LLM services.
+- `ai`: staged OpenWebUI and Spark vLLM services; see the redesign rollout status.
 - `media`: ARR stacks, Jellyfin, Plex, and Immich.
 - `productivity`: Nextcloud, Collabora, UniFi OS Server, Uptime Kuma, Vaultwarden, Whiteboard, and Elasticsearch.
 - `other`: Headscale, Hypermind, and the OPNsense service bridge.
@@ -411,7 +405,7 @@ snapshot.
 |---|---|---|---|---|---|
 | `argocd.rcrumana.xyz` | `/` | `argocd` | `argocd` | `haproxy-restricted` | `argocd-server:80` |
 | `ceph.rcrumana.xyz` | `/` | `rook-ceph` | `ceph-dashboard` | `haproxy-restricted` | `rook-ceph-mgr-dashboard:8443` |
-| `chat.rcrumana.xyz` | `/` | `ai` | `librechat` | `haproxy-restricted` | `librechat:80` |
+| `chat.rcrumana.xyz` | `/` | `ai` | `openwebui` (staged) | `haproxy` | `openwebui:80` |
 | `collabora.rcrumana.xyz` | `/` | `productivity` | `collabora` | `haproxy` | `collabora:9980` |
 | `grafana.rcrumana.xyz` | `/` | `monitoring` | `grafana` | `haproxy-restricted` | `kube-prometheus-stack-grafana:80` |
 | `harbor.rcrumana.xyz` | `/` | `harbor` | `harbor` | `haproxy` | `harbor-portal:80`, plus `harbor-core:80` for API and registry paths |

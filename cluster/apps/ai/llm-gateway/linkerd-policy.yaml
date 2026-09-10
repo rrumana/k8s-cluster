@@ -1,0 +1,21 @@
+apiVersion: policy.linkerd.io/v1beta1
+kind: Server
+metadata:
+  name: llm-gateway
+spec:
+  podSelector:
+    matchLabels: {app: llm-gateway}
+  port: http
+  proxyProtocol: HTTP/1
+---
+apiVersion: policy.linkerd.io/v1beta1
+kind: ServerAuthorization
+metadata:
+  name: openwebui-to-gateway
+spec:
+  server: {name: llm-gateway}
+  client:
+    meshTLS:
+      serviceAccounts:
+        - {name: openwebui, namespace: ai}
+        - {name: llm-gateway, namespace: ai}

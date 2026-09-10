@@ -169,12 +169,12 @@ data:
               password: "{{HOMEPAGE_VAR_NEXTCLOUD_PASSWORD}}"
               fields: ["numfiles"]
               hideErrors: true
-        - LibreChat:
-            icon: librechat.png
+        - OpenWebUI:
+            icon: open-webui.png
             href: https://chat.rcrumana.xyz
             description: AI chat frontend
             namespace: ai
-            app: librechat
+            app: openwebui
         - Vaultwarden:
             icon: vaultwarden.png
             href: https://vault.rcrumana.xyz

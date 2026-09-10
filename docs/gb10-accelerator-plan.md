@@ -3,6 +3,11 @@
 Status: platform installed and validated as of 2026-09-09; application migration
 is pending.
 
+The 2026-09-10 application implementation is recorded in
+[`ai-redesign.md`](ai-redesign.md). Its live foundation and internal-only
+OpenWebUI staged startup are separate from the unregistered EXL3/DFlash vLLM
+rollout, which remains gated; public LibreChat is unchanged.
+
 This document records the implemented NVIDIA accelerator plane and the agreed
 application rollout. The steady-state scheduling contract remains in
 [`workload-placement-plan.md`](workload-placement-plan.md).
@@ -116,20 +121,27 @@ The agreed AI serving path is:
 ```text
 clients -> OpenWebUI -> LiteLLM -> two-node vLLM
                                     |
-                                    +-- DeepSeek-V4-Flash-0731-NVFP4
+                                    +-- GLM-5.3-Flash EXL3 + DFlash7
 ```
 
 ### vLLM
 
 - Replace the three `llama.cpp` serving deployments with vLLM.
-- Run `nvidia/DeepSeek-V4-Flash-0731-NVFP4` with tensor parallelism across both
-  Sparks and direct distributed traffic over the private 200 Gb fabric.
-- Budget approximately 80 GB per Spark for model weights. The remaining
-  approximately 40 GB per node covers KV cache, host services, Kubernetes, and
-  competing pilot workloads; measure the real high-water mark before fixing
-  final limits.
-- Keep durable model storage on CephFS and optionally seed hot, reconstructible
-  artifacts to local NVMe.
+- Run the pinned Mia EXL3/DFlash runtime
+  (`1caea9a10b26ae93b88d08e82d1e7abb0dc45a42`) with TP2 target and TP2 DFlash7
+  draft across both Sparks and direct distributed traffic over the private
+  200 Gb fabric. The derived `exl3-1caea9a` image digest is pending.
+- The initial **UNVALIDATED** geometry is 131,072 context, `0.82` GPU-memory
+  utilization with automatic KV sizing and no explicit cap, four sequences,
+  7,168 batched tokens, FP8 KV, prefix caching, and CUDA graphs. Adaptive,
+  dense-FP8, and abliteration paths stay off. Two images/zero video remain a
+  memory-test gate; MM profiling is skipped because the upstream dummy profile
+  OOMs.
+- Keep roughly 164 GiB of full target weights on each host, plus DFlash and
+  Qwen assets. Measure unified-memory high-water marks before setting final
+  workload limits or admitting another GPU consumer.
+- Store pinned model checkpoints and reconstructible compiler caches on local
+  NVMe on both Sparks; remove the legacy CephFS model cache after cutover.
 - Retain the current serving path until representative prompts, restarts, and
   a one-Spark failure have been tested.
 
@@ -168,13 +180,17 @@ clients -> OpenWebUI -> LiteLLM -> two-node vLLM
 1. Deploy a small single-node vLLM CUDA canary and verify LiteLLM routing.
 2. Validate container-to-container traffic over both private links and run a
    two-node NCCL test.
-3. Deploy the target two-node vLLM model and measure unified-memory high-water
-   marks, KV-cache capacity, latency, and restart behavior.
-4. Deploy OpenWebUI HA plus PostgreSQL, Valkey, and Qdrant integration.
-5. Move Immich machine learning after its existing backlog completes.
-6. Run the Jellyfin NVENC/NVDEC pilot while Plex remains available.
-7. Remove the replaced AI and media components only after rollback tests.
-8. Revisit control-node RAM after representative load and N-1 drain tests.
+3. Complete downloads/image build, pin its digest, then deploy the target
+   two-node vLLM model and measure unified-memory high-water marks, KV-cache
+   capacity, latency, and restart behavior.
+4. Start OpenWebUI internally and test migration, Qdrant initialization, and
+   three-node readiness while models download. Do not change Authentik, ingress,
+   LiteLLM/gateway, retirement, or public LibreChat in this stage.
+5. Register the public OpenWebUI path only after the vLLM/RAG gates pass.
+6. Move Immich machine learning after its existing backlog completes.
+7. Run the Jellyfin NVENC/NVDEC pilot while Plex remains available.
+8. Remove the replaced AI and media components only after rollback tests.
+9. Revisit control-node RAM after representative load and N-1 drain tests.
 
 No control-node DIMMs should be removed merely because aggregate cluster memory
 is large. First eliminate the AMD GPU memory carve, observe normal and failure

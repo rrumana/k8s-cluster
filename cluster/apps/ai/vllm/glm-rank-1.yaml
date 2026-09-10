@@ -1,0 +1,140 @@
+# Both ranks form ONE service. Roll out/restart the pair together.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-glm-rank-1
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: vllm-glm, rank: "1"}
+  template:
+    metadata:
+      labels: {app: vllm-glm, rank: "1"}
+      annotations: {linkerd.io/inject: disabled}
+    spec:
+      serviceAccountName: vllm
+      runtimeClassName: nvidia
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 90
+      nodeSelector:
+        kubernetes.io/hostname: spark-2
+        kubernetes.io/arch: arm64
+      tolerations:
+        - key: homelab.rcrumana.xyz/accelerator
+          operator: Equal
+          value: nvidia-gb10
+          effect: NoSchedule
+      containers:
+        - name: vllm
+          # Build scripts/ai/build-mia-glm53.sh; pin registry digest before rollout.
+          image: harbor.rcrumana.xyz/apps-private/vllm-glm53:exl3-1caea9a
+          command: [python, /launcher/launch.py]
+          securityContext:
+            # Temporary, explicit RDMA pilot exception: host verbs device access.
+            # No host PID/IPC namespace or host root filesystem mount.
+            privileged: true
+          ports:
+            - {name: http, containerPort: 8000}
+          envFrom:
+            - secretRef: {name: ai-inference}
+          env:
+            - {name: SERVING_ROLE, value: glm}
+            - {name: NODE_RANK, value: "1"}
+            - {name: VLLM_HOST_IP, value: "192.168.100.11"}
+            - {name: API_BIND_IP, value: "192.168.1.20"}
+            - {name: MODEL_PATH, value: /model}
+            - {name: MODEL_REVISION, value: "25a44fdbf16862a46b7cc9921142c6c81350af2f"}
+            - {name: DRAFT_MODEL_PATH, value: /draft}
+            - {name: DRAFT_MODEL_REVISION, value: "dc77ff1c99eeb2df044ee3d4f0094eb033fee410"}
+            - {name: VLLM_ENGINE_READY_TIMEOUT_S, value: "3600"}
+            - {name: VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS, value: "1800"}
+            - {name: VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS, value: "1"}
+            - {name: FLASHINFER_DISABLE_VERSION_CHECK, value: "1"}
+            - {name: VLLM_USE_BREAKABLE_CUDAGRAPH, value: "0"}
+            - {name: NCCL_NET, value: IB}
+            - {name: NCCL_NET_PLUGIN, value: none}
+            - {name: NCCL_IB_DISABLE, value: "0"}
+            - {name: NCCL_IB_HCA, value: rocep1s0f1}
+            - {name: FABRIC_SECONDARY_HCA, value: roceP2p1s0f1}
+            - {name: FABRIC_SECONDARY_IP, value: "192.168.101.11"}
+            - {name: NCCL_IB_ROCE_VERSION_NUM, value: "2"}
+            - {name: NCCL_IB_ADDR_FAMILY, value: AF_INET}
+            - {name: NCCL_SOCKET_IFNAME, value: enp1s0f1np1}
+            - {name: GLOO_SOCKET_IFNAME, value: enp1s0f1np1}
+            - {name: TP_SOCKET_IFNAME, value: enp1s0f1np1}
+            - {name: NCCL_NVLS_ENABLE, value: "0"}
+            - {name: NCCL_CROSS_NIC, value: "0"}
+            - {name: NCCL_IB_MERGE_NICS, value: "0"}
+            - {name: NCCL_CUMEM_ENABLE, value: "0"}
+            - {name: NCCL_IGNORE_CPU_AFFINITY, value: "1"}
+            - {name: TORCH_NCCL_ASYNC_ERROR_HANDLING, value: "1"}
+            - {name: NCCL_DEBUG, value: INFO}
+            - {name: HF_HUB_OFFLINE, value: "1"}
+            - {name: TRANSFORMERS_OFFLINE, value: "1"}
+            - {name: VLLM_NO_USAGE_STATS, value: "1"}
+            - {name: DO_NOT_TRACK, value: "1"}
+            - {name: HF_HOME, value: /cache/huggingface}
+            - {name: VLLM_CACHE_ROOT, value: /cache/vllm}
+            - {name: TORCHINDUCTOR_CACHE_DIR, value: /cache/torch}
+            - {name: TRITON_CACHE_DIR, value: /cache/triton}
+            - {name: TILELANG_CACHE_DIR, value: /cache/tilelang}
+            - {name: TORCH_CUDA_ARCH_LIST, value: "12.1a"}
+            - {name: FLASHINFER_CUDA_ARCH_LIST, value: "12.1a"}
+            - {name: PYTORCH_CUDA_ALLOC_CONF, value: "expandable_segments:True"}
+            - {name: EXL3_FUSED_MOE, value: "1"}
+            - {name: EXL3_MOE_ROW_TILE, value: "0"}
+            - {name: EXL3_TEMP_ROWS_FUSED, value: "32"}
+            - {name: EXL3_FAT_SORTED, value: "0"}
+            - {name: EXL3_FAT_BATCHED, value: "0"}
+            - {name: EXL3_FAT_KERNEL, value: "1"}
+            - {name: EXL3_FAT_GROUPED, value: "1"}
+            - {name: GLM53_SUPPRESS_STOPS_IN_REASONING, value: "1"}
+            - {name: GLM53_MIXED_PREFILL_CHUNK, value: skip}
+            - {name: GLM53_INDEXER_WORKSPACE, value: rightsize}
+            - {name: GLM53_SPINWAIT_MS, value: stock}
+            - {name: GLM53_ADAPTIVE_K, value: "off"}
+            - {name: GLM53_DENSE_FP8, value: "off"}
+            - {name: ABLIT, value: "0"}
+          resources:
+            requests: {cpu: "12", memory: 100Gi, nvidia.com/gpu: "1"}
+            limits: {memory: 110Gi, nvidia.com/gpu: "1"}
+          startupProbe:
+            exec:
+              command: [python, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8000/health', timeout=3).read()"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 360
+          readinessProbe:
+            exec:
+              command: [python, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8000/health', timeout=3).read()"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command: [python, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8000/health', timeout=3).read()"]
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 6
+          volumeMounts:
+            - {name: model, mountPath: /model, readOnly: true}
+            - {name: draft, mountPath: /draft, readOnly: true}
+            - {name: cache, mountPath: /cache}
+            - {name: rdma, mountPath: /dev/infiniband}
+            - {name: shm, mountPath: /dev/shm}
+            - {name: launcher, mountPath: /launcher, readOnly: true}
+      volumes:
+        - name: model
+          hostPath: {path: /var/lib/ai/models/GLM-5.3-Flash-EXL3, type: Directory}
+        - name: draft
+          hostPath: {path: /var/lib/ai/models/GLM-5.3-Flash-DFlash2, type: Directory}
+        - name: cache
+          hostPath: {path: /var/lib/ai/cache/glm, type: DirectoryOrCreate}
+        - name: rdma
+          hostPath: {path: /dev/infiniband, type: Directory}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 16Gi}
+        - name: launcher
+          configMap: {name: vllm-launcher}

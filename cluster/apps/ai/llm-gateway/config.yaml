@@ -1,0 +1,13 @@
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+model_list:
+  - model_name: GLM-5.3-Flash
+    litellm_params:
+      model: openai/GLM-5.3-Flash
+      api_base: http://vllm-glm.ai.svc.cluster.local:8000/v1
+      api_key: os.environ/VLLM_API_KEY
+      timeout: 600
+# No prompt/response cache: preserve user isolation and avoid persisting chat
+# content a second time. OpenWebUI already owns Postgres/Valkey coordination.
+litellm_settings:
+  set_verbose: false

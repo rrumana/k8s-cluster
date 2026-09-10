@@ -13,7 +13,8 @@ spec:
   source:
     repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
     targetRevision: main
-    path: cluster/apps/ai/llama-backend
+    # Retain Application name so pruning removes its old llama workloads.
+    path: cluster/apps/ai/llm-gateway
 
   destination:
     server: https://kubernetes.default.svc
