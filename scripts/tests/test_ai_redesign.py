@@ -86,6 +86,10 @@ class ManifestContracts(unittest.TestCase):
         self.assertNotIn("envFrom", container)
         secret_refs = [e["valueFrom"]["secretKeyRef"]["key"] for e in container["env"] if "valueFrom" in e]
         self.assertEqual(secret_refs, ["DATABASE_URL"])
+        env = {entry["name"]: entry.get("value") for entry in container["env"]}
+        self.assertEqual(env["WEBUI_AUTH"], "false")
+        self.assertEqual(env["ENABLE_DB_MIGRATIONS"], "false")
+        self.assertNotIn("WEBUI_SECRET_KEY", env)
         compile(container["args"][0], "migration-job", "exec")
         self.assertIn("time.monotonic() + 900", container["args"][0])
 
