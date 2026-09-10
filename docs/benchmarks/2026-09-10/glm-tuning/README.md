@@ -14,7 +14,8 @@ one repetition, 4096 total output cap. Results are not a general quality ranking
   TTFT/total 346.875/349.171 s, reused-prefix 3.429/6.149 s. Cold prefix does
   not mean cold engine. This is a padded capacity check, not a quality benchmark.
 - `ablit-capacity-hosts.json`: minimum available 6.43/8.56 GiB during that test;
-  companion media/ML workloads were absent.
+  companion media/ML workloads were absent. Final Prometheus audit found four
+  KV preemptions by 23:51:15 UTC (zero during cold prefill), no pod restarts/OOM.
 - `ablit-vision.json`: separate two-image smoke, thinking off, passed in 9.04 s.
 
 The first attempted 490K capacity run ended with Node/undici

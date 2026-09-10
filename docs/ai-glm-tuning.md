@@ -81,8 +81,11 @@ presented as fresh-prefill performance.
 Across the 23:45:11–23:51:14 UTC sampling interval, minimum MemAvailable was
 **6.43 GiB on spark-1 / 8.56 GiB on spark-2**, versus 9.52/11.37 GiB in the
 short transplant pass. Swap-out was 6.05/0.09 MiB; sampled memory PSI averages
-were zero. Cache occupancy reached about 99.6%, with zero observed KV
-preemptions, OOMs or pod restarts. The explicit pool remains 11.5 GiB per rank
+were zero. Cache occupancy reached about 99.6%. The counter was still zero
+during cold prefill, but a final Prometheus audit found **four KV preemptions**
+by 23:51:15 UTC, around the end of the warm retry. Both answers passed, with
+no OOMs or pod restarts; this is not a zero-preemption capacity result. The
+explicit pool remains 11.5 GiB per rank
 (23 GiB physical across the pair), **523,041 logical tokens total**. Long prefill
 needs memory beyond the preallocated cache; do not increase its byte budget
 without measuring companion loads. Neither Jellyfin nor Immich-ML was moved.
