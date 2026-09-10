@@ -479,18 +479,18 @@ data:
                     scale: 100
                     options:
                       maximumFractionDigits: 0
-                - label: GPU
-                  query: 'max(DCGM_FI_DEV_GPU_UTIL{hostname="spark-1"}) / 100'
-                  format:
-                    type: percent
-                    scale: 100
-                    options:
-                      maximumFractionDigits: 0
                 - label: RAM
                   query: '1 - node_memory_MemAvailable_bytes{instance="192.168.1.19:9100"} / node_memory_MemTotal_bytes{instance="192.168.1.19:9100"}'
                   format:
                     type: percent
                     scale: 100
+                    options:
+                      maximumFractionDigits: 0
+                - label: Temp
+                  query: 'max(node_hwmon_temp_celsius{instance="192.168.1.19:9100",chip="thermal_thermal_zone0"})'
+                  format:
+                    type: number
+                    suffix: " °C"
                     options:
                       maximumFractionDigits: 0
         - spark-2:
@@ -516,18 +516,18 @@ data:
                     scale: 100
                     options:
                       maximumFractionDigits: 0
-                - label: GPU
-                  query: 'max(DCGM_FI_DEV_GPU_UTIL{hostname="spark-2"}) / 100'
-                  format:
-                    type: percent
-                    scale: 100
-                    options:
-                      maximumFractionDigits: 0
                 - label: RAM
                   query: '1 - node_memory_MemAvailable_bytes{instance="192.168.1.20:9100"} / node_memory_MemTotal_bytes{instance="192.168.1.20:9100"}'
                   format:
                     type: percent
                     scale: 100
+                    options:
+                      maximumFractionDigits: 0
+                - label: Temp
+                  query: 'max(node_hwmon_temp_celsius{instance="192.168.1.20:9100",chip="thermal_thermal_zone0"})'
+                  format:
+                    type: number
+                    suffix: " °C"
                     options:
                       maximumFractionDigits: 0
 

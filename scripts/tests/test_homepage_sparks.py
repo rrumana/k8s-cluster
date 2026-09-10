@@ -34,7 +34,7 @@ class SparkDashboardTests(unittest.TestCase):
                 order = list(groups)
                 self.assertEqual(order.index("Accelerators"), order.index("Nodes") + 1)
                 self.assertEqual([next(iter(card)) for card in groups["Accelerators"]], ["spark-1", "spark-2"])
-                expected = ["CPU", "GPU", "RAM", "Temp"] if name == "homepage" else ["Ready", "CPU", "GPU", "RAM"]
+                expected = ["CPU", "GPU", "RAM", "Temp"] if name == "homepage" else ["Ready", "CPU", "RAM", "Temp"]
                 for rank, card in enumerate(groups["Accelerators"], 1):
                     service = card[f"spark-{rank}"]
                     widget = service["widgets"][0] if "widgets" in service else service["widget"]
@@ -42,15 +42,16 @@ class SparkDashboardTests(unittest.TestCase):
                     self.assertEqual(list(metrics), expected)
                     self.assertIn("node_memory_MemAvailable_bytes", metrics["RAM"]["query"])
                     self.assertIn(f"192.168.1.{18 + rank}:9100", metrics["RAM"]["query"])
+                    self.assertIn("thermal_thermal_zone0", metrics["Temp"]["query"])
                     if name == "homepage":
-                        self.assertIn("thermal_thermal_zone0", metrics["Temp"]["query"])
+                        self.assertEqual(metrics["GPU"]["query"], f'max(DCGM_FI_DEV_GPU_UTIL{{hostname="spark-{rank}"}}) / 100')
+                        self.assertEqual(metrics["GPU"]["format"]["scale"], 100)
+                        self.assertEqual(metrics["GPU"]["format"]["type"], "percent")
                     else:
                         self.assertEqual(metrics["Ready"]["query"], f'kube_node_status_condition{{node="spark-{rank}",condition="Ready",status="true"}}')
-                    self.assertEqual(metrics["GPU"]["query"], f'max(DCGM_FI_DEV_GPU_UTIL{{hostname="spark-{rank}"}}) / 100')
-                    self.assertEqual(metrics["GPU"]["format"]["scale"], 100)
-                    self.assertEqual(metrics["GPU"]["format"]["type"], "percent")
                 deployment = yaml.safe_load((directory / "deployment.yaml").read_text())
-                self.assertEqual(deployment["spec"]["template"]["metadata"]["annotations"]["homepage.rcrumana.xyz/config-revision"], "2026-09-10-spark-gpu-activity")
+                revision = "2026-09-10-spark-gpu-activity" if name == "homepage" else "2026-09-10-spark-row-openwebui-status"
+                self.assertEqual(deployment["spec"]["template"]["metadata"]["annotations"]["homepage.rcrumana.xyz/config-revision"], revision)
 
 
 if __name__ == "__main__":

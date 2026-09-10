@@ -64,13 +64,13 @@ rather than node-exporter's `MemTotal - MemAvailable` calculation.
 
 The two Spark cards form a headerless, full-width, two-column third row in both
 dashboards. Their four metrics are CPU, GPU, RAM, and temperature (administrator)
-or Ready, CPU, GPU, and RAM (client). GPU activity
+or Ready, CPU, RAM, and temperature (client). GPU activity
 uses DCGM's device utilization percentage, selected by hostname and deduplicated
 with `max` so GPU time-slicing cannot inflate the value. RAM uses
 node-exporter's `1 - MemAvailable / MemTotal`: kubelet working-set accounting
 misses most GPU-backed unified memory on GB10. Temperature uses the SoC thermal
 zone. Homepage's Prometheus widget fetches only four metrics, so GPU replaces
-upload speed (administrator) and temperature (client), preserving client readiness.
+upload speed on the administrator dashboard only. Client metrics remain unchanged.
 
 Each card links to the chart-provided Node Exporter USE Method dashboard in
 Grafana with the matching node-exporter instance selected.
