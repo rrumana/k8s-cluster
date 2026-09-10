@@ -11,6 +11,45 @@ resources:
   - services.yaml
   - networkpolicy.yaml
   - monitoring.yaml
+  # Temporary ordered comparison; GLM remains parked until all trials finish.
+  - ../../../../scripts/ai/pilots/deepseek
+images:
+  - name: harbor.rcrumana.xyz/apps-private/vllm-deepseek-v4-vision
+    digest: sha256:a67d8ced6421f2e11cd9b0dba7ac582284f61209efd021335a7b9cb533c746ac
+replicas:
+  - name: vllm-deepseek-pilot-rank-0
+    count: 1
+  - name: vllm-deepseek-pilot-rank-1
+    count: 1
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: vllm-deepseek-pilot-rank-0
+        namespace: ai
+      spec:
+        template:
+          spec:
+            containers:
+              - name: vllm
+                env:
+                  - name: DSPARK_ENABLE_THINKING_BUDGET
+                    value: "1"
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: vllm-deepseek-pilot-rank-1
+        namespace: ai
+      spec:
+        template:
+          spec:
+            containers:
+              - name: vllm
+                env:
+                  - name: DSPARK_ENABLE_THINKING_BUDGET
+                    value: "1"
 configMapGenerator:
   - name: vllm-launcher
     files:
