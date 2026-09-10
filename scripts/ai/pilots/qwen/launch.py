@@ -1,8 +1,25 @@
 """Offline, fail-closed launcher for the coupled Qwen pilot."""
 import ipaddress
+import json
 import os
 from pathlib import Path
 import resource
+
+
+def ple_overrides(config: dict) -> str:
+    """Recover the pinned NVIDIA checkpoint's FP8 PLE dtype, as start.sh does."""
+    groups = config.get("quantization_config", {}).get("config_groups", {})
+    bits = {
+        (group.get("weights") or {}).get("num_bits")
+        for group in groups.values()
+        if any("ple_embedding.ngram_embedding" in target for target in group.get("targets", []))
+    }
+    if bits != {8}:
+        raise RuntimeError(f"pinned NVIDIA checkpoint needs an unambiguous FP8 PLE group, got {bits}")
+    declared = config.get("text_config", {}).get("ple_embedding_dtype")
+    if declared not in (None, "float8_e4m3fn", "fp8"):
+        raise RuntimeError(f"PLE dtype conflicts with the pinned FP8 table: {declared}")
+    return json.dumps({"text_config": {"ple_embedding_dtype": "float8_e4m3fn"}})
 
 
 def gid_for(hca: str, address: str) -> str:
@@ -34,6 +51,7 @@ os.environ["NCCL_IB_GID_INDEX"] = primary_gid
 
 args = [
     "vllm", "serve", str(root), "--served-model-name", "qwen3.8-flash-next",
+    "--hf-overrides", ple_overrides(json.loads((root / "config.json").read_text())),
     "--tensor-parallel-size", "2", "--distributed-executor-backend", "mp",
     "--nnodes", "2", "--node-rank", os.environ["NODE_RANK"],
     "--master-addr", "192.168.100.10", "--master-port", "25038",
