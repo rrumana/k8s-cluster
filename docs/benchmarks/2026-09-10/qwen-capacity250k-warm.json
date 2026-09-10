@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "family": "qwen",
+  "model": "qwen3.8-flash-next",
+  "target_prompt_tokens": 250000,
+  "advertised_max_model_len": 262144,
+  "actual_prompt_tokens_tokenize": 249993,
+  "actual_prompt_tokens_native": 249993,
+  "max_tokens": 2048,
+  "profile": "low",
+  "case_id": "json-event-reduction",
+  "padding": {
+    "filler_bytes": 1129328,
+    "line_utf8_bytes": 95,
+    "line_sha256": "34a5a6d81b60b571ea00142bc9804a1f3003dc4d8c13822678730c8e6acff048",
+    "initial_probe_bytes": 65536,
+    "base_prompt_tokens": 353,
+    "probe_prompt_tokens": 14839,
+    "estimated_tokens_per_byte": 0.221038818359375,
+    "initial_safety_margin": 0.005,
+    "tolerance_tokens_below_target": 128,
+    "refinement_attempts": [
+      {
+        "attempt": 1,
+        "filler_bytes": 1123778,
+        "prompt_tokens": 248767
+      },
+      {
+        "attempt": 2,
+        "filler_bytes": 1129328,
+        "prompt_tokens": 249993
+      }
+    ]
+  },
+  "result": {
+    "usage": {
+      "prompt_tokens": 249993,
+      "total_tokens": 250552,
+      "completion_tokens": 559,
+      "completion_tokens_details": {
+        "reasoning_tokens": 508
+      }
+    },
+    "finish_reason": "stop",
+    "answer": "\n\n{\"state\":{\"a\":7,\"b\":2,\"c\":4},\"applied_ids\":[\"e1\",\"e2\",\"e3\",\"e4\",\"e5\",\"e6\"],\"duplicate_ids\":[\"e3\"],\"sum\":13}",
+    "reasoning": "Let me work through this step by step.\n\n1. First, identify duplicate event IDs and keep only the first occurrence:\n   - e4: first occurrence at position 1\n   - e1: first occurrence at position 2\n   - e3: first occurrence at position 3, second occurrence at position 5 (duplicate)\n   - e2: first occurrence at position 4\n   - e6: first occurrence at position 6\n   - e5: first occurrence at position 7\n\n   So duplicate_ids = [\"e3\"] (unique duplicate IDs alphabetically)\n\n2. Remaining events (after deduplication):\n   - e4, seq 4, op delete, key b\n   - e1, seq 1, op put, key a, value 3\n   - e3, seq 3, op put, key a, value 7\n   - e2, seq 2, op put, key b, value 5\n   - e6, seq 6, op put, key c, value 4\n   - e5, seq 5, op put, key b, value 2\n\n3. Process in ascending seq order:\n   - seq 1: e1, put a=3 → state: {a: 3}\n   - seq 2: e2, put b=5 → state: {a: 3, b: 5}\n   - seq 3: e3, put a=7 → state: {a: 7, b: 5}\n   - seq 4: e4, delete b → state: {a: 7}\n   - seq 5: e5, put b=2 → state: {a: 7, b: 2}\n   - seq 6: e6, put c=4 → state: {a: 7, b: 2, c: 4}\n\n4. applied_ids in processing order: [\"e1\", \"e2\", \"e3\", \"e4\", \"e5\", \"e6\"]\n\n5. duplicate_ids (unique duplicate IDs alphabetically): [\"e3\"]\n\n6. sum of final values: 7 + 2 + 4 = 13\n\n7. state: {\"a\": 7, \"b\": 2, \"c\": 4}\n",
+    "elapsed_ms": 11477.753408999999,
+    "ttft_ms": 2337.606811,
+    "time_to_first_answer_ms": 10748.533846,
+    "reasoning_duration_ms": 8351.517605,
+    "answer_duration_ms": 729.1220519999988,
+    "decode_tokens_per_s": 61.05000035433618,
+    "end_to_end_tokens_per_s": 48.702910759667816
+  },
+  "validation": {
+    "truncated": false,
+    "words": 1,
+    "valid_json": true,
+    "exact_pass": true,
+    "capacity_prompt_pass": true
+  }
+}

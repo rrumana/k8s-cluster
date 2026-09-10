@@ -1,8 +1,10 @@
-# Dual-Spark recipe comparison — in progress
+# Dual-Spark recipe comparison
 
 User-requested order: current GLM-5.3 Flash, DeepSeek V4 Flash Vision-Exp,
-Qwen3.8 Flash Next. No final model has been selected. Preserve all checkpoints
-and restore the existing GLM service after the tests pending the user's decision.
+Qwen3.8 Flash Next. All three main matrices are complete. The user requested
+leaving Qwen active and skipping further checks; GLM remains parked and all
+checkpoints are preserved. No permanent model choice has been made. Qwen's
+shutdown had already begun, so it was re-enabled through GitOps at `663604d`.
 
 The [fixed corpus](../../../scripts/ai/bench/corpus.json) has four prose and
 four exact-answer JSON questions. The [protocol](../../../scripts/ai/bench/README.md)
@@ -188,7 +190,7 @@ occupancy is not evidence of active thrashing. This leaves more sampled host
 headroom than GLM, but not enough to promise an arbitrary background workload
 without reserving its memory and retesting.
 
-## Qwen3.8 Flash Next — running
+## Qwen3.8 Flash Next
 
 Pinned image/version: see [pilot pins](pilot-pins.json); the live runtime is
 `0.1.dev20073+g8e685d198`. TP2 + expert parallelism, MTP3, FP8 KV, native
@@ -272,12 +274,60 @@ seconds total despite the 64-token reasoning cap. No total-cap termination is
 needed for a response to be unusable. Very early forced termination was worse
 than thinking off for these structured tasks.
 
-Context, vision, and final memory checks are in progress.
+All six [matched context checks](qwen-context.json) passed:
+
+| Native Qwen prompt tokens | First request TTFT | Exact-repeat TTFT |
+|---:|---:|---:|
+| 13,257 | 5.51 s | 1.30 s |
+| 52,006 | 17.32 s | 3.62 s |
+| 77,838 | 24.85 s | 3.94 s |
+
+The [near-window check](qwen-capacity250k-cold.json) passed at **249,993 prompt
+tokens**, taking 93.26 seconds cold TTFT / 105.03 seconds total. The exact
+[cached repeat](qwen-capacity250k-warm.json) took 2.34 seconds TTFT / 11.48
+seconds total and also passed. This is an irrelevant-padding capacity check,
+not proof of broad 250K retrieval quality. The [two-image smoke](qwen-vision.json)
+passed; its 6.03-second first-use latency is not a vision-performance benchmark.
+
+[Host observations](qwen-hosts.json), excluding startup/shutdown but including
+the companion checks, show median MemAvailable **9.32 / 13.17 GiB** on
+spark-1 / spark-2, with minima **6.18 / 10.93 GiB**. Swap-out was only
+0.0078 / 0.0117 MiB. Smaller weights do not automatically mean more free host
+RAM: this Qwen recipe allocates a much larger KV pool than DeepSeek. Reducing
+that pool is a plausible way to reserve background-workload RAM, but a smaller
+pool has not been load-tested here.
+
+## Comparison at a glance
+
+Thinking-off prose medians isolate one common setting, not equal answer quality:
+
+| Recipe | C1 decode tok/s | C4 per-stream decode tok/s | C1 latency | C4 latency | Off JSON exact |
+|---|---:|---:|---:|---:|---:|
+| GLM | 22.79 | 12.27 | 16.64 s | 43.44 s | 2/8 |
+| DeepSeek | 36.86 | 18.31 | 10.88 s | 25.09 s | 5/8 |
+| Qwen | 42.99 | 29.39 | 8.46 s | 13.24 s | 8/8 |
+
+All three scored 8/8 JSON at low effort. Prose instruction/factual failures
+remain; the transcripts above matter more than a synthetic intelligence score.
+The 240 main requests plus diagnostics show that hosted-provider speed rankings
+need not predict this hardware's recipe performance. Qwen led thinking-off prose
+decode and cold matched prefill; DeepSeek led the longer cached-repeat TTFTs.
+GLM's current numeric budget control was ignored; DeepSeek/Qwen enforced an
+observable boundary but could continue analysis in the answer channel after
+an aggressive cutoff. Apparent token/s changes do not isolate kernel speed
+from output-content/speculative-acceptance effects. One repetition and this
+small synthetic corpus are not a coding-agent leaderboard.
+
+GLM remains configured for 131072 context; its new 125K companion capacity
+check was skipped at the user's request. DeepSeek and Qwen both passed near
+250K checks at their 262144 ceilings. Four short concurrent requests were tested;
+four simultaneous full-window requests were **not** qualified.
 
 ## Deployment handling
 
-GLM is temporarily parked by setting both GitOps-managed rank replicas to zero
-before loading the next coupled model. Model files are never deleted. During
-the private benchmark, the public GLM service may be unavailable; no candidate
-is silently relabeled as GLM or selected as the user's production default.
-Temporary build helpers are operator jobs, not new persistent AI services.
+GLM remains parked with both GitOps-managed rank replicas at zero. Qwen is
+enabled at the user's request on the private Spark API, served as
+`qwen3.8-flash-next`; no candidate was silently relabeled or routed as GLM.
+The existing public GLM route therefore remains unavailable pending a separate
+frontend/gateway cutover. All checkpoints and image pins are preserved.
+The temporary build-helper Job was removed after the builds and tests.

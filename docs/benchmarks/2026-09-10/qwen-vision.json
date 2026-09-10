@@ -1,0 +1,24 @@
+{
+  "family": "qwen",
+  "model": "qwen3.8-flash-next",
+  "images": "two synthetic 224px RGB PNGs, red then blue",
+  "usage": {
+    "prompt_tokens": 170,
+    "total_tokens": 190,
+    "completion_tokens": 20,
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  },
+  "finish_reason": "stop",
+  "answer": "{\n  \"first\": \"red\",\n  \"second\": \"blue\"\n}",
+  "reasoning": "",
+  "elapsed_ms": 6030.459838,
+  "ttft_ms": 5698.326582,
+  "time_to_first_answer_ms": 5698.326582,
+  "reasoning_duration_ms": null,
+  "answer_duration_ms": 331.9775470000004,
+  "decode_tokens_per_s": 57.23278628840515,
+  "end_to_end_tokens_per_s": 3.3164966747598794,
+  "pass": true
+}
