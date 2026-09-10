@@ -4,5 +4,7 @@ kind: Kustomization
 namespace: databases
 
 resources:
+  - openwebui-role-secret.yaml
+  - openwebui-database.yaml
   - cluster.yaml
   - backup.yaml

@@ -1,0 +1,214 @@
+# These one-shot generators seed durable values into Vault. IfNotExists keeps
+# reconciliation and disaster recovery from rotating established credentials.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: ai-openwebui-postgresql
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+spec:
+  length: 32
+  digits: 10
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+  encoding: hex
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: ai-openwebui-postgresql
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-29"
+spec:
+  refreshInterval: 1h
+  updatePolicy: IfNotExists
+  deletionPolicy: None
+  secretStoreRefs:
+    - name: vault
+      kind: ClusterSecretStore
+  selector:
+    generatorRef:
+      apiVersion: generators.external-secrets.io/v1alpha1
+      kind: Password
+      name: ai-openwebui-postgresql
+  data:
+    - match:
+        secretKey: password
+        remoteRef:
+          remoteKey: apps/ai/openwebui-postgresql
+          property: password
+---
+# These one-shot generators seed durable values into Vault. IfNotExists keeps
+# reconciliation and disaster recovery from rotating established credentials.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: ai-openwebui-oidc
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+spec:
+  length: 32
+  digits: 10
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+  encoding: hex
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: ai-openwebui-oidc
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-29"
+spec:
+  refreshInterval: 1h
+  updatePolicy: IfNotExists
+  deletionPolicy: None
+  secretStoreRefs:
+    - name: vault
+      kind: ClusterSecretStore
+  selector:
+    generatorRef:
+      apiVersion: generators.external-secrets.io/v1alpha1
+      kind: Password
+      name: ai-openwebui-oidc
+  data:
+    - match:
+        secretKey: password
+        remoteRef:
+          remoteKey: apps/ai/openwebui-oidc
+          property: secret
+---
+# These one-shot generators seed durable values into Vault. IfNotExists keeps
+# reconciliation and disaster recovery from rotating established credentials.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: ai-openwebui-session
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+spec:
+  length: 32
+  digits: 10
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+  encoding: hex
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: ai-openwebui-session
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-29"
+spec:
+  refreshInterval: 1h
+  updatePolicy: IfNotExists
+  deletionPolicy: None
+  secretStoreRefs:
+    - name: vault
+      kind: ClusterSecretStore
+  selector:
+    generatorRef:
+      apiVersion: generators.external-secrets.io/v1alpha1
+      kind: Password
+      name: ai-openwebui-session
+  data:
+    - match:
+        secretKey: password
+        remoteRef:
+          remoteKey: apps/ai/openwebui-session
+          property: secret
+---
+# These one-shot generators seed durable values into Vault. IfNotExists keeps
+# reconciliation and disaster recovery from rotating established credentials.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: ai-valkey
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+spec:
+  length: 32
+  digits: 10
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+  encoding: hex
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: ai-valkey
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-29"
+spec:
+  refreshInterval: 1h
+  updatePolicy: IfNotExists
+  deletionPolicy: None
+  secretStoreRefs:
+    - name: vault
+      kind: ClusterSecretStore
+  selector:
+    generatorRef:
+      apiVersion: generators.external-secrets.io/v1alpha1
+      kind: Password
+      name: ai-valkey
+  data:
+    - match:
+        secretKey: password
+        remoteRef:
+          remoteKey: apps/ai/valkey
+          property: password
+---
+# These one-shot generators seed durable values into Vault. IfNotExists keeps
+# reconciliation and disaster recovery from rotating established credentials.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: ai-inference
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+spec:
+  length: 32
+  digits: 10
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+  encoding: hex
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: ai-inference
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-29"
+spec:
+  refreshInterval: 1h
+  updatePolicy: IfNotExists
+  deletionPolicy: None
+  secretStoreRefs:
+    - name: vault
+      kind: ClusterSecretStore
+  selector:
+    generatorRef:
+      apiVersion: generators.external-secrets.io/v1alpha1
+      kind: Password
+      name: ai-inference
+  data:
+    - match:
+        secretKey: password
+        remoteRef:
+          remoteKey: apps/ai/inference
+          property: api-key

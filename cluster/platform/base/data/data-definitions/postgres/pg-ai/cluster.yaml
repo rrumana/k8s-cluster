@@ -39,6 +39,15 @@ spec:
     resizeInUseVolumes: false
 
   enableSuperuserAccess: true
+  managed:
+    roles:
+      - name: openwebui
+        ensure: present
+        login: true
+        superuser: false
+        connectionLimit: 80
+        passwordSecret:
+          name: openwebui-postgres-role
 
   monitoring:
     enablePodMonitor: true

@@ -64,7 +64,7 @@
     { "name": "opensearch-operator", "applicationPath": "cluster/platform/gitops/argocd/apps/opensearch-operator-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://opensearch-project.github.io/opensearch-k8s-operator", "allowedVersionPattern": "^2\\.8\\.0$", "versionPolicyReason": "Charts 2.8.1 and 2.8.2 pass webhook flags unsupported by the stable 2.8.0 operator image; newer charts target operator 3.0.0-alpha." },
     { "name": "qdrant", "applicationPath": "cluster/platform/gitops/argocd/apps/qdrant-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://qdrant.github.io/qdrant-helm" },
     { "name": "rook-ceph", "applicationPath": "cluster/platform/gitops/argocd/apps/rook-ceph-operator-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://charts.rook.io/release" },
-    { "name": "valkey", "applicationPath": "cluster/platform/gitops/argocd/apps/valkey-cache-app.yaml", "additionalApplicationPaths": ["cluster/platform/gitops/argocd/apps/valkey-queue-app.yaml", "cluster/platform/gitops/argocd/apps/valkey-gitea-app.yaml"], "upstreamType": "oci", "upstreamRepository": "oci://registry-1.docker.io/bitnamicharts/valkey" },
+    { "name": "valkey", "applicationPath": "cluster/platform/gitops/argocd/apps/valkey-cache-app.yaml", "additionalApplicationPaths": ["cluster/platform/gitops/argocd/apps/valkey-queue-app.yaml", "cluster/platform/gitops/argocd/apps/valkey-gitea-app.yaml", "cluster/platform/gitops/argocd/apps/valkey-ai-app.yaml"], "upstreamType": "oci", "upstreamRepository": "oci://registry-1.docker.io/bitnamicharts/valkey" },
     { "name": "vault", "applicationPath": "cluster/platform/gitops/argocd/apps/vault-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://helm.releases.hashicorp.com" },
     { "name": "volsync", "applicationPath": "cluster/platform/gitops/argocd/apps/volsync-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://backube.github.io/helm-charts/" }
   ],
@@ -82,8 +82,8 @@
       "reason": "The deployed snapshot no longer exists in upstream GHCR."
     },
     {
-      "destinationRepository": "harbor.rcrumana.xyz/mirror/mostlygeek/llama-swap",
-      "reason": "The Vulkan variant is locally constructed and has no equivalent upstream tag."
+      "destinationRepository": "harbor.rcrumana.xyz/apps-private/vllm-glm53",
+      "reason": "GB10 sparse-attention runtime must be rebuilt from pinned source and benchmarked with its matching model/launcher before changing the digest."
     }
   ],
   "mutableTagExceptions": [

@@ -123,7 +123,7 @@ spec:
               'productivity'
             ] || (
               request.namespace == 'ai' &&
-              object.metadata.name == 'librechat'
+              object.metadata.name in ['librechat', 'openwebui']
             )
           : true
       message: Public Ingresses are not permitted in this namespace.

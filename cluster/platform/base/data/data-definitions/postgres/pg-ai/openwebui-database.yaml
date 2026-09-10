@@ -1,0 +1,14 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: openwebui
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  name: openwebui
+  owner: openwebui
+  cluster:
+    name: pg-ai
+  ensure: present
+  allowConnections: true
+  databaseReclaimPolicy: retain

@@ -1,0 +1,34 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: valkey-ai
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: valkey-ai.availability
+      rules:
+        - alert: OpenWebUIValkeyExporterTargetsMissing
+          expr: (count(redis_up{namespace="databases",pod=~"valkey-ai-node-.*",component="valkey"} == 1) < 3) or absent(redis_up{namespace="databases",pod=~"valkey-ai-node-.*",component="valkey"})
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: Fewer than three OpenWebUI Valkey nodes are being scraped
+            description: The dedicated OpenWebUI Valkey/Sentinel quorum is incomplete or its exporters are unavailable.
+        - alert: OpenWebUIValkeyRejectedConnections
+          expr: increase(redis_rejected_connections_total{namespace="databases",pod=~"valkey-ai-node-.*",component="valkey"}[10m]) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: OpenWebUI Valkey is rejecting connections
+            description: Check client pressure, memory limits, and Sentinel health before chat traffic is affected.
+        - alert: OpenWebUIValkeyReplicationDegraded
+          expr: max(redis_connected_slaves{namespace="databases",pod=~"valkey-ai-node-.*",component="valkey"}) < 1
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: OpenWebUI Valkey primary has no connected replica
+            description: Writes are protected by min-replicas-to-write and may stop until replication recovers.
