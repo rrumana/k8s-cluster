@@ -33,7 +33,7 @@ fi
 if ! "$verify_only"; then
   hf download "$REPOSITORY" --revision "$REVISION" --local-dir "$DESTINATION"
 fi
-DESTINATION="$DESTINATION" REVISION="$REVISION" python3 - <<'PY'
+env DESTINATION="$DESTINATION" REVISION="$REVISION" python3 - <<'PY'
 import json, os, pathlib, struct
 root = pathlib.Path(os.environ["DESTINATION"])
 config = json.loads((root / "config.json").read_text())

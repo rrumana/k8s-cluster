@@ -30,7 +30,7 @@ else
   (( available >= 190 * 1024 * 1024 * 1024 )) || { echo 'at least 190 GiB free staging space is required' >&2; exit 1; }
   hf download "$REPOSITORY" --revision "$REVISION" --local-dir "$DESTINATION"
 fi
-DESTINATION="$DESTINATION" python3 - <<'PY'
+env DESTINATION="$DESTINATION" python3 - <<'PY'
 import json, os, pathlib, struct
 p = pathlib.Path(os.environ["DESTINATION"])
 json.loads((p / "config.json").read_text())
