@@ -96,3 +96,7 @@ without their duplicate SSE chunks. `host-summary.mjs <samples.jsonl>
 <start-ISO> <end-ISO> <verified-page-bytes> [new-result.json]` summarizes only the
 requested interval. Verify page size on the hosts with `getconf PAGESIZE`;
 exclude shutdown and download intervals from inference headroom summaries.
+
+`review.mjs <run-directory> low-c1-r1 <new-review.md>` renders all eight task
+questions, rubrics, answers, returned reasoning, and receipts for human review
+of one condition. It does not assign an automated prose-quality score.

@@ -64,6 +64,7 @@ A separate [zero-budget probe](glm-zero.json) returned nonempty reasoning
 the current numeric-control path is not enforcing the requested limit.
 
 - [Main answers and metrics](glm.json)
+- [Readable low-effort, single-request answer transcript](glm-low-review.md)
 - [Tight-cap diagnostic answers and metrics](glm-tight.json)
 - Raw SSE receipts and host samples: `/tmp/ai-comparison-20260910/` on the
   operator workstation; export scripts strip SSE chunks for the checked-in data.
