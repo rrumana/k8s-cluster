@@ -9,6 +9,14 @@ running; vLLM remains unregistered until its gates pass. Migration, Qdrant
 initialization, and three-control-node readiness are still tests, not completed
 outcomes; no cluster-specific inference benchmark is claimed complete.
 
+Latest live check: OpenWebUI's secrets are Ready and its 50Gi RWX PVC is Bound.
+Its initial hooks have not executed: the Harbor proxy transfer of a 1.25GB
+image layer ended with an unexpected EOF on one pull and Kubernetes is retrying.
+Harbor is still filling its cache. Do not interpret this as a passed migration,
+Qdrant initialization, or HA test; recheck the hooks after image pulls complete.
+If their 30-minute deadline expires first, retry the Argo sync after resolving
+the image transfer. Public LibreChat and the existing inference remain running.
+
 The remaining cutover is staged on `ai/openwebui-mia-exl3`, not watched `main`.
 Do not merge it yet: first finish/publish the runtime image, pin its digest,
 verify model readiness, and separately register/qualify the vLLM Application.
