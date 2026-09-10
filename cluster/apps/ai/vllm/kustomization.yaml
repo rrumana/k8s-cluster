@@ -18,9 +18,9 @@ images:
     digest: sha256:a67d8ced6421f2e11cd9b0dba7ac582284f61209efd021335a7b9cb533c746ac
 replicas:
   - name: vllm-deepseek-pilot-rank-0
-    count: 1
+    count: 0
   - name: vllm-deepseek-pilot-rank-1
-    count: 1
+    count: 0
 patches:
   - patch: |
       apiVersion: apps/v1
