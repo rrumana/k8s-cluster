@@ -57,10 +57,12 @@ spec:
           resources:
             requests:
               cpu: "300m"
-              memory: "256Mi"
+              memory: "2Gi"
             limits:
               cpu: "2"
-              memory: "2Gi"
+              # Four workers load tokenizer/provider state on first real traffic.
+              # The inherited 2Gi ceiling OOM-killed a worker during qualification.
+              memory: "6Gi"
           readinessProbe:
             tcpSocket:
               port: http

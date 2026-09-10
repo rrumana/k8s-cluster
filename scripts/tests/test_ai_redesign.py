@@ -161,6 +161,9 @@ class ManifestContracts(unittest.TestCase):
         app = object_named(self.apps, "Application", "llama-backend")
         self.assertEqual(app["spec"]["source"]["path"], "cluster/apps/ai/llm-gateway")
         deployment = object_named(self.gateway, "Deployment", "llm-gateway")
+        gateway_resources = deployment["spec"]["template"]["spec"]["containers"][0]["resources"]
+        self.assertEqual(gateway_resources["requests"]["memory"], "2Gi")
+        self.assertEqual(gateway_resources["limits"]["memory"], "6Gi")
         self.assertEqual(deployment["spec"]["selector"]["matchLabels"]["app.kubernetes.io/name"], "llama-backend")
         config = next(d["data"]["config.yaml"] for d in self.gateway if d["kind"] == "ConfigMap")
         routes = yaml.safe_load(config)["model_list"]
