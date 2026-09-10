@@ -1,0 +1,248 @@
+{
+  "manifest": {
+    "recipe": "deepseek-smoke",
+    "family": "deepseek",
+    "profiles": [
+      "off",
+      "budget-0",
+      "budget-64"
+    ],
+    "profile_bodies": {
+      "off": {
+        "chat_template_kwargs": {
+          "thinking": false,
+          "enable_thinking": false
+        }
+      },
+      "budget-0": {
+        "reasoning_effort": "high",
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "high"
+        },
+        "thinking_token_budget": 0
+      },
+      "budget-64": {
+        "reasoning_effort": "high",
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "high"
+        },
+        "thinking_token_budget": 64
+      }
+    },
+    "concurrency": [
+      1
+    ],
+    "repeats": 1,
+    "max_tokens": 1024,
+    "cases": [
+      "json-schedule"
+    ],
+    "corpus_sha256": "f9674375670ed8de9af4c86bd3dfd2d1329798171012431053e2df58036ea4ea",
+    "model": "deepseek-v4-flash-vision-exp",
+    "started": "2026-09-10T21:17:56.437Z",
+    "recipe_revision": "f3d76450e075d5f89698aed2e865655f0b7eeb1c",
+    "cache_policy": "prefix caching left enabled; fixed per-condition system marker prevents cross-condition prefix reuse; warmup excluded",
+    "temperature": 0,
+    "note": "No constrained decoding; JSON obedience scored separately. Prose needs human review. Retokenized channel counts are estimates, not native usage."
+  },
+  "records": [
+    {
+      "id": "budget-0-c1-r1-json-schedule",
+      "case_id": "json-schedule",
+      "kind": "json",
+      "profile": "budget-0",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 318,
+        "total_tokens": 424,
+        "completion_tokens": 106,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "finish_reason": "stop",
+      "answer": "{\"makespan_minutes\":7,\"critical_path\":[\"A\",\"C\",\"E\"],\"schedule\":[{\"job\":\"A\",\"worker\":1,\"start\":0,\"end\":3},{\"job\":\"B\",\"worker\":2,\"start\":0,\"end\":2},{\"job\":\"C\",\"worker\":1,\"start\":3,\"end\":7},{\"job\":\"D\",\"worker\":2,\"start\":2,\"end\":4},{\"job\":\"E\",\"worker\":1,\"start\":7,\"end\":8}]}",
+      "reasoning": "",
+      "elapsed_ms": 10746.377158,
+      "ttft_ms": 9355.339935,
+      "time_to_first_answer_ms": 9355.339935,
+      "reasoning_duration_ms": null,
+      "answer_duration_ms": 1390.8534209999998,
+      "decode_tokens_per_s": 75.49321762785527,
+      "end_to_end_tokens_per_s": 9.863789297688076,
+      "validation": {
+        "truncated": false,
+        "words": 1,
+        "valid_json": true,
+        "exact_pass": false
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 0,
+      "answer_tokens_retokenized": 104,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": 0,
+        "native_budget_within_limit": null,
+        "budget_accounting": "native-count-unavailable"
+      },
+      "answer_decode_tokens_per_s_estimate": 74.05525157780089,
+      "reasoning_decode_tokens_per_s_estimate": null,
+      "request_controls": {
+        "max_tokens": 1024,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "high"
+        },
+        "reasoning_effort": "high",
+        "thinking_token_budget": 0
+      }
+    },
+    {
+      "id": "budget-64-c1-r1-json-schedule",
+      "case_id": "json-schedule",
+      "kind": "json",
+      "profile": "budget-64",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 321,
+        "total_tokens": 491,
+        "completion_tokens": 170,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "finish_reason": "stop",
+      "answer": "{\"makespan_minutes\":7,\"critical_path\":[\"A\",\"C\",\"E\"],\"schedule\":[{\"job\":\"A\",\"worker\":1,\"start\":0,\"end\":3},{\"job\":\"B\",\"worker\":2,\"start\":0,\"end\":2},{\"job\":\"C\",\"worker\":1,\"start\":3,\"end\":7},{\"job\":\"D\",\"worker\":2,\"start\":3,\"end\":5},{\"job\":\"E\",\"worker\":1,\"start\":7,\"end\":8}]}",
+      "reasoning": "We need answer only JSON. Need solve scheduling. Need be careful. Need compute minimum makespan with two identical workers, nonpreemptible, dependencies. Jobs:\nA 3 no deps\nB 2 no deps\nC 4 depends A\nD 2 depends A and B\nE 1",
+      "elapsed_ms": 4101.205363000001,
+      "ttft_ms": 1389.8412879999996,
+      "time_to_first_answer_ms": 2647.031014,
+      "reasoning_duration_ms": 1186.578751000001,
+      "answer_duration_ms": 1454.0544459999983,
+      "decode_tokens_per_s": 62.33300628004082,
+      "end_to_end_tokens_per_s": 41.45122834708435,
+      "validation": {
+        "truncated": false,
+        "words": 1,
+        "valid_json": true,
+        "exact_pass": false
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 64,
+      "answer_tokens_retokenized": 104,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": 64,
+        "native_budget_within_limit": null,
+        "budget_accounting": "native-count-unavailable"
+      },
+      "answer_decode_tokens_per_s_estimate": 70.83641213253449,
+      "reasoning_decode_tokens_per_s_estimate": 53.093821161811746,
+      "request_controls": {
+        "max_tokens": 1024,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "high"
+        },
+        "reasoning_effort": "high",
+        "thinking_token_budget": 64
+      }
+    },
+    {
+      "id": "off-c1-r1-json-schedule",
+      "case_id": "json-schedule",
+      "kind": "json",
+      "profile": "off",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 243,
+        "total_tokens": 348,
+        "completion_tokens": 105,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "finish_reason": "stop",
+      "answer": "{\"makespan_minutes\":7,\"critical_path\":[\"A\",\"C\",\"E\"],\"schedule\":[{\"job\":\"A\",\"worker\":1,\"start\":0,\"end\":3},{\"job\":\"B\",\"worker\":2,\"start\":0,\"end\":2},{\"job\":\"C\",\"worker\":1,\"start\":3,\"end\":7},{\"job\":\"D\",\"worker\":2,\"start\":2,\"end\":4},{\"job\":\"E\",\"worker\":1,\"start\":7,\"end\":8}]}",
+      "reasoning": "",
+      "elapsed_ms": 9909.405999,
+      "ttft_ms": 8521.566717,
+      "time_to_first_answer_ms": 8521.566717,
+      "reasoning_duration_ms": null,
+      "answer_duration_ms": 1387.7111430000004,
+      "decode_tokens_per_s": 74.94355041004377,
+      "end_to_end_tokens_per_s": 10.595993343152555,
+      "validation": {
+        "truncated": false,
+        "words": 1,
+        "valid_json": true,
+        "exact_pass": false
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 0,
+      "answer_tokens_retokenized": 104,
+      "reasoning_control": {
+        "thinking_off_verified": true,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 74.22293934840874,
+      "reasoning_decode_tokens_per_s_estimate": null,
+      "request_controls": {
+        "max_tokens": 1024,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": false,
+          "enable_thinking": false
+        }
+      }
+    }
+  ],
+  "batches": [
+    {
+      "profile": "off",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "off-c1-r1-json-schedule"
+      ],
+      "elapsed_ms": 9910.470931,
+      "aggregate_tokens_per_s": 10.594854748179474
+    },
+    {
+      "profile": "budget-0",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "budget-0-c1-r1-json-schedule"
+      ],
+      "elapsed_ms": 10746.798341999998,
+      "aggregate_tokens_per_s": 9.863402720207105
+    },
+    {
+      "profile": "budget-64",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "budget-64-c1-r1-json-schedule"
+      ],
+      "elapsed_ms": 4101.491183999999,
+      "aggregate_tokens_per_s": 41.44833973145511
+    }
+  ]
+}
