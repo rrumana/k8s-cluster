@@ -30,7 +30,10 @@ for name, shape, dtype in models:
         session = ort.InferenceSession(
             f"/cache/{name}/model.onnx",
             sess_options=options,
-            providers=[("CUDAExecutionProvider", {"arena_extend_strategy": "kSameAsRequested"})],
+            providers=[
+                ("CUDAExecutionProvider", {"arena_extend_strategy": "kSameAsRequested", "device_id": 0}),
+                "CPUExecutionProvider",
+            ],
         )
         assert "CUDAExecutionProvider" in session.get_providers(), session.get_providers()
         outputs = session.run(None, {session.get_inputs()[0].name: np.zeros(shape, dtype=dtype)})

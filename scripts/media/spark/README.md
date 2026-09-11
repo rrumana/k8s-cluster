@@ -57,3 +57,26 @@ at one to limit memory growth. Both apps have a 4 GiB container memory ceiling.
 This migration does not prove safe simultaneous maximum-context GLM inference
 and worst-case media processing. Real sustained playback/imports should be
 observed before increasing either application's concurrency.
+
+## Production cutover receipts
+
+Deployment revision `504d651` reconciled successfully: both Argo applications
+Synced/Healthy, Jellyfin 1/1 on spark-1, Immich ML 2/2 (including Linkerd) on
+spark-2, and the Jellyfin identity bootstrap completed. Both public health
+endpoints returned HTTP 200. Existing Ceph PVCs were moved, not replaced.
+
+The production Jellyfin container, as its `abc` service user, encoded a
+15-second synthetic 1080p30 H.264 clip at 425 fps / 14.1x real time. This is a
+codec smoke test, not a promise about subtitle burn-in, HDR or real movies.
+Media directories were readable and `/cache/transcodes` writable by `abc`.
+An actual request from the meshed Immich server to the ML `/predict` service
+returned HTTP 200 in 1046 ms. All six CUDA-profile checks were repeated in the
+production ML container with its real `device_id=0` provider options and passed.
+
+Immediately after checks, MemAvailable was about 7.1 GiB / 8.2 GiB on
+spark-1 / spark-2 respectively. Existing swap occupancy was 4.0 / 2.6 GiB;
+this does not establish active swapping or a worst-case memory guarantee.
+The GLM pods remained unchanged with zero restarts and `/health` HTTP 200.
+Temporary preflight pods, the privileged Docker-socket build helper, and its
+dedicated BuildKit builder/cache were removed; the pinned published image and
+production volumes were retained.
