@@ -1,6 +1,7 @@
 """Offline compact launcher invariants; no CUDA or model files needed."""
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import unittest
@@ -16,6 +17,19 @@ ENV = {"MODEL_PATH": "/model", "DRAFT_MODEL_PATH": "/draft",
 
 
 class LaunchTests(unittest.TestCase):
+    def test_manifest_env_names_are_unique(self):
+        root = Path(compact_launch.__file__).parent
+        for rank in (0, 1):
+            text = (root / f"glm-rank-{rank}.yaml").read_text()
+            # These manifests use a single ten-space-indented env list. Limit
+            # extraction to that block, excluding ports/volumes with names.
+            blocks = re.findall(r"^          env:\n(.*?)(?=^          \S|\Z)", text, re.M | re.S)
+            self.assertEqual(len(blocks), 1)
+            names = re.findall(r"^\s+- \{?name:\s*([^,}\s]+)", blocks[0], re.M)
+            self.assertGreater(len(names), 20)
+            self.assertEqual(len(names), len(set(names)), f"Duplicate rank {rank} env names")
+            self.assertIn("{name: GLM_ADAPTIVE_PREFILL_CONFIG, value: /tuning/prefill.json}", blocks[0])
+
     def args(self, **changes):
         with patch.dict(os.environ, ENV | changes, clear=True):
             return compact_launch.serving_args()

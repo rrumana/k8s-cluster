@@ -239,10 +239,11 @@ The engine returned to zero running requests and zero preemptions; no OOM or
 serving restart occurred. A startup figure and four admitted requests are not
 substitutes for the required common decode interval.
 
-Source inspection identified a mixed-workload bottleneck: the recipe's adaptive
-prefill scheduler defaults to an aggregate 512-token packet every four steps
-with one/two decoders (shorter intervals at higher concurrency). This strongly
-favors existing decode streams; inactive prefix-cache reuse was also incomplete
+Source inspection initially identified the launcher's 512-token/four-step
+fallback, but later live-environment inspection showed that a baked-in policy
+overrode it: `interactive-adaptive-v3` uses 256/2 with one/two decoders,
+256–384/4 at three/four, and 256/6 at five/six. This strongly favors existing
+decode streams; inactive prefix-cache reuse was also incomplete
 after sequential priming. The 990K quality pass and memory allocation are not
 the failure here.
 
@@ -255,14 +256,18 @@ first environment/launcher change requires a paired rollout. Expect larger
 decode latency spikes during cold long-prefill mixtures in exchange for faster
 agent admission. Matched speed and actual shared residency must be rechecked.
 
-## Mixed-prefill follow-up (`9dc2314`)
+## Intended mixed-prefill follow-up (`9dc2314`; policy was not effective)
 
 The paired rollout succeeded without restarts, retaining the 201-block /
 2,512,500-equivalent-token pool. The mounted policy matches the pinned scheduler
 source (SHA-256 `59876937beb90e37861d6652f2461197c777e53682c4a8d60cab6977143a65f4`).
 Its pure helper validation passed all 36 one-to-six-decoder/prefill combinations
-without exceeding the aggregate packet ceiling. The startup fallback also uses
-7168 / interval 1; no hot-policy change is made during this timed run.
+without exceeding the aggregate packet ceiling. However, this did not prove
+runtime selection: a duplicate `GLM_ADAPTIVE_PREFILL_CONFIG` entry later in each
+manifest still selected `/opt/glm53/adaptive-scheduler.json`. The measurements
+below therefore retained the old interactive policy, despite the changed CLI
+fallback and correctly mounted new JSON. This was an operator configuration
+mistake, not evidence that the intended throughput policy failed.
 
 | Repeat | C1 native output | C1 task wall time | C4 native output | C4 task wall time |
 | --- | ---: | ---: | ---: | ---: |
@@ -288,3 +293,20 @@ Both hosts' kernel `oom_kill` counters were zero before the run. The full
 individual-quality and shared-residency sequence is being repeated with the
 same prompts and low reasoning. The shared phase now also validates each
 initial complete JSON object before disregarding its forced continuation.
+
+All four repeated individual quality checks passed: 31,906 tokens in 25.43 s,
+509,977 in 357.68 s, a second independent 509,977 in 358.21 s, and 989,965 in
+724.18 s. The shared phase failed overlap again and was stopped. This attempt
+preserves per-request partial results, including the short request's 34.33 s
+TTFT and 117.09 s completion, plus the actual selected policy in
+[mixed-shared-aborted.json](benchmarks/2026-09-11/glm-compact/mixed-shared-aborted.json).
+
+The correction removes the duplicate entry; a local manifest invariant now
+rejects duplicate environment names and requires the intended path. The next
+run verifies the **live** variable, performs a small 4K/64K mixed-admission gate,
+then tests four cold independent contexts directly with `SHARED_PRIMING=cold`
+and 4096 forced output tokens. It does not repeat the already-passed individual
+priming ladder a third time. The full cold test still requires >=2M native
+prompt tokens, exact initial JSON answers from all four requests, positive
+common decode overlap and zero preemptions. Forced continuation is excluded
+from meaningful output/accuracy claims.

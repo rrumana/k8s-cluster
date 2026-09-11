@@ -110,6 +110,15 @@ before testing a hot policy change. This favors long-agent admission over smooth
 decode latency while cold large prompts coexist. It does not change speculative
 verification's independent `adaptive-k.json` policy.
 
+The first attempt to select that mounted policy retained a duplicate env entry
+pointing to the baked-in interactive profile. Check **live** `printenv
+GLM_ADAPTIVE_PREFILL_CONFIG`, not merely the mounted JSON. `test_launch.py`
+now checks manifest env uniqueness. Run `mixed-admission.mjs` (two cold 4K/64K
+requests) as a cheap behavioral gate before the large residency test. Its pass
+is not a capacity claim. `SHARED_PRIMING=cold SHARED_HOLD_TOKENS=4096` skips
+sequential priming in the full test, but retains all four initial-answer checks,
+>=2M native input requirement, common decode overlap and zero preemptions.
+
 Keep the previous image/models and GitOps history available. Never run two
 target TP pairs at once, and do not increase cache until hosts OOM. Possible
 next candidates are selective C1 graphs, dense FP8 and/or NVFP4 target weights;

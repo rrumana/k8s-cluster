@@ -17,6 +17,8 @@ async function metrics(){const r=await fetch(base+'/metrics',{headers,redirect:'
 const model=(await json('/v1/models')).data[0],effort=profile('low');
 const targets=(process.env.SHARED_CONTEXT_TARGETS||'510000,510000,510000,510000').split(',').map(Number);
 const holdTokens=Number(process.env.SHARED_HOLD_TOKENS||512);
+const priming=process.env.SHARED_PRIMING||'sequential';
+if(!['sequential','cold'].includes(priming))throw Error('SHARED_PRIMING must be sequential or cold');
 if(!Number.isSafeInteger(holdTokens)||holdTokens<512||holdTokens>4096)throw Error('Hold output must be 512..4096 tokens');
 if(targets.length!==4||targets.some(t=>!Number.isSafeInteger(t)||t<4096||t>995000)||targets.reduce((a,b)=>a+b,0)<2000512)throw Error('Require four valid targets with >=2M tokens after sizing tolerance');
 if(!Number.isSafeInteger(model.max_model_len)||targets.some(t=>t+4096>model.max_model_len))throw Error('Insufficient or missing per-request context');
@@ -27,6 +29,10 @@ for(let i=0;i<4;i++){
   const target=targets[i];
   const fixture=await sizeFixture(async messages=>{const j=await json('/tokenize',{model:model.id,messages,chat_template_kwargs:effort.chat_template_kwargs,add_generation_prompt:true});return j.count??j.tokens?.length;},target,`${tag}-agent-${i}`);
   fixtures.push(fixture);
+  if(priming==='cold'){
+    console.log(JSON.stringify({phase:'fixture-ready',agent:i,tokens:fixture.tokens,at:new Date().toISOString()}));
+    continue;
+  }
   console.log(JSON.stringify({phase:'prewarm',agent:i,tokens:fixture.tokens,at:new Date().toISOString()}));
   const result=await stream(base,key,{model:model.id,messages:fixture.messages,...effort,temperature:0,top_p:1,max_tokens:4096,stream:true,stream_options:{include_usage:true}},1800000);
   const pass=check(result.answer,result.finish_reason);
@@ -55,7 +61,7 @@ const total=results.reduce((n,r)=>n+r.usage.prompt_tokens,0);
 const overlap_ms=Math.min(...results.map(r=>r.start_ms+r.elapsed_ms))-Math.max(...results.map(r=>r.start_ms+r.ttft_ms));
 const preemptions=after.num_preemptions_total-before.num_preemptions_total;
 const pass=total>=2000000&&overlap_ms>0&&preemptions===0&&results.every(r=>r.ttft_ms!==null&&r.usage.completion_tokens===holdTokens&&r.initial_json_exact);
-const receipt={tag,model:model.id,profile:'low',target_prompt_tokens:targets,forced_output_tokens_per_request:holdTokens,note:'Sequential priming checks revision-retrieval quality. C4 separately checks each initial complete JSON object, then ignores forced continuation quality/verbosity. Length finishes are expected, not quality passes. Positive common decode overlap means every request finished prefill before any completed. Priming does not guarantee full prefix-cache reuse.',pass,total_prompt_tokens:total,common_decode_overlap_ms:overlap_ms,preemptions,peak_running:Math.max(...samples.filter(s=>!s.error).map(s=>s.num_requests_running)),peak_cache_usage:Math.max(...samples.filter(s=>!s.error).map(s=>s.kv_cache_usage_perc)),results,samples};
+const receipt={tag,model:model.id,profile:'low',priming,target_prompt_tokens:targets,forced_output_tokens_per_request:holdTokens,note:'Optional sequential priming checks revision-retrieval quality; cold mode omits priming. Both modes require C4 initial complete JSON answers to be exact, then ignore forced continuation quality/verbosity. Length finishes are expected, not quality passes. Positive common decode overlap means every request finished prefill before any completed. Priming does not guarantee full prefix-cache reuse.',pass,total_prompt_tokens:total,common_decode_overlap_ms:overlap_ms,preemptions,peak_running:Math.max(...samples.filter(s=>!s.error).map(s=>s.num_requests_running)),peak_cache_usage:Math.max(...samples.filter(s=>!s.error).map(s=>s.kv_cache_usage_perc)),results,samples};
 write('shared-capacity',receipt);
 console.log(JSON.stringify({pass,total_prompt_tokens:total,common_decode_overlap_s:overlap_ms/1000,preemptions,peak_running:receipt.peak_running,peak_cache_usage:receipt.peak_cache_usage}));
 if(!pass)process.exitCode=1;

@@ -45,7 +45,7 @@ spec:
             - {name: SERVING_ROLE, value: glm}
             - {name: NODE_RANK, value: "1"}
             # Change identically on BOTH ranks for runtime/profile-only changes.
-            - {name: PAIR_GENERATION, value: "compact-fp8-1m-95gi-mixed-20260911-7"}
+            - {name: PAIR_GENERATION, value: "compact-fp8-1m-95gi-mixed-20260911-8"}
             - {name: GLM_ADAPTIVE_PREFILL_CONFIG, value: /tuning/prefill.json}
             # Fixed per-rank KV budget; companion headroom must be load-tested.
             - {name: GLM_MAX_MODEL_LEN, value: "1000000"}
@@ -111,7 +111,6 @@ spec:
             - {name: VLLM_DFLASH_ONLY_CUDAGRAPH, value: "1"}
             - {name: VLLM_DFLASH_CUDAGRAPH_BATCHES, value: "1,2,3,4,5,6"}
             - {name: VLLM_USE_B12X_FP8_GEMM, value: "1"}
-            - {name: GLM_ADAPTIVE_PREFILL_CONFIG, value: /opt/glm53/adaptive-scheduler.json}
             - {name: GLM53_ADAPTIVE_K, value: ema}
             - {name: GLM53_ADAPTIVE_K_SET, value: "2,4,7"}
             # An absent, immutable path prevents stale cache overrides.

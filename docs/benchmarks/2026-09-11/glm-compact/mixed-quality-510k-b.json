@@ -1,0 +1,30 @@
+{
+  "tag": "compact-g-20260911",
+  "target": 510000,
+  "expected": {
+    "amounts": {
+      "atlas": 112,
+      "birch": 223,
+      "cedar": 334,
+      "delta": 445
+    },
+    "total": 1114
+  },
+  "agent": 2,
+  "pass": true,
+  "usage": {
+    "prompt_tokens": 509977,
+    "total_tokens": 510095,
+    "completion_tokens": 118
+  },
+  "finish_reason": "stop",
+  "answer": "{\"amounts\":{\"atlas\":112,\"birch\":223,\"cedar\":334,\"delta\":445},\"total\":1114}",
+  "reasoning": "Records: atlas rev2=112, rev1=903 → 112. birch rev1=901, rev2=223 → 223. cedar rev2=334, rev1=904 → 334. delta rev1=902, rev2=445 → 445. Total=112+223+334+445=1114.",
+  "elapsed_ms": 358213.029408,
+  "ttft_ms": 355457.06227399997,
+  "time_to_first_answer_ms": 357359.49607200007,
+  "reasoning_duration_ms": 1810.2399940000614,
+  "answer_duration_ms": 853.202770999982,
+  "decode_tokens_per_s": 42.45842913982483,
+  "end_to_end_tokens_per_s": 0.329412920001856
+}
