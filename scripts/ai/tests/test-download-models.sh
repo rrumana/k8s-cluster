@@ -73,25 +73,30 @@ output="$(run_download --serving-stopped 2>&1)"
 [[ "$output" != *'token-must-not-appear'* ]] || { printf '%s\n' 'secret leaked to output' >&2; exit 1; }
 assert_file_text "$model_root/GLM-5.3-Flash-EXL3/.ready" '25a44fdbf16862a46b7cc9921142c6c81350af2f'
 assert_file_text "$model_root/GLM-5.3-Flash-DFlash2/.ready" 'dc77ff1c99eeb2df044ee3d4f0094eb033fee410'
-assert_file_text "$model_root/Qwen3-Embedding-0.6B/.ready" '97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3'
-assert_file_text "$model_root/Qwen3-Reranker-0.6B/.ready" 'e61197ed45024b0ed8a2d74b80b4d909f1255473'
-[[ "$(stat -c '%a' "$model_root/Qwen3-Embedding-0.6B/model.safetensors")" == 644 ]]
+[[ "$(stat -c '%a' "$model_root/GLM-5.3-Flash-DFlash2/model.safetensors")" == 644 ]]
 
-# A corrupt single-file Qwen snapshot must fail and the former ready marker is
+# A corrupt single-file draft snapshot must fail and the former ready marker is
 # deliberately absent once the replacement attempt starts.
-if output="$(FAKE_TRUNCATE=1 run_download --serving-stopped --role embedding 2>&1)"; then
+if output="$(FAKE_TRUNCATE=1 run_download --serving-stopped --role draft 2>&1)"; then
   printf '%s\n' 'truncated single-file safetensors unexpectedly passed' >&2
   exit 1
 fi
-[[ ! -e "$model_root/Qwen3-Embedding-0.6B/.ready" ]]
+[[ ! -e "$model_root/GLM-5.3-Flash-DFlash2/.ready" ]]
 [[ "$output" != *'token-must-not-appear'* ]]
 
 # A marker from an unexpected revision guards the directory from replacement.
-printf '%s\n' 'unexpected-revision' > "$model_root/Qwen3-Reranker-0.6B/.ready"
-if run_download --serving-stopped --role reranker >/dev/null 2>&1; then
+printf '%s\n' 'unexpected-revision' > "$model_root/GLM-5.3-Flash-DFlash2/.ready"
+if run_download --serving-stopped --role draft >/dev/null 2>&1; then
   printf '%s\n' 'mismatched marker unexpectedly allowed replacement' >&2
   exit 1
 fi
-assert_file_text "$model_root/Qwen3-Reranker-0.6B/.ready" 'unexpected-revision'
 
+assert_file_text "$model_root/GLM-5.3-Flash-DFlash2/.ready" 'unexpected-revision'
+
+for retired in embedding reranker; do
+  if run_download --serving-stopped --role "$retired" >/dev/null 2>&1; then
+    printf '%s\n' 'retired role unexpectedly accepted' >&2
+    exit 1
+  fi
+done
 printf '%s\n' 'test-download-models: PASS'

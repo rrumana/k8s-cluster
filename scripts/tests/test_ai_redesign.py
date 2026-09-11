@@ -60,8 +60,8 @@ class ManifestContracts(unittest.TestCase):
         container = pod["containers"][0]
         self.assertEqual(container["readinessProbe"]["httpGet"]["path"], "/ready")
         self.assertEqual(container["livenessProbe"]["httpGet"]["path"], "/health")
-        env = {e["name"]: e.get("value") for e in container["env"]}
-        self.assertIn("\nQuery: ", env["RAG_EMBEDDING_QUERY_PREFIX"])
+        env = {e["name"]: e.get("value") for e in container.get("env", [])}
+        self.assertNotIn("RAG_EMBEDDING_QUERY_PREFIX", env)
         self.assertNotEqual(env.get("WEBUI_AUTH"), "false")
         volumes = {volume["name"]: volume for volume in pod["volumes"]}
         self.assertEqual(volumes["static"], {"name": "static", "emptyDir": {}})
@@ -92,7 +92,14 @@ class ManifestContracts(unittest.TestCase):
         self.assertIn("sslmode=verify-full", secret["DATABASE_URL"])
         self.assertIn("@ai:6379/0", secret["REDIS_URL"])
         self.assertIn("@ai:6379/1", secret["WEBSOCKET_REDIS_URL"])
-        self.assertEqual(secret["RAG_OPENAI_API_KEY"], secret["RAG_EXTERNAL_RERANKER_API_KEY"])
+        self.assertNotIn("RAG_OPENAI_API_KEY", secret)
+        self.assertNotIn("RAG_EXTERNAL_RERANKER_API_KEY", secret)
+        self.assertEqual(config["BYPASS_EMBEDDING_AND_RETRIEVAL"], "true")
+        self.assertEqual(config["BYPASS_WEB_SEARCH_EMBEDDING_AND_RETRIEVAL"], "true")
+        self.assertEqual(config["ENABLE_RAG_HYBRID_SEARCH"], "false")
+        self.assertEqual(config["RAG_EMBEDDING_MODEL"], "")
+        self.assertEqual(config["RAG_OPENAI_API_BASE_URL"], "")
+        self.assertEqual(config["RAG_EXTERNAL_RERANKER_URL"], "")
         data_ca = object_named(self.web, "ExternalSecret", "openwebui-data-ca")
         data_ca_keys = {entry["secretKey"] for entry in data_ca["spec"]["data"]}
         self.assertNotIn("client.crt", data_ca_keys)
@@ -125,34 +132,32 @@ class ManifestContracts(unittest.TestCase):
             self.assertNotIn("hostPID", pod)
             self.assertNotIn("hostIPC", pod)
             self.assertFalse(pod["enableServiceLinks"])
-            self.assertEqual(pod["containers"][0]["command"], ["python3", "-S", "/launcher/launch.py"])
+            self.assertEqual(pod["containers"][0]["command"], ["python3", "-S", "/launcher/compact_launch.py"])
             if rank == 1:
                 for probe in ("startupProbe", "readinessProbe", "livenessProbe"):
                     self.assertEqual(pod["containers"][0][probe]["exec"]["command"][:3], ["python3", "-S", "-c"])
             env = {e["name"]: e["value"] for e in pod["containers"][0]["env"]}
             generations.append(env["PAIR_GENERATION"])
-            self.assertEqual(env["WAIT_FOR_RAG"], "false")
+            self.assertNotIn("WAIT_FOR_RAG", env)
             self.assertEqual(env["VLLM_HOST_IP"], f"192.168.100.{10 + rank}")
             self.assertEqual(env["NCCL_NET"], "IB")
             self.assertEqual(env["NCCL_IB_DISABLE"], "0")
             self.assertEqual(env["MODEL_REVISION"], "25a44fdbf16862a46b7cc9921142c6c81350af2f")
-            self.assertEqual(env["DRAFT_MODEL_REVISION"], "dc77ff1c99eeb2df044ee3d4f0094eb033fee410")
+            self.assertEqual(env["DRAFT_MODEL_REVISION"], "610aa967a92bfeb97e3d848dcb8693553e8b6a55")
             self.assertEqual(pod["containers"][0]["resources"]["limits"]["nvidia.com/gpu"], "1")
             volumes = {volume["name"]: volume for volume in pod["volumes"]}
             self.assertEqual(volumes["model"]["hostPath"], {
                 "path": "/var/lib/ai/models/GLM-5.3-Flash-EXL3", "type": "Directory"})
             self.assertEqual(volumes["draft"]["hostPath"], {
-                "path": "/var/lib/ai/models/GLM-5.3-Flash-DFlash2", "type": "Directory"})
-            self.assertIn("exl3-1caea9a", pod["containers"][0]["image"])
+                "path": "/var/lib/ai/models/GLM-5.3-Flash-DFlash2-MXFP8", "type": "Directory"})
+            self.assertIn("compact-ab1102a-4", pod["containers"][0]["image"])
             self.assertIn("@sha256:", pod["containers"][0]["image"])
         self.assertEqual(generations[0], generations[1])
         service = object_named(self.inference, "Service", "vllm-glm")
         self.assertEqual(service["spec"]["selector"]["rank"], "0")
-        for name, node in (("embedding", "spark-1"), ("reranker", "spark-2")):
-            pod = object_named(self.inference, "Deployment", f"qwen3-{name}")["spec"]["template"]["spec"]
-            self.assertEqual(pod["nodeSelector"]["kubernetes.io/hostname"], node)
-            self.assertNotIn("hostNetwork", pod)
-            self.assertIn("@sha256:", pod["containers"][0]["image"])
+        self.assertFalse(any("qwen" in d["metadata"]["name"] for d in self.inference))
+        self.assertFalse(any(d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "rag-inference-ingress" for d in self.inference))
+        self.assertFalse((ROOT / "scripts/ai/pilots/qwen/manifests.yaml").exists())
 
     def test_gitops_retirement_and_gateway_identity(self):
         self.assertFalse(any(d["kind"] == "Application" and d["metadata"]["name"] == "librechat" for d in self.apps))
@@ -218,10 +223,11 @@ class ManifestContracts(unittest.TestCase):
 
 
 class LauncherContracts(unittest.TestCase):
-    def test_optional_rag_does_not_block_primary_chat(self):
-        with patch.dict(os.environ, {}, clear=True), patch.object(launcher, "urlopen") as fetch:
-            launcher.wait_for_rag()
-            fetch.assert_not_called()
+    def test_retired_rag_roles_are_rejected(self):
+        for role in ("embedding", "reranker"):
+            with patch.dict(os.environ, {"SERVING_ROLE": role}, clear=True):
+                with self.assertRaises(ValueError):
+                    launcher.main()
 
     def test_revision_mismatch_fails(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -247,9 +253,9 @@ class LauncherContracts(unittest.TestCase):
                 launcher.resolve_gid("rocep1s0f1", "192.168.1.19", root)
 
     def capture_launch(self, role, rank="0"):
-        env = dict(SERVING_ROLE=role, NODE_RANK=rank, MODEL_PATH="/model", MODEL_REVISION="pin", DRAFT_MODEL_PATH="/draft", DRAFT_MODEL_REVISION="draft-pin", VLLM_HOST_IP="192.168.100.10", API_BIND_IP="192.168.1.19", NCCL_IB_HCA="rocep1s0f1", SERVED_MODEL_NAME="Qwen3-Reranker-0.6B")
+        env = dict(SERVING_ROLE=role, NODE_RANK=rank, MODEL_PATH="/model", MODEL_REVISION="pin", DRAFT_MODEL_PATH="/draft", DRAFT_MODEL_REVISION="draft-pin", VLLM_HOST_IP="192.168.100.10", API_BIND_IP="192.168.1.19", NCCL_IB_HCA="rocep1s0f1")
         with patch.dict(os.environ, env, clear=True), patch.object(launcher, "verify_model"), patch.object(launcher, "resolve_gid", return_value="3"), patch.object(launcher.resource, "setrlimit"), patch.object(launcher.os, "execvp") as execute:
-            with patch.object(launcher, "wait_for_rag"), patch.object(launcher, "synchronize"), patch.dict(os.environ, {"PAIR_GENERATION": "test-generation"}):
+            with patch.object(launcher, "synchronize"), patch.dict(os.environ, {"PAIR_GENERATION": "test-generation"}):
                 launcher.main()
             return execute.call_args.args[1]
 
@@ -287,15 +293,6 @@ class LauncherContracts(unittest.TestCase):
                          "/opt/glm53/chat_template.jinja")
         self.assertNotIn("--headless", args)
         self.assertIn("--headless", self.capture_launch("glm", "1"))
-
-    def test_reranker_classification_adapter_and_template(self):
-        args = self.capture_launch("reranker")
-        overrides = json.loads(args[args.index("--hf-overrides") + 1])
-        self.assertTrue(overrides["is_original_qwen3_reranker"])
-        self.assertEqual(overrides["classifier_from_token"], ["no", "yes"])
-        self.assertIn("/launcher/qwen3_reranker.jinja", args)
-        self.assertNotIn("--hf-overrides", self.capture_launch("embedding"))
-
 
 class QdrantBootstrapContracts(unittest.TestCase):
     def test_existing_collections_only_repair_indexes(self):

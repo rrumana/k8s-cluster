@@ -11,16 +11,12 @@ readonly GLM_REPOSITORY='Mia-AiLab/GLM-5.3-Flash-EXL3-TR3-4bpw'
 readonly GLM_REVISION='25a44fdbf16862a46b7cc9921142c6c81350af2f'
 readonly DRAFT_REPOSITORY='incoai/GLM-5.3-Flash-DFlash2'
 readonly DRAFT_REVISION='dc77ff1c99eeb2df044ee3d4f0094eb033fee410'
-readonly EMBEDDING_REPOSITORY='Qwen/Qwen3-Embedding-0.6B'
-readonly EMBEDDING_REVISION='97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3'
-readonly RERANKER_REPOSITORY='Qwen/Qwen3-Reranker-0.6B'
-readonly RERANKER_REVISION='e61197ed45024b0ed8a2d74b80b4d909f1255473'
 
 usage() {
   cat <<'USAGE'
-Usage: download-models.sh --serving-stopped [--role glm|draft|embedding|reranker|all]...
+Usage: download-models.sh --serving-stopped [--role glm|draft|all]...
 
-Downloads all four pinned snapshots by default into /var/lib/ai/models. A
+Downloads both pinned GLM snapshots by default into /var/lib/ai/models. A
 role may be selected for a host with a limited serving role; initial TP2 setup
 normally downloads GLM on both spark-1 and spark-2. Set HF_TOKEN in the
 environment for gated/authenticated downloads; the token is never logged.
@@ -40,7 +36,7 @@ while (($#)); do
     --serving-stopped) serving_stopped=true ;;
     --role)
       (($# >= 2)) || die '--role requires a value'
-      case "$2" in glm|draft|embedding|reranker|all) roles+=("$2") ;; *) die "unknown role: $2" ;; esac
+      case "$2" in glm|draft|all) roles+=("$2") ;; *) die "unknown role: $2" ;; esac
       shift
       ;;
     -h|--help) usage; exit 0 ;;
@@ -58,7 +54,7 @@ command -v hf >/dev/null || die 'the Hugging Face CLI command (hf) is required'
 declare -A selected=()
 for role in "${roles[@]}"; do
   if [[ "$role" == all ]]; then
-    selected[glm]=1; selected[draft]=1; selected[embedding]=1; selected[reranker]=1
+    selected[glm]=1; selected[draft]=1
   else
     selected["$role"]=1
   fi
@@ -100,7 +96,7 @@ for index in indexes:
         weight_files.update(weight_map.values())
     except (OSError, KeyError, TypeError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise SystemExit(f'invalid safetensors index {index}: {exc}') from exc
-# Smaller checkpoints such as Qwen3 0.6B ship a standalone model.safetensors
+# Smaller draft checkpoints ship a standalone model.safetensors
 # instead of an index. Indexed checkpoints must use exactly the index entries.
 if not indexes:
     weight_files.update(path.name for path in root.glob('*.safetensors'))
@@ -192,10 +188,4 @@ if [[ -n "${selected[glm]:-}" ]]; then
 fi
 if [[ -n "${selected[draft]:-}" ]]; then
   download_one draft "$DRAFT_REPOSITORY" "$DRAFT_REVISION" "$MODEL_ROOT/GLM-5.3-Flash-DFlash2" 1
-fi
-if [[ -n "${selected[embedding]:-}" ]]; then
-  download_one embedding "$EMBEDDING_REPOSITORY" "$EMBEDDING_REVISION" "$MODEL_ROOT/Qwen3-Embedding-0.6B" 1
-fi
-if [[ -n "${selected[reranker]:-}" ]]; then
-  download_one reranker "$RERANKER_REPOSITORY" "$RERANKER_REVISION" "$MODEL_ROOT/Qwen3-Reranker-0.6B" 1
 fi

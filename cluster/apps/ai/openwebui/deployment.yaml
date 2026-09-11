@@ -80,10 +80,6 @@ spec:
           envFrom:
             - configMapRef: {name: openwebui-config}
             - secretRef: {name: openwebui}
-          # ConfigMap env-file values do not interpret backslash escapes.
-          env:
-            - name: RAG_EMBEDDING_QUERY_PREFIX
-              value: "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: "
           resources:
             requests: {cpu: 500m, memory: 1Gi}
             limits: {cpu: "4", memory: 6Gi}

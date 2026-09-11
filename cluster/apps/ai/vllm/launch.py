@@ -9,32 +9,7 @@ import os
 from pathlib import Path
 import resource
 import sys
-import time
-from urllib.error import URLError
-from urllib.request import urlopen
 from pair_barrier import synchronize
-
-
-def wait_for_rag():
-    # Optional companions must not become a hard dependency for primary chat.
-    # Enable only when both RAG Deployments are intentionally running.
-    if os.environ.get("WAIT_FOR_RAG", "false") != "true":
-        return
-    # Pooling startup profiling temporarily consumes more memory than steady
-    # serving. Let the local companion settle before GLM takes its snapshot.
-    service = "qwen3-embedding" if os.environ["NODE_RANK"] == "0" else "qwen3-reranker"
-    endpoint = f"http://{service}.ai.svc.cluster.local:8000/health"
-    deadline = time.monotonic() + 900
-    while time.monotonic() < deadline:
-        try:
-            with urlopen(endpoint, timeout=5) as response:
-                if response.status == 200:
-                    time.sleep(5)
-                    return
-        except (URLError, TimeoutError, OSError):
-            pass
-        time.sleep(5)
-    raise RuntimeError("Local RAG companion did not become ready before GLM startup")
 
 
 def verify_model(directory, revision):
@@ -91,6 +66,8 @@ def glm_memory_args():
 
 
 def main():
+    if os.environ.get("SERVING_ROLE") != "glm":
+        raise ValueError("Only the GLM serving role is supported")
     verify_model(os.environ["MODEL_PATH"], os.environ["MODEL_REVISION"])
     args = ["vllm", "serve", os.environ["MODEL_PATH"]]
     if os.environ.get("SERVING_ROLE") == "glm":
@@ -101,7 +78,6 @@ def main():
             from verify_ablit import validate
             validate(Path(os.environ["ABLIT_DIR"]) / "transplant")
             print("Pinned ablit transplant verified; stock disk weights remain unchanged", flush=True)
-        wait_for_rag()
         # Privileged RDMA pilot permits raising the inherited containerd limit.
         resource.setrlimit(resource.RLIMIT_MEMLOCK, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
         configure_fabric()
@@ -144,20 +120,6 @@ def main():
         args += glm_memory_args()
         if os.environ["NODE_RANK"] == "1":
             args.append("--headless")
-    else:
-        args += [
-            "--served-model-name", os.environ["SERVED_MODEL_NAME"],
-            "--host", "0.0.0.0", "--port", "8000", "--runner", "pooling",
-            "--dtype", "bfloat16", "--gpu-memory-utilization", "0.04",
-            "--max-model-len", "4096", "--max-num-seqs", "8",
-            "--max-num-batched-tokens", "4096", "--enforce-eager",
-        ]
-        if os.environ["SERVING_ROLE"] == "reranker":
-            args += [
-                "--hf-overrides",
-                '{"architectures":["Qwen3ForSequenceClassification"],"classifier_from_token":["no","yes"],"is_original_qwen3_reranker":true}',
-                "--chat-template", "/launcher/qwen3_reranker.jinja",
-            ]
     if os.environ.get("SERVING_ROLE") == "glm":
         generation = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
         generation += ":" + os.environ["PAIR_GENERATION"]

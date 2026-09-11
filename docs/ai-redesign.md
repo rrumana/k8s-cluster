@@ -1,5 +1,14 @@
 # AI redesign: OpenWebUI + two-Spark vLLM
 
+Retirement update (2026-09-11): the unused Qwen3.8 comparison pair and Qwen3
+embedding/reranking Deployments, Services, launch/download/smoke utilities,
+and RAG-only NetworkPolicy have been removed. Argo CD prunes their managed
+resources. OpenWebUI bypasses embedding/retrieval and hybrid search is disabled;
+its removed inference endpoints/credentials are no longer configured. No local
+embedding fallback is loaded. Qdrant collections, model files, and benchmark
+receipts are retained. Historical RAG setup/qualification notes below describe
+the retired implementation, not the current configuration.
+
 Status (2026-09-10): public cutover is live from `main` commit `29865f6`.
 `https://chat.rcrumana.xyz` serves OpenWebUI (3 healthy control-node replicas),
 through the existing two-replica LiteLLM gateway to the two-Spark GLM engine.
@@ -60,8 +69,6 @@ utilization were retained for that initial baseline, not the current tuning.
 | OpenWebUI v0.11.3 | 3 control nodes, 3 replicas, required anti-affinity, PDB minAvailable 2 | Public with Authentik; migration/Qdrant hooks, 3/3 readiness, and one-pod replacement passed |
 | LiteLLM | 2 control nodes | Existing master key and `llm-gateway:4000`; one GLM route; no redundant prompt cache |
 | GLM-5.3-Flash EXL3 + DFlash2 | rank 0 spark-1, rank 1 spark-2 | Compact FP8/DCP2, adaptive verification, 1M ceiling; shared-context quality checks failed; media burn-in accepted, extreme overload boundary observed |
-| Qwen3-Embedding-0.6B | spark-1 | Actual 1024-dimensional embedding tested; intentionally parked at zero |
-| Qwen3-Reranker-0.6B | spark-2 | Actual authenticated `/v1/rerank` tested; intentionally parked at zero |
 | Valkey AI | 3 control nodes, Sentinel quorum 2 | Dedicated password-protected tier; Ceph RBD AOF and Sentinel state |
 | Qdrant | Existing storage-node cluster | Namespaced OpenWebUI collections, replication 2, on-disk vectors/payload indexes |
 | Logs / metrics | Existing logging and monitoring tiers | JSON stdout to Fluent Bit/OpenSearch; vLLM/Valkey ServiceMonitors and availability alerts |
@@ -205,8 +212,8 @@ for image or profile changes. This is a best-effort startup consistency guard,
 not HA. Worker probes use `python3 -S`: observed
 `-S` health checks take about 0.02 s and avoid image AI site hooks that can take
 over five seconds and roughly 1 GiB per probe. `-S` is safe there because the
-launcher subsequently `exec`s vLLM with normal Python. `WAIT_FOR_RAG=false`
-skips companion readiness while RAG is parked; future RAG re-enable is opt-in.
+launcher subsequently `exec`s vLLM with normal Python. Retired RAG companion
+readiness checks have been removed; GLM has no RAG startup dependency.
 
 The initial RDMA containers are privileged and host-networked. They do not use
 host PID/IPC or mount the host root, but this remains a significant trust

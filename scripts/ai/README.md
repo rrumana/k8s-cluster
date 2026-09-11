@@ -11,7 +11,7 @@ the relevant script.
   operator invokes it and pushes only with `--push`; it does not authorize a
   public cutover.
 - `download-models.sh` downloads the exact model revisions into
-  `/var/lib/ai/models`. It requires `--serving-stopped`, defaults to all roles, with `--role` for a limited
+  `/var/lib/ai/models`. It requires `--serving-stopped`, defaults to GLM target and draft roles, with `--role` for a limited
   host role. It reads `HF_TOKEN` only from its environment, validates JSON and
   safetensors headers/indexed shards, then atomically writes `.ready` with the
   revision. Deployments should require that exact marker.
@@ -20,12 +20,15 @@ the relevant script.
   manifest directory to render.
 - `smoke-ai-endpoints.sh` accepts one or more local `kubectl port-forward`
   base URLs and checks `/health` and `/v1/models`. Its `--exercise` mode uses
-  a GLM URL for deterministic arithmetic. Optionally supply both RAG URLs for
-  a 1024-dimension embedding and relevant-over-irrelevant reranking; it reads
+  a GLM URL for deterministic arithmetic; it reads
   `VLLM_API_KEY` only from the environment. GLM binds its Spark LAN address, so
   use an SSH loopback forward (`ssh -N -L127.0.0.1:18000:192.168.1.19:8000
-  rcrumana@192.168.1.19`) rather than `kubectl port-forward`; ordinary RAG pods
-  can use local Kubernetes port-forwards.
+  rcrumana@192.168.1.19`) rather than `kubectl port-forward`.
+
+The Qwen3.8 comparison pilot and Qwen3 embedding/reranking utilities were
+retired on 2026-09-11. Their implementations remain in Git history; model
+files and benchmark receipts were retained. OpenWebUI now bypasses embedding
+and retrieval rather than calling the retired endpoints.
 
 The derived image retains the pinned Mia source's `LICENSE` and `LICENSE.MIT`
 under `/opt/glm53/source-notices/`. Upstream dependencies and model weights

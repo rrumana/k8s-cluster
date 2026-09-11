@@ -67,15 +67,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-base", action="append", type=local_port_forward)
     parser.add_argument("--glm-base", type=local_port_forward)
-    parser.add_argument("--embedding-base", type=local_port_forward)
-    parser.add_argument("--reranker-base", type=local_port_forward)
     args = parser.parse_args()
 
     # VLLM_API_KEY may be unset when the service has intentionally disabled
     # auth. It is never interpolated into an error, URL, command, or output.
     api_key = os.environ.get("VLLM_API_KEY")
     if args.check_base:
-        if args.glm_base or args.embedding_base or args.reranker_base:
+        if args.glm_base:
             parser.error("--check-base cannot be combined with --exercise role URLs")
         for base in args.check_base:
             require_endpoints("endpoint", base, api_key)
@@ -83,14 +81,7 @@ def main() -> int:
         return 0
     if not args.glm_base:
         parser.error("--glm-base is required for inference exercise")
-    rag_bases = (args.embedding_base, args.reranker_base)
-    if any(rag_bases) and not all(rag_bases):
-        parser.error("--embedding-base and --reranker-base must be supplied together")
-    for role, base in (("glm", args.glm_base),):
-        require_endpoints(role, base, api_key)
-    if all(rag_bases):
-        for role, base in (("embedding", args.embedding_base), ("reranker", args.reranker_base)):
-            require_endpoints(role, base, api_key)
+    require_endpoints("glm", args.glm_base, api_key)
 
     completion = request(
         args.glm_base,
@@ -111,44 +102,7 @@ def main() -> int:
     if not isinstance(content, str) or re.search(r"(?<!\d)391(?!\d)", content) is None:
         raise SmokeError("GLM deterministic arithmetic assertion failed")
 
-    if not all(rag_bases):
-        print("GLM_SMOKE_OK")
-        return 0
-
-    embedding = request(
-        args.embedding_base,
-        "/v1/embeddings",
-        {"model": "Qwen3-Embedding-0.6B", "input": "Kubernetes readiness probes gate traffic."},
-        api_key,
-    )
-    try:
-        vector = embedding["data"][0]["embedding"]
-    except (KeyError, IndexError, TypeError) as error:
-        raise SmokeError("embedding response lacks a vector") from error
-    if not isinstance(vector, list) or len(vector) != 1024:
-        raise SmokeError("embedding dimension assertion failed (expected 1024)")
-
-    ranking = request(
-        args.reranker_base,
-        "/v1/score",
-        {
-            "model": "Qwen3-Reranker-0.6B",
-            "text_1": "What does a Kubernetes readiness probe control?",
-            "text_2": [
-                "A readiness probe determines when a Pod can receive Service traffic.",
-                "A sourdough starter is fed flour and water before baking bread.",
-            ],
-        },
-        api_key,
-    )
-    try:
-        scores = [item["score"] for item in ranking["data"]]
-    except (KeyError, TypeError) as error:
-        raise SmokeError("reranker response lacks scores") from error
-    if len(scores) != 2 or not all(isinstance(score, (int, float)) for score in scores) or scores[0] <= scores[1]:
-        raise SmokeError("reranker relevant-document ranking assertion failed")
-
-    print("INFERENCE_SMOKE_OK")
+    print("GLM_SMOKE_OK")
     return 0
 
 

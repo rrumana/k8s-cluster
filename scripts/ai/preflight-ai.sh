@@ -6,8 +6,6 @@ set -Eeuo pipefail
 readonly MODEL_ROOT='/var/lib/ai/models'
 readonly GLM_REVISION='25a44fdbf16862a46b7cc9921142c6c81350af2f'
 readonly DRAFT_REVISION='dc77ff1c99eeb2df044ee3d4f0094eb033fee410'
-readonly EMBEDDING_REVISION='97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3'
-readonly RERANKER_REVISION='e61197ed45024b0ed8a2d74b80b4d909f1255473'
 
 usage() {
   cat <<'USAGE'
@@ -110,9 +108,7 @@ if [[ -d "$MODEL_ROOT" ]]; then
   if (( free_gib >= 190 )); then printf 'PASS model disk free space: %s GiB\n' "$free_gib"; else printf 'FAIL model disk free space: %s GiB (need >= 190 GiB for the ~164 GiB GLM checkpoint plus conservative staging headroom)\n' "$free_gib" >&2; failures=$((failures + 1)); fi
   for model_revision in \
     "GLM-5.3-Flash-EXL3:$GLM_REVISION" \
-    "GLM-5.3-Flash-DFlash2:$DRAFT_REVISION" \
-    "Qwen3-Embedding-0.6B:$EMBEDDING_REVISION" \
-    "Qwen3-Reranker-0.6B:$RERANKER_REVISION"; do
+    "GLM-5.3-Flash-DFlash2:$DRAFT_REVISION"; do
     model_name="${model_revision%%:*}"; revision="${model_revision#*:}"
     check "ready marker for $model_name" bash -c "test \"\$(cat '$MODEL_ROOT/$model_name/.ready' 2>/dev/null)\" = '$revision'"
   done

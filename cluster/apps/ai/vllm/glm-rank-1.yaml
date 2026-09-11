@@ -45,7 +45,7 @@ spec:
             - {name: SERVING_ROLE, value: glm}
             - {name: NODE_RANK, value: "1"}
             # Change identically on BOTH ranks for runtime/profile-only changes.
-            - {name: PAIR_GENERATION, value: "compact-fp8-transplant-20260911-12"}
+            - {name: PAIR_GENERATION, value: "compact-fp8-qwen-retired-20260911-13"}
             - {name: GLM_SPECULATION, value: "dflash"}
             - {name: GLM_FP8_WRITER, value: "legacy"}
             - {name: GLM_ADAPTIVE_PREFILL_CONFIG, value: /tuning/prefill.json}
@@ -56,7 +56,6 @@ spec:
             - {name: GLM_BATCH_TOKENS, value: "7168"}
             - {name: GLM_TARGET_GRAPHS, value: "adaptive-small"}
             - {name: GLM53_KDA_STATE_DTYPE, value: float32}
-            - {name: WAIT_FOR_RAG, value: "false"}
             - {name: VLLM_HOST_IP, value: "192.168.100.11"}
             - {name: API_BIND_IP, value: "192.168.1.20"}
             - {name: MODEL_PATH, value: /model}

@@ -7,23 +7,3 @@ spec:
   selector: {app: vllm-glm, rank: "0"}
   ports:
     - {name: http, port: 8000, targetPort: http}
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: qwen3-embedding
-  labels: {ai.rcrumana.xyz/metrics: vllm}
-spec:
-  selector: {app: qwen3-embedding}
-  ports:
-    - {name: http, port: 8000, targetPort: http}
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: qwen3-reranker
-  labels: {ai.rcrumana.xyz/metrics: vllm}
-spec:
-  selector: {app: qwen3-reranker}
-  ports:
-    - {name: http, port: 8000, targetPort: http}

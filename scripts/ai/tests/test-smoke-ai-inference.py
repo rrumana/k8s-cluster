@@ -44,16 +44,12 @@ class Handler(BaseHTTPRequestHandler):
         _ = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/v1/chat/completions":
             self.respond({"choices": [{"message": {"content": "391"}}]})
-        elif self.path == "/v1/embeddings":
-            self.respond({"data": [{"embedding": [0.0] * 1024}]})
-        elif self.path == "/v1/score":
-            self.respond({"data": [{"score": 0.9}, {"score": 0.1}]})
         else:
             self.send_error(404)
 
 
 def main() -> int:
-    servers = [ThreadingHTTPServer(("127.0.0.1", 0), Handler) for _ in range(3)]
+    servers = [ThreadingHTTPServer(("127.0.0.1", 0), Handler) for _ in range(1)]
     threads = [threading.Thread(target=server.serve_forever, daemon=True) for server in servers]
     for thread in threads:
         thread.start()
@@ -62,14 +58,14 @@ def main() -> int:
         urls = [f"http://127.0.0.1:{server.server_port}" for server in servers]
         environment = os.environ | {"VLLM_API_KEY": TOKEN}
         result = subprocess.run(
-            [sys.executable, str(script), "--glm-base", urls[0], "--embedding-base", urls[1], "--reranker-base", urls[2]],
+            [sys.executable, str(script), "--glm-base", urls[0]],
             env=environment,
             text=True,
             capture_output=True,
             check=False,
         )
         assert result.returncode == 0, result.stderr
-        assert "INFERENCE_SMOKE_OK" in result.stdout
+        assert "GLM_SMOKE_OK" in result.stdout
         assert TOKEN not in result.stdout + result.stderr
         assert headers_seen and all(header == f"Bearer {TOKEN}" for header in headers_seen)
 
@@ -88,7 +84,7 @@ def main() -> int:
         assert headers_seen and all(header == f"Bearer {TOKEN}" for header in headers_seen)
 
         partial_rag = subprocess.run(
-            [str(Path(__file__).resolve().parents[1] / "smoke-ai-endpoints.sh"), "--exercise", "--glm-base", urls[0], "--embedding-base", urls[1]],
+            [str(Path(__file__).resolve().parents[1] / "smoke-ai-endpoints.sh"), "--exercise", "--glm-base", urls[0], "--embedding-base", urls[0]],
             env=environment,
             text=True,
             capture_output=True,
