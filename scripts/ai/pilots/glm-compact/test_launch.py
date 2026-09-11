@@ -54,6 +54,17 @@ class LaunchTests(unittest.TestCase):
     def test_worker_is_headless(self):
         self.assertIn("--headless", self.args(NODE_RANK="1"))
 
+    def test_target_only_diagnostic(self):
+        args = self.args(GLM_SPECULATION="off")
+        self.assertNotIn("--speculative-config", args)
+        self.assertIn("--enforce-eager", args)
+        self.assertEqual(args[args.index("--max-model-len") + 1], "1000000")
+        for setting in ({"GLM_TARGET_GRAPHS": "c1"},
+                        {"VLLM_COMPACT_SPEC_REPLAY": "1"},
+                        {"VLLM_DFLASH_ONLY_CUDAGRAPH": "1"}):
+            with self.subTest(setting=setting), self.assertRaises(ValueError):
+                self.args(GLM_SPECULATION="off", **setting)
+
     def test_fp32_page_alignment(self):
         args = self.args(GLM53_KDA_STATE_DTYPE="float32")
         self.assertEqual(args[args.index("--block-size") + 1], "4096")
@@ -84,7 +95,8 @@ class LaunchTests(unittest.TestCase):
         for changes in ({"ABLIT": "1"}, {"GLM_MAX_SEQS": "7"},
                         {"GLM_BATCH_TOKENS": "0"}, {"DRAFT_MODEL_REVISION": "wrong"},
                         {"GLM_MAX_MODEL_LEN": "2000000"}, {"GLM_TARGET_GRAPHS": "all"},
-                        {"GLM53_KDA_STATE_DTYPE": "float8"}):
+                        {"GLM53_KDA_STATE_DTYPE": "float8"},
+                        {"GLM_SPECULATION": "unknown"}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 self.args(**changes)
 

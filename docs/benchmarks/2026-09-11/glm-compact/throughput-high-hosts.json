@@ -1,0 +1,118 @@
+{
+  "requested_interval": {
+    "start": "2026-09-11T04:41:00.133Z",
+    "end": "2026-09-11T04:44:13.610Z"
+  },
+  "page_bytes": 4096,
+  "note": "OS accounting at sampled instants, not GPU allocation. MemAvailable includes reclaimable memory. Swap occupancy is not swap I/O. Counter deltas cover first to last retained sample only.",
+  "hosts": {
+    "192.168.1.19": {
+      "samples": 19,
+      "errors": 0,
+      "first_sample": "2026-09-11T04:41:07.635Z",
+      "last_sample": "2026-09-11T04:44:07.624Z",
+      "MemTotal_GiB": {
+        "min": 121.68934631347656,
+        "median": 121.68934631347656,
+        "max": 121.68934631347656
+      },
+      "MemAvailable_GiB": {
+        "min": 7.529380798339844,
+        "median": 7.536495208740234,
+        "max": 7.543781280517578
+      },
+      "MemFree_GiB": {
+        "min": 5.0098724365234375,
+        "median": 5.017299652099609,
+        "max": 5.024837493896484
+      },
+      "Cached_GiB": {
+        "min": 6.778129577636719,
+        "median": 6.778865814208984,
+        "max": 6.779624938964844
+      },
+      "Shmem_GiB": {
+        "min": 3.643932342529297,
+        "median": 3.643939971923828,
+        "max": 3.6439437866210938
+      },
+      "SUnreclaim_GiB": {
+        "min": 2.2387771606445312,
+        "median": 2.2389183044433594,
+        "max": 2.2392654418945312
+      },
+      "swap_occupied_GiB": {
+        "first": 3.5014877319335938,
+        "last": 3.5013389587402344
+      },
+      "swap_in_MiB": 3.25390625,
+      "swap_out_MiB": 0,
+      "psi_some_avg10_percent": {
+        "min": 0,
+        "median": 0,
+        "max": 0
+      },
+      "psi_full_avg10_percent": {
+        "min": 0,
+        "median": 0,
+        "max": 0
+      },
+      "psi_some_stall_us": 189,
+      "psi_full_stall_us": 189
+    },
+    "192.168.1.20": {
+      "samples": 19,
+      "errors": 0,
+      "first_sample": "2026-09-11T04:41:07.638Z",
+      "last_sample": "2026-09-11T04:44:07.639Z",
+      "MemTotal_GiB": {
+        "min": 121.68955612182617,
+        "median": 121.68955612182617,
+        "max": 121.68955612182617
+      },
+      "MemAvailable_GiB": {
+        "min": 9.508041381835938,
+        "median": 9.528873443603516,
+        "max": 9.538936614990234
+      },
+      "MemFree_GiB": {
+        "min": 4.323398590087891,
+        "median": 4.344257354736328,
+        "max": 4.354557037353516
+      },
+      "Cached_GiB": {
+        "min": 9.408203125,
+        "median": 9.409011840820312,
+        "max": 9.40960693359375
+      },
+      "Shmem_GiB": {
+        "min": 3.6327285766601562,
+        "median": 3.6327362060546875,
+        "max": 3.6327362060546875
+      },
+      "SUnreclaim_GiB": {
+        "min": 2.267578125,
+        "median": 2.2678070068359375,
+        "max": 2.2680892944335938
+      },
+      "swap_occupied_GiB": {
+        "first": 2.6805152893066406,
+        "last": 2.680469512939453
+      },
+      "swap_in_MiB": 0.0625,
+      "swap_out_MiB": 0,
+      "psi_some_avg10_percent": {
+        "min": 0,
+        "median": 0,
+        "max": 0
+      },
+      "psi_full_avg10_percent": {
+        "min": 0,
+        "median": 0,
+        "max": 0
+      },
+      "psi_some_stall_us": 0,
+      "psi_full_stall_us": 0
+    }
+  }
+}

@@ -338,6 +338,15 @@ weakness, not a resolved issue. An additional check of the unchanged **high**
 service default will be reported separately; it cannot erase these low-effort
 failures or establish general intelligence parity.
 
+Manual review of all 16 prose answers also found that every cache explanation
+and maintenance review exceeded its requested word limit (312–355 and 314–381
+words respectively). Maintenance answers often described two drains as simply
+violating the PDB instead of explaining that eviction should block; some waited
+for a replacement before restoring a node despite the three-node placement
+constraint. Incident answers retained the supplied timeline but sometimes added
+unsupported assurances such as "no action is required." These limitations are
+preserved in the receipts; the JSON pass count does not score them.
+
 Short-run minimum MemAvailable: 10.54 / 12.10 GiB. Swap-out zero / 180 KiB;
 swap-in 25.68 / 3.39 MiB; memory PSI full avg10 at most 0.42% / 0.12%.
 
@@ -345,5 +354,69 @@ The small cold 4K/64K admission gate **passed**, including both initial JSON
 answers and **13.46 seconds of common decode overlap**. This is behavioral
 evidence of improved mixed admission, not a 2M capacity claim. See
 [admission receipt](benchmarks/2026-09-11/glm-compact/throughput-admission.json).
-The full cold 31,908 / 509,997 / 509,997 / 989,949-token test is now running,
-with 4096 forced output tokens per request and no sequential priming.
+The full cold 31,908 / 509,997 / 509,997 / 989,949-token test finished with
+4096 forced output tokens per request and no sequential priming.
+
+**Residency succeeded; the combined acceptance check failed on arithmetic.**
+The native input total was **2,041,851**, with **51.644 seconds of common
+four-way decode overlap**, zero preemptions, and peak cache occupancy 82%.
+All four retrieved every latest-revision amount correctly. However, both 510K
+requests returned total **1113 instead of 1114** in their first JSON object;
+the 32K and 990K answers were exact. The receipt correctly remains `pass: false`.
+Forced continuation cannot rescue a wrong initial answer. This demonstrates
+physical/shared logical residency, not successful combined quality qualification.
+
+| Input tokens | First token | Completion (forced 4096 output tokens) | Initial JSON exact |
+| ---: | ---: | ---: | --- |
+| 31,908 | 35.100 s | 1529.852 s | Yes |
+| 509,997 | 1081.489 s | 1575.040 s | No: total 1113 |
+| 509,997 | 1097.616 s | 1575.413 s | No: total 1113 |
+| 989,949 | 1478.193 s | 1584.426 s | Yes |
+
+The very long short-agent completion demonstrates the throughput policy's
+decode-latency tradeoff while huge prompts prefill. These forced/repetitive
+outputs are not useful-token speed measurements. See the complete
+[shared receipt](benchmarks/2026-09-11/glm-compact/throughput-shared.json).
+
+Across 04:14:20–04:40:46 UTC, sampled minimum MemAvailable was **6.875 / 9.481
+GiB**. Swap-out was zero / 4 KiB, swap-in 9.453 / 7.727 MiB, and full memory
+PSI avg10 peaked at 0.12% / 0.36%. Cumulative full-stall time increased by
+0.000283 / 0.065398 seconds. [Host receipt](benchmarks/2026-09-11/glm-compact/throughput-shared-hosts.json).
+No actual companion workload was added.
+
+### High default and integration checks
+
+The unchanged high-reasoning default did **not** resolve the accuracy concern.
+One complete eight-question C1/C4 repeat (16 requests) finished without
+truncation: C1 **3489 tokens / 123.069 s, 2/4 exact JSON**; C4 **3145 tokens /
+69.835 s, 3/4 exact JSON**. Both extraction answers incorrectly added Markdown
+fences. C1 event reduction retained a=3 instead of applying a=7 and returned
+sum=9. C1 model-choice arithmetic changed B's 200+10+30 into 260; C4 was correct.
+Retokenized reasoning/final counts were 1698/1775 and 1332/1797.
+
+The historical original-recipe high run on the same corpus recorded
+2893 tokens / 116.667 s at C1 and 3057 / 65.849 s at C4, all eight JSON checks
+and both arithmetic answers correct. It is not a fresh controlled A/B, but
+provides no evidence of a high-effort accuracy or latency win here. The low
+timing improvement cannot be advertised as a general intelligence-preserving
+speedup. [High receipts](benchmarks/2026-09-11/glm-compact/throughput-high.json).
+
+Vision (two synthetic colors), direct synthetic tool round-trip, and the same
+tool round-trip through LiteLLM all passed. The actual API advertises a
+1,000,000-token maximum and rejects max_tokens=1,000,001 with HTTP 400. Both
+hosts' global OOM-kill counters and both serving-container OOM events remained
+zero after the tests. See the `throughput-vision`, `throughput-tools`,
+`throughput-gateway`, and `throughput-runtime-audit` receipts alongside the
+benchmark files.
+
+### Target-only correctness diagnostic (not a final performance profile)
+
+Next, keep the same stock EXL3 target, FP8/DCP2 attention, FP32 recurrent state,
+1M ceiling and 9.5 GiB cache budget, but disable speculation, compact accepted-
+prefix replay, and target/drafter graphs together. This isolates the optimized
+speculative/replay/graph path as a group; it cannot identify one component by
+itself. The loader's geometry may change without the draft. Start with the
+failure-prone short corpus subset at low/high effort, not another long stress
+run. Do not reduce the >=2M final objective or claim this slower diagnostic is
+the final deployment. `GLM_SPECULATION=off` is validated and rejects conflicting
+replay/graph flags. Existing defaults still select DFlash for rollback.

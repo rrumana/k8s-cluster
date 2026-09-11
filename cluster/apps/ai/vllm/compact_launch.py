@@ -34,6 +34,15 @@ def serving_args():
     target_graphs = os.environ.get("GLM_TARGET_GRAPHS", "off")
     if target_graphs not in ("off", "c1", "adaptive-small"):
         raise ValueError("Unqualified target graph scope")
+    speculation_mode = os.environ.get("GLM_SPECULATION", "dflash")
+    if speculation_mode not in ("dflash", "off"):
+        raise ValueError("Unqualified speculation mode")
+    if speculation_mode == "off" and (
+        target_graphs != "off"
+        or os.environ.get("VLLM_COMPACT_SPEC_REPLAY", "0") != "0"
+        or os.environ.get("VLLM_DFLASH_ONLY_CUDAGRAPH", "0") != "0"
+    ):
+        raise ValueError("Target-only diagnostic requires eager execution and replay disabled")
     # The fixed-K recipe captures only 8 query tokens. Adaptive K=2/4 needs
     # 3/5-token shapes too. Rounding also captures a two-request K=2 shape
     # (6 tokens); larger concurrent batches remain eager.
@@ -64,7 +73,8 @@ def serving_args():
         "--kv-cache-dtype", "fp8_e4m3",
         "--attention-backend", "FLASHINFER_MLA_SPARSE_SM120",
         "--enable-prefix-caching", "--no-enable-flashinfer-autotune",
-        *graph_args, "--speculative-config", json.dumps(speculation),
+        *graph_args,
+        *(["--speculative-config", json.dumps(speculation)] if speculation_mode == "dflash" else []),
         "--scheduler-cls", "glm_decode_first_scheduler.AdaptiveDecodeFirstScheduler",
         # Mixed long contexts must make progress alongside existing decoders.
         # The former 512-token / four-step policy starved new large agents.

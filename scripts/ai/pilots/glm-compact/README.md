@@ -3,6 +3,20 @@
 User target: **at least 2,000,000 shared context tokens**, with a 512K or 1M
 per-agent maximum. A startup capacity estimate alone is not acceptance.
 
+Serving candidate H: **9.5 GiB KV/rank, FP32 recurrent state, 1,000,000
+per request, six sequences, adaptive-small target graphs**, with the mounted
+`throughput-mixed-v1` prefill policy. Image `compact-ab1102a-2` is pinned below.
+See [measured results and outstanding qualification](../../../../docs/ai-glm-compact.md).
+
+Current follow-up is a **target-only correctness diagnostic**, not the final
+speed profile: `GLM_SPECULATION=off`, target graphs off, compact replay off and
+draft graphs off. H demonstrated 2.042M shared residency but failed arithmetic
+checks at both low and high reasoning. The diagnostic separates the speculative
+path from the underlying target/cache behavior. Do not describe H as fully
+qualified or the temporary target-only mode as a completed optimization.
+The initial profile and earlier diagnostics below are historical steps, not
+instructions to replace the current manifests with their smaller configuration.
+
 Initial profile: stock EXL3 target, compact FP8 NoPE MLA/indexer, target TP2/DCP2,
 MXFP8 DFlash2 TP2 (draft DCP1), adaptive 2/4/7 verification, drafter-only C1–C6
 graphs, eager target, compact KDA replay, decode-first scheduling, 16 ms spin.
@@ -14,7 +28,7 @@ Pins:
 
 - Recipe `coolbho3k/GLM-5.3-Flash-NVFP4-DFlash2-2x-DGX-Spark`
   `ab1102a8fd2c8a7102bdbfcda0f1402e37504073`.
-- Built ARM64 runtime
+- Initial ARM64 runtime (retained for comparison)
   `harbor.rcrumana.xyz/apps-private/vllm-glm53:compact-ab1102a-1`
   `sha256:b8af0fdc7aeb46815e0cca981b8d0005f707b7efda9bcb4f2d8b62a63114d9d1`.
 - Base `ghcr.io/tonyd2wild/vllm-glm53-flash`
@@ -45,7 +59,7 @@ No network/package/source changes occur at serving startup. Abliteration is
 off for the initial stock-target quality baseline. This does not remove donor
 artifacts or change the previous serving image.
 
-Diagnostic image `compact-ab1102a-2` adds a fail-closed
+Current image `compact-ab1102a-2` adds a fail-closed
 `GLM53_KDA_STATE_DTYPE=float16|float32` selector (default float16, unchanged
 upstream behavior). ARM64 digest:
 `sha256:e75cd96bf901748118c48f09a1e009da96f27299178cc53591c960b3fe77f0ea`.
@@ -101,12 +115,15 @@ larger per-agent cap. The longer forced-output phase gives all four requests
 time to finish any uncached prompt suffix and overlap in decode. It is a
 residency stress test, **not** a verbosity, throughput, or accuracy score.
 
-The first mixed test exposed admission starvation with the upstream interactive
-512-token / four-step prefill cadence: one decoder finished before all long
-prefills completed. The follow-up uses an aggregate 7,168-token mixed packet
+The first mixed test exposed admission starvation with the baked-in interactive
+policy (256–384-token packets at intervals of two to six steps, depending on
+decoder/prefill counts): one decoder finished before all long prefills completed.
+The 512-token / four-step CLI values were fallback settings, not the selected
+policy. The follow-up uses an aggregate 7,168-token mixed packet
 every step, within the unchanged global batch ceiling. `GLM_ADAPTIVE_PREFILL_CONFIG`
-points to the GitOps-mounted `/tuning/prefill.json`; verify the runtime reload log
-before testing a hot policy change. This favors long-agent admission over smooth
+points to the GitOps-mounted `/tuning/prefill.json`; verify the live process path,
+projected file and admission behavior before timing a policy change. Its INFO
+logger may be filtered by the container logging configuration. This favors long-agent admission over smooth
 decode latency while cold large prompts coexist. It does not change speculative
 verification's independent `adaptive-k.json` policy.
 
@@ -121,5 +138,5 @@ sequential priming in the full test, but retains all four initial-answer checks,
 
 Keep the previous image/models and GitOps history available. Never run two
 target TP pairs at once, and do not increase cache until hosts OOM. Possible
-next candidates are selective C1 graphs, dense FP8 and/or NVFP4 target weights;
-each needs new memory, speed and quality measurements.
+future candidates include broader target graph coverage, dense FP8 and/or NVFP4
+target weights; each needs new memory, speed and quality measurements.

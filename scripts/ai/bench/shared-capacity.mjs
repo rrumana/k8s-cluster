@@ -14,7 +14,9 @@ if(u.protocol!=='http:'||!['127.0.0.1','localhost'].includes(u.hostname)||u.path
 const headers={Authorization:`Bearer ${key}`,'Content-Type':'application/json'};
 async function json(endpoint,body){const r=await fetch(base+endpoint,{method:body?'POST':'GET',headers,redirect:'error',signal:AbortSignal.timeout(120000),...(body?{body:JSON.stringify(body)}:{})});if(!r.ok)throw Error(`${endpoint} HTTP ${r.status}`);return r.json();}
 async function metrics(){const r=await fetch(base+'/metrics',{headers,redirect:'error',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error(`metrics HTTP ${r.status}`);const text=await r.text();const out={at:new Date().toISOString()};for(const name of ['num_preemptions_total','num_requests_running','kv_cache_usage_perc']){const lines=text.split('\n').filter(s=>s.startsWith(`vllm:${name}{`));if(!lines.length)throw Error(`Missing ${name}`);out[name]=lines.reduce((v,s)=>v+Number(s.slice(s.lastIndexOf(' ')+1)),0);}return out;}
-const model=(await json('/v1/models')).data[0],effort=profile('low');
+const reasoning=process.env.SHARED_REASONING||'low';
+if(!['low','high'].includes(reasoning))throw Error('SHARED_REASONING must be low or high; reasoning cannot be disabled');
+const model=(await json('/v1/models')).data[0],effort=profile(reasoning);
 const targets=(process.env.SHARED_CONTEXT_TARGETS||'510000,510000,510000,510000').split(',').map(Number);
 const holdTokens=Number(process.env.SHARED_HOLD_TOKENS||512);
 const priming=process.env.SHARED_PRIMING||'sequential';
@@ -61,7 +63,7 @@ const total=results.reduce((n,r)=>n+r.usage.prompt_tokens,0);
 const overlap_ms=Math.min(...results.map(r=>r.start_ms+r.elapsed_ms))-Math.max(...results.map(r=>r.start_ms+r.ttft_ms));
 const preemptions=after.num_preemptions_total-before.num_preemptions_total;
 const pass=total>=2000000&&overlap_ms>0&&preemptions===0&&results.every(r=>r.ttft_ms!==null&&r.usage.completion_tokens===holdTokens&&r.initial_json_exact);
-const receipt={tag,model:model.id,profile:'low',priming,target_prompt_tokens:targets,forced_output_tokens_per_request:holdTokens,note:'Optional sequential priming checks revision-retrieval quality; cold mode omits priming. Both modes require C4 initial complete JSON answers to be exact, then ignore forced continuation quality/verbosity. Length finishes are expected, not quality passes. Positive common decode overlap means every request finished prefill before any completed. Priming does not guarantee full prefix-cache reuse.',pass,total_prompt_tokens:total,common_decode_overlap_ms:overlap_ms,preemptions,peak_running:Math.max(...samples.filter(s=>!s.error).map(s=>s.num_requests_running)),peak_cache_usage:Math.max(...samples.filter(s=>!s.error).map(s=>s.kv_cache_usage_perc)),results,samples};
+const receipt={tag,model:model.id,profile:reasoning,priming,target_prompt_tokens:targets,forced_output_tokens_per_request:holdTokens,note:'Optional sequential priming checks revision-retrieval quality; cold mode omits priming. Both modes require C4 initial complete JSON answers to be exact, then ignore forced continuation quality/verbosity. Length finishes are expected, not quality passes. Positive common decode overlap means every request finished prefill before any completed. Priming does not guarantee full prefix-cache reuse.',pass,total_prompt_tokens:total,common_decode_overlap_ms:overlap_ms,preemptions,peak_running:Math.max(...samples.filter(s=>!s.error).map(s=>s.num_requests_running)),peak_cache_usage:Math.max(...samples.filter(s=>!s.error).map(s=>s.kv_cache_usage_perc)),results,samples};
 write('shared-capacity',receipt);
 console.log(JSON.stringify({pass,total_prompt_tokens:total,common_decode_overlap_s:overlap_ms/1000,preemptions,peak_running:receipt.peak_running,peak_cache_usage:receipt.peak_cache_usage}));
 if(!pass)process.exitCode=1;
