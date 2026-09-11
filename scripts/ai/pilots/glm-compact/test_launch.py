@@ -38,6 +38,14 @@ class LaunchTests(unittest.TestCase):
     def test_worker_is_headless(self):
         self.assertIn("--headless", self.args(NODE_RANK="1"))
 
+    def test_fp32_page_alignment(self):
+        args = self.args(GLM53_KDA_STATE_DTYPE="float32")
+        self.assertEqual(args[args.index("--block-size") + 1], "4096")
+        target_tokens = 8192
+        draft_tokens = target_tokens * 528 // (4 * 128 * 2 * 2)
+        self.assertEqual(draft_tokens, 2112)
+        self.assertEqual(draft_tokens % 32, 0)
+
     def test_selective_graphs(self):
         args = self.args(GLM_TARGET_GRAPHS="c1")
         self.assertNotIn("--enforce-eager", args)

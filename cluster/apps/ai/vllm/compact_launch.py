@@ -18,8 +18,13 @@ DRAFT_REV = "610aa967a92bfeb97e3d848dcb8693553e8b6a55"
 def serving_args():
     if os.environ.get("ABLIT", "0") != "0":
         raise ValueError("Compact pilot initially requires stock target weights")
-    if os.environ.get("GLM53_KDA_STATE_DTYPE", "float16") not in ("float16", "float32"):
+    state_dtype = os.environ.get("GLM53_KDA_STATE_DTYPE", "float16")
+    if state_dtype not in ("float16", "float32"):
         raise ValueError("Unqualified recurrent state precision")
+    # FP32 state otherwise selects a 6144-token target page: its 1584-token
+    # TP2 draft view is not divisible by 32 and loses exact-fit allocation.
+    # A 4096 CLI quantum rounds the target page to 8192 and draft to 2112.
+    block_size = 4096 if state_dtype == "float32" else 2048
     sequences = int(os.environ.get("GLM_MAX_SEQS", "6"))
     batch = int(os.environ.get("GLM_BATCH_TOKENS", "7168"))
     if not 1 <= sequences <= 6 or not 256 <= batch <= 8192:
@@ -55,7 +60,7 @@ def serving_args():
         "--master-addr", "192.168.100.10", "--master-port", "25053",
         "--gpu-memory-utilization", "0.82",
         "--max-num-seqs", str(sequences), "--max-num-batched-tokens", str(batch),
-        "--block-size", "2048", "--quantization", "exl3",
+        "--block-size", str(block_size), "--quantization", "exl3",
         "--kv-cache-dtype", "fp8_e4m3",
         "--attention-backend", "FLASHINFER_MLA_SPARSE_SM120",
         "--enable-prefix-caching", "--no-enable-flashinfer-autotune",

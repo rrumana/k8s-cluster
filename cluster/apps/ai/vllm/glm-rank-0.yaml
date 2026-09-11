@@ -45,7 +45,7 @@ spec:
             - {name: SERVING_ROLE, value: glm}
             - {name: NODE_RANK, value: "0"}
             # Change identically on BOTH ranks for runtime/profile-only changes.
-            - {name: PAIR_GENERATION, value: "compact-fp8-1m-8gi-state32-20260911-4"}
+            - {name: PAIR_GENERATION, value: "compact-fp8-1m-8gi-state32-aligned-20260911-5"}
             # Fixed per-rank KV budget; companion headroom must be load-tested.
             - {name: GLM_MAX_MODEL_LEN, value: "1000000"}
             - {name: GLM_KV_CACHE_BYTES, value: "8589934592"}

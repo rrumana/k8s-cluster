@@ -146,3 +146,10 @@ validated selector. The dynamic-length GPU kernel probe passed six successive
 for **both** FP16 and FP32. This rules out that tested kernel discrepancy, not
 all full-serving lifecycle or numerical issues. These diagnostics and the
 small derived image build ran during loading, before timed C inference.
+
+FP32's first boot (`0229f15`, unchanged 2048 CLI block) failed startup memory
+validation, not OOM: target pages became 6144 tokens and the 1584-token TP2
+drafter view was not divisible by 32. The fallback layout demanded 12.29 GiB
+for a single 1M request despite the explicit 8 GiB budget. The alignment fix
+uses a 4096 CLI quantum for FP32 only, targeting 8192-token attention pages
+and a 2112-token exact-fit draft view. Capacity still requires a real boot.
