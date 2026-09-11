@@ -420,3 +420,44 @@ failure-prone short corpus subset at low/high effort, not another long stress
 run. Do not reduce the >=2M final objective or claim this slower diagnostic is
 the final deployment. `GLM_SPECULATION=off` is validated and rejects conflicting
 replay/graph flags. Existing defaults still select DFlash for rollback.
+
+The `2836224` diagnostic completed: loader weights 80.48 GiB/rank, estimated
+pool 2,830,985 tokens. Four failure-prone corpus questions at C1, two repeats
+each at low/high effort (16 requests total) ran at approximately **13 tok/s**.
+Low repeats: 798/795 output tokens in 64.269/63.787 s, all six JSON checks
+passed, but repeat-2 model-choice arithmetic still returned 260/325. High
+repeats: 1275/1646 tokens in 101.200/130.097 s, four of six JSON checks passed.
+High repeat 2 added Markdown fences to extraction and appended reasoning plus
+a second object after a correct placement object; its arithmetic also changed
+B's 240 to 260. High repeat 1 arithmetic was correct. These failures rule out
+speculation/replay/graphs as the sole cause, not as any contributing factor.
+See [target-only receipts](benchmarks/2026-09-11/glm-compact/target-only.json).
+This slower mode is rejected as the final serving profile; restore H while
+quality investigation continues. Do not claim the optimization goal complete.
+
+### Targeted page-cache release and CUDA-process startup
+
+The target-only short run had minimum MemAvailable **13.29 / 15.55 GiB**, but
+minimum genuinely free RAM was **1.24 / 3.72 GiB**. A separate tiny upstream
+attention-reader probe on Spark 1 failed its first CUDA tensor allocation,
+while Spark 2 passed. Serving stayed healthy; no global/container OOM kills
+occurred. This demonstrates why MemAvailable is not sufficient evidence that
+a new CUDA application can start.
+
+NVIDIA documents UMA reporting/reclamation limitations and a debugging-only
+global cache-flush workaround in its [Spark known issues](https://docs.nvidia.com/dgx/dgx-spark/known-issues.html).
+We instead tested **POSIX_FADV_DONTNEED only on the 120 regular `/model/*.safetensors`
+files**, after loading and with inference idle. The one-shot
+[`release_model_cache.py`](../scripts/ai/pilots/glm-compact/release_model_cache.py)
+does not delete/modify files, recurse, evict unrelated file caches, or change
+kernel settings. Dry-run is the default. The advisory file-byte count is not
+a reclaimed-memory measurement.
+
+Spark 1 MemFree increased from 1,958,224 to 12,369,204 KiB (**+9.929 GiB**),
+while MemAvailable stayed approximately 13.3 GiB. The identical CUDA reader
+probe then passed: cosine **0.99990606**, max absolute error **0.00118432**
+versus a dequantized FP32 attention reference, matching Spark 2. This is one
+synthetic 2176-key/64-head query, not full-model accuracy verification or proof
+of real Jellyfin/Immich coexistence. Preserve the original allocation failure
+alongside the successful retry. The helper is operator-invoked, not a recurring
+cache-flush service or automatic startup hook.

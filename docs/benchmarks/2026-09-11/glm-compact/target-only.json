@@ -1,0 +1,1026 @@
+{
+  "manifest": {
+    "recipe": "glm-compact-i-target-only",
+    "family": "glm",
+    "profiles": [
+      "low",
+      "high"
+    ],
+    "profile_bodies": {
+      "low": {
+        "reasoning_effort": "low",
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "low"
+        }
+      },
+      "high": {
+        "reasoning_effort": "high",
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "high"
+        }
+      }
+    },
+    "concurrency": [
+      1
+    ],
+    "repeats": 2,
+    "max_tokens": 4096,
+    "cases": [
+      "prose-model-choice",
+      "json-extraction",
+      "json-placement",
+      "json-event-reduction"
+    ],
+    "corpus_sha256": "f9674375670ed8de9af4c86bd3dfd2d1329798171012431053e2df58036ea4ea",
+    "model": "GLM-5.3-Flash",
+    "started": "2026-09-11T04:56:22.351Z",
+    "recipe_revision": "2836224",
+    "cache_policy": "prefix caching left enabled; fixed per-condition system marker prevents cross-condition prefix reuse; warmup excluded",
+    "temperature": 0,
+    "note": "No constrained decoding; JSON obedience scored separately. Prose needs human review. Retokenized channel counts are estimates, not native usage."
+  },
+  "records": [
+    {
+      "id": "high-c1-r1-json-event-reduction",
+      "case_id": "json-event-reduction",
+      "kind": "json",
+      "profile": "high",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 295,
+        "total_tokens": 469,
+        "completion_tokens": 174
+      },
+      "finish_reason": "stop",
+      "answer": "{\"state\":{\"a\":7,\"b\":2,\"c\":4},\"applied_ids\":[\"e1\",\"e2\",\"e3\",\"e4\",\"e5\",\"e6\"],\"duplicate_ids\":[\"e3\"],\"sum\":13}",
+      "reasoning": "Dedup: e3 appears twice, keep first. Remaining: e4, e1, e3, e2, e6, e5. Sort by seq: e1(put a=3), e2(put b=5), e3(put a=7), e4(delete b), e5(put b=2), e6(put c=4).\n\nFinal: a=7, b=2, c=4. Sum=13. applied_ids in processing order: e1,e2,e3,e4,e5,e6. duplicate_ids: [\"e3\"].",
+      "elapsed_ms": 14083.79606199998,
+      "ttft_ms": 614.0520399999805,
+      "time_to_first_answer_ms": 10428.750247999997,
+      "reasoning_duration_ms": 9660.891056000022,
+      "answer_duration_ms": 3576.3551259999804,
+      "decode_tokens_per_s": 12.919073330904563,
+      "end_to_end_tokens_per_s": 12.354623656435637,
+      "validation": {
+        "truncated": false,
+        "words": 1,
+        "valid_json": true,
+        "exact_pass": true
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 125,
+      "answer_tokens_retokenized": 47,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 12.862257348433202,
+      "reasoning_decode_tokens_per_s_estimate": 12.835254976091278,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "high"
+        },
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "id": "high-c1-r1-json-extraction",
+      "case_id": "json-extraction",
+      "kind": "json",
+      "profile": "high",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 202,
+        "total_tokens": 301,
+        "completion_tokens": 99
+      },
+      "finish_reason": "stop",
+      "answer": "{\"incident_id\": \"NET-17\", \"start_utc\": \"2026-09-10T14:03:00Z\", \"end_utc\": \"2026-09-10T14:09:00Z\", \"duration_seconds\": 360, \"affected_services\": [\"search\", \"uploads\"], \"confirmed_data_loss\": null, \"cause\": null}",
+      "reasoning": "Duration: 6 minutes = 360 seconds. Services: \"search\", \"uploads\" alphabetically.",
+      "elapsed_ms": 8139.145495000004,
+      "ttft_ms": 526.869967000006,
+      "time_to_first_answer_ms": 2230.2315480000107,
+      "reasoning_duration_ms": 1546.932547000004,
+      "answer_duration_ms": 5830.160371999984,
+      "decode_tokens_per_s": 13.008523849986869,
+      "end_to_end_tokens_per_s": 12.163439031875907,
+      "validation": {
+        "truncated": false,
+        "words": 15,
+        "valid_json": true,
+        "exact_pass": true
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 21,
+      "answer_tokens_retokenized": 76,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 12.86414012900848,
+      "reasoning_decode_tokens_per_s_estimate": 12.92881195032478,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "high"
+        },
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "id": "high-c1-r1-json-placement",
+      "case_id": "json-placement",
+      "kind": "json",
+      "profile": "high",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 230,
+        "total_tokens": 568,
+        "completion_tokens": 338
+      },
+      "finish_reason": "stop",
+      "answer": "{\"feasible\": true, \"placements\": {\"api-a\": \"spark-1\", \"api-b\": \"spark-2\", \"indexer\": \"spark-1\", \"encoder\": \"spark-2\", \"worker\": \"spark-2\"}, \"used_gib\": {\"spark-1\": 20, \"spark-2\": 24}, \"remaining_gib\": {\"spark-1\": 4, \"spark-2\": 0}}",
+      "reasoning": "We need answer JSON only. Need solve. Nodes spark-1, spark-2 each capacity 24 after reserves. Workloads indivisible: api-a 6, api-b 6, indexer 14, encoder 8, worker 10. Constraints: api-a and api-b different nodes. indexer on spark-1. encoder on spark-2. Tie naming: put api-a on spark-1. Need place all once no node exceed 24.\n\nLet's solve. indexer on spark-1 uses 14. encoder on spark-2 uses 8. api-a on spark-1 due tie? Need api-b different node, so api-b spark-2. Then spark-1 used 20, remaining 4. spark-2 used 14, remaining 10. worker 10 must fit on spark-2 exactly. Feasible true. Placements: api-a spark-1, api-b spark-2, indexer spark-1, encoder spark-2, worker spark-2. used spark-1 20, spark-2 24. remaining spark-1 4, spark-2 0. Need only JSON no markdown. Ensure integers.",
+      "elapsed_ms": 26748.037491000025,
+      "ttft_ms": 596.8454809999967,
+      "time_to_first_answer_ms": 19448.163591999997,
+      "reasoning_duration_ms": 18695.362830000027,
+      "answer_duration_ms": 7220.109872000001,
+      "decode_tokens_per_s": 12.926027688998948,
+      "end_to_end_tokens_per_s": 12.636441088948214,
+      "validation": {
+        "truncated": false,
+        "words": 23,
+        "valid_json": true,
+        "exact_pass": true
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 242,
+      "answer_tokens_retokenized": 94,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 12.880690411742808,
+      "reasoning_decode_tokens_per_s_estimate": 12.890897180838488,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "high"
+        },
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "id": "high-c1-r1-prose-model-choice",
+      "case_id": "prose-model-choice",
+      "kind": "prose",
+      "profile": "high",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 212,
+        "total_tokens": 876,
+        "completion_tokens": 664
+      },
+      "finish_reason": "stop",
+      "answer": "**Per-attempt time**\n\nModel A: 8,000 ÷ 40 = 200 s generation + 20 s prompt processing + 30 s tools = **250 s**.\nModel B: 12,000 ÷ 60 = 200 s generation + 10 s prompt processing + 30 s tools = **240 s**.\n\nNote the generation times are identical (200 s each); B's edge comes only from faster prompt processing, despite producing 50% more tokens.\n\n**Expected time to first pass**\n\nWith independent attempts and constant success probability p, expected attempts = 1/p.\n\n- Model A: 1/0.8 = 1.25 attempts × 250 s = **312.5 s**.\n- Model B: 1/0.95 ≈ 1.053 attempts × 240 s ≈ **252.6 s**.\n\n**Recommendation**\n\nModel B, saving roughly 60 s (~19%) per task. The recommendation is not because B \"generates faster\" — it doesn't in wall-clock terms — but because its higher pass rate means fewer full restarts, and each restart costs 4+ minutes. Avoiding even one retry dominates small per-attempt savings.\n\n**Why the real-world ranking could flip**\n\n1. **Attempt independence may not hold.** If failures are correlated (e.g., the task itself is ambiguous, or the model has a systematic blind spot), retries don't behave like coin flips. Model A's 80% could effectively become 0% on such tasks, or B's 95% could collapse, changing expected attempts substantially.\n\n2. **Per-attempt costs aren't fixed in practice.** Prompt processing time grows with accumulated context, tool execution varies with environment load, and real systems may reuse partial work instead of restarting from scratch. If retries become cheaper or B's throughput degrades under concurrency, A's lower per-attempt overhead could outweigh B's reliability advantage.",
+      "reasoning": "Compute expected time per attempt:\nModel A: 8000/40 = 200s generation + 20 prompt + 30 tool = 250s per attempt. Success p=0.8. Expected attempts = 1/0.8 = 1.25. Expected time = 312.5s.\n\nModel B: 12000/60 = 200s + 10 + 30 = 240s per attempt. p=0.95, expected attempts = 1/0.95 ≈ 1.0526. Expected time ≈ 252.6s.\n\nRecommend B. Reasons ranking could change: (1) failures may not be independent — correlated errors mean pass rates differ in practice; (2) token throughput varies with load/hardware, or prompt processing scales with context length; also cost differences, or retries may not restart from scratch (partial reuse), or pass rate measured on benchmark may not reflect the actual task distribution. Also A's cheaper attempts could matter if cost matters, but question says time. Two reasons: non-independence of attempts, and variable generation speed / context-dependent prompt processing. Also failed attempts might not be identical cost (cache reuse). Pick two.\n\nWord count 180–240.",
+      "elapsed_ms": 52226.94757300001,
+      "ttft_ms": 574.7650710000016,
+      "time_to_first_answer_ms": 20654.156334,
+      "reasoning_duration_ms": 19923.225027000008,
+      "answer_duration_ms": 31494.734591000015,
+      "decode_tokens_per_s": 12.855283323208836,
+      "end_to_end_tokens_per_s": 12.713743208367607,
+      "validation": {
+        "truncated": false,
+        "words": 264,
+        "exact_pass": null,
+        "review_required": true
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 257,
+      "answer_tokens_retokenized": 405,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 12.827541023808077,
+      "reasoning_decode_tokens_per_s_estimate": 12.84932533026496,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "high"
+        },
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "id": "high-c1-r2-json-event-reduction",
+      "case_id": "json-event-reduction",
+      "kind": "json",
+      "profile": "high",
+      "concurrency": 1,
+      "repeat": 2,
+      "usage": {
+        "prompt_tokens": 295,
+        "total_tokens": 744,
+        "completion_tokens": 449
+      },
+      "finish_reason": "stop",
+      "answer": "{\"state\":{\"a\":7,\"b\":2,\"c\":4},\"applied_ids\":[\"e1\",\"e2\",\"e3\",\"e4\",\"e5\",\"e6\"],\"duplicate_ids\":[\"e3\"],\"sum\":13}",
+      "reasoning": "We need answer only JSON no markdown. Need parse instructions. Need reduce event log. Discard duplicate event IDs keeping first occurrence. Then process remaining events ascending seq order. Put replaces key value, delete removes. Events input order given. Need output exactly state, applied_ids in processing order, duplicate_ids unique duplicate IDs alphabetically, sum final values.\n\nLet's solve. Events:\n1 e4 seq4 delete b\n2 e1 seq1 put a=3\n3 e3 seq3 put a=7\n4 e2 seq2 put b=5\n5 e3 seq3 put a=99 duplicate (first occurrence e3 at input pos3 kept)\n6 e6 seq6 put c=4\n7 e5 seq5 put b=2\n\nDedup keep first occurrence: e4, e1, e3, e2, e6, e5. Duplicate IDs unique: e3. Then process ascending seq: seq1 e1 put a=3; seq2 e2 put b=5; seq3 e3 put a=7; seq4 e4 delete b; seq5 e5 put b=2; seq6 e6 put c=4. Final state a=7,b=2,c=4. applied_ids in processing order: e1,e3,e4,e5,e6? Wait seq order: e1 seq1, e2 seq2, e3 seq3, e4 seq4, e5 seq5, e6 seq6. Yes includes e2. I omitted e2. So applied_ids [\"e1\",\"e2\",\"e3\",\"e4\",\"e5\",\"e6\"]. Sum 7+2+4=13. duplicate_ids [\"e3\"]. Need JSON exactly with keys state, applied_ids, duplicate_ids, sum. No markdown. Ensure valid JSON. State object maybe {\"a\":7,\"b\":2,\"c\":4}. Values numbers. Output only JSON.",
+      "elapsed_ms": 35412.140396,
+      "ttft_ms": 614.7663029999821,
+      "time_to_first_answer_ms": 31756.915804999997,
+      "reasoning_duration_ms": 30987.504050999996,
+      "answer_duration_ms": 3576.994110999978,
+      "decode_tokens_per_s": 12.903544079130281,
+      "end_to_end_tokens_per_s": 12.679267476605764,
+      "validation": {
+        "truncated": false,
+        "words": 1,
+        "valid_json": true,
+        "exact_pass": true
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 400,
+      "answer_tokens_retokenized": 47,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 12.859959667962752,
+      "reasoning_decode_tokens_per_s_estimate": 12.876158058529528,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "high"
+        },
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "id": "high-c1-r2-json-extraction",
+      "case_id": "json-extraction",
+      "kind": "json",
+      "profile": "high",
+      "concurrency": 1,
+      "repeat": 2,
+      "usage": {
+        "prompt_tokens": 202,
+        "total_tokens": 305,
+        "completion_tokens": 103
+      },
+      "finish_reason": "stop",
+      "answer": "```json\n{\"incident_id\": \"NET-17\", \"start_utc\": \"2026-09-10T14:03:00Z\", \"end_utc\": \"2026-09-10T14:09:00Z\", \"duration_seconds\": 360, \"affected_services\": [\"search\", \"uploads\"], \"confirmed_data_loss\": null, \"cause\": null}\n```",
+      "reasoning": "Duration: 6 minutes = 360 seconds. Services: \"search\", \"uploads\" alphabetically.",
+      "elapsed_ms": 8477.333301000006,
+      "ttft_ms": 533.1362769999541,
+      "time_to_first_answer_ms": 2255.8244879999547,
+      "reasoning_duration_ms": 1557.0467190000345,
+      "answer_duration_ms": 6141.754345000023,
+      "decode_tokens_per_s": 12.969768584828824,
+      "end_to_end_tokens_per_s": 12.150047230990657,
+      "validation": {
+        "truncated": false,
+        "words": 17,
+        "valid_json": false,
+        "exact_pass": false
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 21,
+      "answer_tokens_retokenized": 80,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 12.862774308828158,
+      "reasoning_decode_tokens_per_s_estimate": 12.844829738213884,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "high"
+        },
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "id": "high-c1-r2-json-placement",
+      "case_id": "json-placement",
+      "kind": "json",
+      "profile": "high",
+      "concurrency": 1,
+      "repeat": 2,
+      "usage": {
+        "prompt_tokens": 230,
+        "total_tokens": 754,
+        "completion_tokens": 524
+      },
+      "finish_reason": "stop",
+      "answer": "{\"feasible\": true, \"placements\": {\"api-a\": \"spark-1\", \"api-b\": \"spark-2\", \"indexer\": \"spark-1\", \"encoder\": \"spark-2\", \"worker\": \"spark-2\"}, \"used_gib\": {\"spark-1\": 20, \"spark-2\": 24}, \"remaining_gib\": {\"spark-1\": 4, \"spark-2\": 0}}We need answer JSON only. Need solve. Nodes spark-1, spark-2? User says indexer must be on spark-1; encoder on spark-2. api-a on spark-1 tie. api-b different node => spark-2. Capacities 24 each. spark-1: indexer14+api-a6=20, worker10 doesn't fit (would 30), so worker spark-2. spark-2: encoder8+api-b6+worker10=24. feasible. used 20,24 remaining 4,0. JSON keys. No markdown.{\"feasible\": true, \"placements\": {\"api-a\": \"spark-1\", \"api-b\": \"spark-2\", \"indexer\": \"spark-1\", \"encoder\": \"spark-2\", \"worker\": \"spark-2\"}, \"used_gib\": {\"spark-1\": 20, \"spark-2\": 24}, \"remaining_gib\": {\"spark-1\": 4, \"spark-2\": 0}}",
+      "reasoning": "We need answer JSON only. Need solve. We have two nodes spark-1, spark-2 each capacity 24 after reserves. Workloads indivisible: api-a 6, api-b 6, indexer 14, encoder 8, worker 10. Constraints: api-a and api-b different nodes. indexer on spark-1. encoder on spark-2. api-a on spark-1 tie. Need place all once no node >24.\n\nLet's compute. indexer spark-1 uses14. encoder spark-2 uses8. api-a spark-1 uses6 => spark1 20. api-b must different from api-a => spark2, uses6 => spark2 14. worker 10: spark1 remaining4, spark2 remaining10. Must place worker on spark2. Then spark2 24, spark1 20. Feasible true. used spark1 20, spark2 24. remaining spark1 4, spark2 0. Need only JSON no markdown. Ensure keys.",
+      "elapsed_ms": 41284.772005999985,
+      "ttft_ms": 586.1688389999908,
+      "time_to_first_answer_ms": 17060.439323999977,
+      "reasoning_duration_ms": 16318.155578000005,
+      "answer_duration_ms": 24144.997565000027,
+      "decode_tokens_per_s": 12.875662834599005,
+      "end_to_end_tokens_per_s": 12.692331204441343,
+      "validation": {
+        "truncated": false,
+        "words": 97,
+        "valid_json": false,
+        "exact_pass": false
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 211,
+      "answer_tokens_retokenized": 309,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 12.756265523359131,
+      "reasoning_decode_tokens_per_s_estimate": 12.86910147388962,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "high"
+        },
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "id": "high-c1-r2-prose-model-choice",
+      "case_id": "prose-model-choice",
+      "kind": "prose",
+      "profile": "high",
+      "concurrency": 1,
+      "repeat": 2,
+      "usage": {
+        "prompt_tokens": 212,
+        "total_tokens": 782,
+        "completion_tokens": 570
+      },
+      "finish_reason": "stop",
+      "answer": "**Expected time per attempt**\n\nModel A: generation = 8,000 ÷ 40 = 200 s; plus 20 s prompt processing and 30 s tool execution → 250 s per attempt.\nModel B: generation = 12,000 ÷ 60 = 200 s; plus 10 s prompt processing and 30 s tool execution → 260 s per attempt.\n\nNotably, both models generate tokens at the same effective wall-clock cost (200 s), so token speed differences are offset by output length; only prompt processing differs.\n\n**Expected time to first passing attempt**\n\nWith independent attempts, expected number of attempts = 1/p.\n\nModel A: 1/0.8 = 1.25 attempts × 250 s = **312.5 s**.\nModel B: 1/0.95 ≈ 1.0526 attempts × 260 s ≈ **273.7 s**.\n\n**Recommendation**\n\nModel B, saving roughly 39 s per task on average. Its higher pass rate more than compensates for the slightly longer per-attempt time, and fewer restarts also reduces total compute and tool-execution overhead.\n\n**Why the real-world ranking could change**\n\n1. **Correlated, not independent, failures.** The restart model assumes each attempt is an independent coin flip. In practice, a model that misunderstands the task tends to fail repeatedly for the same reason, so the effective success probability per restart can be much lower than 80% or 95%, inflating expected attempts—possibly more for the weaker model.\n\n2. **Variable latency under real conditions.** Token throughput, prompt-processing time, and tool execution vary with system load, context length, and task complexity. Model B's longer outputs may hit slower decoding regimes or rate limits, and its 10 s prompt-processing advantage may vanish on large contexts, eroding or reversing its time edge.\n\nCost per token, if priced differently, could also flip the recommendation.",
+      "reasoning": "Model A: per attempt time = 8000/40 = 200s generation + 20 prompt + 30 tool = 250s. Expected attempts = 1/0.8 = 1.25. Expected time = 312.5s.\n\nModel B: 12000/60 = 200s + 10 + 30 = 260s. Expected attempts = 1/0.95 ≈ 1.0526. Expected time ≈ 273.7s.\n\nRecommend B. Reasons ranking could change: token throughput varies with load/context; pass rates may not be independent/identical (failures correlated, harder tasks); cost differences; tool execution time may vary; prompt processing scales with context. Need 180–240 words.",
+      "elapsed_ms": 44921.42062600001,
+      "ttft_ms": 575.4044029999932,
+      "time_to_first_answer_ms": 13193.646896999999,
+      "reasoning_duration_ms": 12463.905705000012,
+      "answer_duration_ms": 31649.574627000024,
+      "decode_tokens_per_s": 12.853581608614588,
+      "end_to_end_tokens_per_s": 12.688823996587733,
+      "validation": {
+        "truncated": false,
+        "words": 276,
+        "exact_pass": null,
+        "review_required": true
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 161,
+      "answer_tokens_retokenized": 407,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 12.82797651421338,
+      "reasoning_decode_tokens_per_s_estimate": 12.8370675923691,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "high"
+        },
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "id": "low-c1-r1-json-event-reduction",
+      "case_id": "json-event-reduction",
+      "kind": "json",
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 291,
+        "total_tokens": 387,
+        "completion_tokens": 96
+      },
+      "finish_reason": "stop",
+      "answer": "{\"state\":{\"a\":7,\"b\":2,\"c\":4},\"applied_ids\":[\"e1\",\"e2\",\"e3\",\"e4\",\"e5\",\"e6\"],\"duplicate_ids\":[\"e3\"],\"sum\":13}",
+      "reasoning": "Duplicate: e3. Applied order seq: e1,e2,e3,e4,e5,e6. State: a=7, b deleted then put 2 → b=2, c=4. Sum=13.",
+      "elapsed_ms": 8076.202965000004,
+      "ttft_ms": 711.9746539999978,
+      "time_to_first_answer_ms": 4411.772164000002,
+      "reasoning_duration_ms": 3545.6010500000048,
+      "answer_duration_ms": 3585.2086729999937,
+      "decode_tokens_per_s": 13.040483098242008,
+      "end_to_end_tokens_per_s": 11.886774071433946,
+      "validation": {
+        "truncated": false,
+        "words": 1,
+        "valid_json": true,
+        "exact_pass": true
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 47,
+      "answer_tokens_retokenized": 47,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 12.830494455294453,
+      "reasoning_decode_tokens_per_s_estimate": 12.973822872711509,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "low"
+        },
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "id": "low-c1-r1-json-extraction",
+      "case_id": "json-extraction",
+      "kind": "json",
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 198,
+        "total_tokens": 276,
+        "completion_tokens": 78
+      },
+      "finish_reason": "stop",
+      "answer": "{\"incident_id\": \"NET-17\", \"start_utc\": \"2026-09-10T14:03:00Z\", \"end_utc\": \"2026-09-10T14:09:00Z\", \"duration_seconds\": 360, \"affected_services\": [\"search\", \"uploads\"], \"confirmed_data_loss\": null, \"cause\": null}",
+      "reasoning": "",
+      "elapsed_ms": 6526.204195000006,
+      "ttft_ms": 619.7998740000039,
+      "time_to_first_answer_ms": 619.7998740000039,
+      "reasoning_duration_ms": null,
+      "answer_duration_ms": 5838.300360000001,
+      "decode_tokens_per_s": 13.188769890557667,
+      "end_to_end_tokens_per_s": 11.951817269180609,
+      "validation": {
+        "truncated": false,
+        "words": 15,
+        "valid_json": true,
+        "exact_pass": true
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 0,
+      "answer_tokens_retokenized": 76,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 12.84620443885487,
+      "reasoning_decode_tokens_per_s_estimate": null,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "low"
+        },
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "id": "low-c1-r1-json-placement",
+      "case_id": "json-placement",
+      "kind": "json",
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 226,
+        "total_tokens": 382,
+        "completion_tokens": 156
+      },
+      "finish_reason": "stop",
+      "answer": "{\"feasible\": true, \"placements\": {\"api-a\": \"spark-1\", \"api-b\": \"spark-2\", \"indexer\": \"spark-1\", \"encoder\": \"spark-2\", \"worker\": \"spark-2\"}, \"used_gib\": {\"spark-1\": 20, \"spark-2\": 24}, \"remaining_gib\": {\"spark-1\": 4, \"spark-2\": 0}}",
+      "reasoning": "spark-1: indexer 14 + api-a 6 = 20, remaining 4. spark-2: encoder 8 + api-b 6 = 14, worker 10 → 24? 8+6+10=24, remaining 0. Feasible.",
+      "elapsed_ms": 12666.479521000001,
+      "ttft_ms": 643.3480009999985,
+      "time_to_first_answer_ms": 5357.24164,
+      "reasoning_duration_ms": 4556.794354000005,
+      "answer_duration_ms": 7239.394351000003,
+      "decode_tokens_per_s": 12.967143444520987,
+      "end_to_end_tokens_per_s": 12.315971437948846,
+      "validation": {
+        "truncated": false,
+        "words": 23,
+        "valid_json": true,
+        "exact_pass": true
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 60,
+      "answer_tokens_retokenized": 94,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 12.846378507775803,
+      "reasoning_decode_tokens_per_s_estimate": 12.947698626822854,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "low"
+        },
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "id": "low-c1-r1-prose-model-choice",
+      "case_id": "prose-model-choice",
+      "kind": "prose",
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 208,
+        "total_tokens": 676,
+        "completion_tokens": 468
+      },
+      "finish_reason": "stop",
+      "answer": "**Per-attempt time**\n\n- Model A: 8,000 ÷ 40 = 200 s generation + 20 s prompt + 30 s tools = **250 s**\n- Model B: 12,000 ÷ 60 = 200 s generation + 10 s prompt + 30 s tools = **240 s**\n\n**Expected time to first pass**\n\nFailures restart from scratch, so the number of attempts is geometric with mean 1/p.\n\n- Model A: 1/0.8 = 1.25 attempts → 1.25 × 250 = **312.5 s (~5.2 min)**\n- Model B: 1/0.95 ≈ 1.053 attempts → 1.053 × 240 ≈ **252.6 s (~4.2 min)**\n\n**Recommendation:** Model B. It is both faster per attempt (240 s vs 250 s) and far more reliable, so its expected time is ~60 s lower. Note the generation speed is identical (200 s each); B's edge comes from reliability and lower overhead, not token throughput — so the decision correctly rests on total expected time, not raw speed.\n\n**Two reasons the real-world ranking could flip:**\n\n1. **Correlated failures:** If failures aren't independent (e.g., B consistently fails on a specific test category), retrying from scratch won't achieve the geometric 95% rate, inflating B's expected attempts while A's failures may be more random.\n2. **Variable costs and contention:** Real tool execution, prompt processing, or generation times can vary with load or task difficulty. If B's longer outputs hit rate limits, queueing, or more expensive compute, its per-attempt cost could exceed A's, and budget/latency constraints (not just expected time) might favor A.",
+      "reasoning": "Model A: per attempt: 8000/40=200s +20+30=250s. Expected attempts 1/0.8=1.25 → 312.5s.\nModel B: 12000/60=200s +10+30=240s. 1/0.95≈1.0526 → 252.6s.",
+      "elapsed_ms": 36997.763301,
+      "ttft_ms": 872.3594530000003,
+      "time_to_first_answer_ms": 7178.105283000001,
+      "reasoning_duration_ms": 6152.091057000001,
+      "answer_duration_ms": 29739.782342000002,
+      "decode_tokens_per_s": 12.955837344693519,
+      "end_to_end_tokens_per_s": 12.649413322435915,
+      "validation": {
+        "truncated": false,
+        "words": 245,
+        "exact_pass": null,
+        "review_required": true
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 81,
+      "answer_tokens_retokenized": 385,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 12.911997659703651,
+      "reasoning_decode_tokens_per_s_estimate": 13.003708699820695,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "low"
+        },
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "id": "low-c1-r2-json-event-reduction",
+      "case_id": "json-event-reduction",
+      "kind": "json",
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 2,
+      "usage": {
+        "prompt_tokens": 295,
+        "total_tokens": 388,
+        "completion_tokens": 93
+      },
+      "finish_reason": "stop",
+      "answer": "{\"state\":{\"a\":7,\"b\":2,\"c\":4},\"applied_ids\":[\"e1\",\"e2\",\"e3\",\"e4\",\"e5\",\"e6\"],\"duplicate_ids\":[\"e3\"],\"sum\":13}",
+      "reasoning": "Duplicate: e3. Applied order seq 1..6: e1,e2,e3,e4,e5,e6. State: a=7, b=2, c=4. Sum 13.",
+      "elapsed_ms": 7788.801892000003,
+      "ttft_ms": 621.4405810000026,
+      "time_to_first_answer_ms": 4132.515887000001,
+      "reasoning_duration_ms": 3354.541556000011,
+      "answer_duration_ms": 3577.372832000008,
+      "decode_tokens_per_s": 12.97886338573927,
+      "end_to_end_tokens_per_s": 11.940218956592247,
+      "validation": {
+        "truncated": false,
+        "words": 1,
+        "valid_json": true,
+        "exact_pass": true
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 44,
+      "answer_tokens_retokenized": 47,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 12.858598239614487,
+      "reasoning_decode_tokens_per_s_estimate": 12.818443081466437,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "low"
+        },
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "id": "low-c1-r2-json-extraction",
+      "case_id": "json-extraction",
+      "kind": "json",
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 2,
+      "usage": {
+        "prompt_tokens": 202,
+        "total_tokens": 280,
+        "completion_tokens": 78
+      },
+      "finish_reason": "stop",
+      "answer": "{\"incident_id\": \"NET-17\", \"start_utc\": \"2026-09-10T14:03:00Z\", \"end_utc\": \"2026-09-10T14:09:00Z\", \"duration_seconds\": 360, \"affected_services\": [\"search\", \"uploads\"], \"confirmed_data_loss\": null, \"cause\": null}",
+      "reasoning": "",
+      "elapsed_ms": 6516.373523999995,
+      "ttft_ms": 601.727344999992,
+      "time_to_first_answer_ms": 601.727344999992,
+      "reasoning_duration_ms": null,
+      "answer_duration_ms": 5834.680737000002,
+      "decode_tokens_per_s": 13.196951722090423,
+      "end_to_end_tokens_per_s": 11.969847908921075,
+      "validation": {
+        "truncated": false,
+        "words": 15,
+        "valid_json": true,
+        "exact_pass": true
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 0,
+      "answer_tokens_retokenized": 76,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 12.85417375528288,
+      "reasoning_decode_tokens_per_s_estimate": null,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "low"
+        },
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "id": "low-c1-r2-json-placement",
+      "case_id": "json-placement",
+      "kind": "json",
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 2,
+      "usage": {
+        "prompt_tokens": 230,
+        "total_tokens": 383,
+        "completion_tokens": 153
+      },
+      "finish_reason": "stop",
+      "answer": "{\"feasible\": true, \"placements\": {\"api-a\": \"spark-1\", \"api-b\": \"spark-2\", \"indexer\": \"spark-1\", \"encoder\": \"spark-2\", \"worker\": \"spark-2\"}, \"used_gib\": {\"spark-1\": 20, \"spark-2\": 24}, \"remaining_gib\": {\"spark-1\": 4, \"spark-2\": 0}}",
+      "reasoning": "spark-1: indexer 14 + api-a 6 = 20, remaining 4. spark-2: encoder 8 + api-b 6 = 14, worker 10 → 24? 8+6+10=24 fits. remaining 0.",
+      "elapsed_ms": 12386.198588,
+      "ttft_ms": 586.2678049999959,
+      "time_to_first_answer_ms": 5096.688698999991,
+      "reasoning_duration_ms": 4354.434202000004,
+      "answer_duration_ms": 7211.5580850000115,
+      "decode_tokens_per_s": 12.967093719610732,
+      "end_to_end_tokens_per_s": 12.352458174554823,
+      "validation": {
+        "truncated": false,
+        "words": 23,
+        "valid_json": true,
+        "exact_pass": true
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 57,
+      "answer_tokens_retokenized": 94,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 12.895964908531948,
+      "reasoning_decode_tokens_per_s_estimate": 12.86045382756709,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "low"
+        },
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "id": "low-c1-r2-prose-model-choice",
+      "case_id": "prose-model-choice",
+      "kind": "prose",
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 2,
+      "usage": {
+        "prompt_tokens": 212,
+        "total_tokens": 683,
+        "completion_tokens": 471
+      },
+      "finish_reason": "stop",
+      "answer": "**Per-attempt time**\n\nModel A: 8,000 ÷ 40 = 200 s generation + 20 s prompt + 30 s tools = **260 s**\nModel B: 12,000 ÷ 60 = 200 s generation + 10 s prompt + 30 s tools = **240 s**\n\n**Expected time to first pass**\n\nWith independent attempts and identical cost each time, expected attempts = 1/p, so expected time = attempt time ÷ p.\n\nModel A: 260 ÷ 0.80 = **325 s (~5.4 min)**\nModel B: 240 ÷ 0.95 ≈ **252.6 s (~4.2 min)**\n\n**Recommendation**\n\nModel B. It wins on both factors: each attempt is 20 s faster, and its higher pass rate means fewer expected restarts (≈1.05 vs 1.25 attempts). Note the token speeds are a red herring — both models generate for exactly 200 s per attempt; B's advantage comes from lower fixed overhead and reliability, not raw generation speed. Choosing on tokens/s alone would have been misleading.\n\n**Two reasons the real-world ranking could flip**\n\n1. **Correlated failures / task difficulty:** The 80% and 95% figures may not hold on this specific task. If the task is one of A's strengths (or B's weaknesses), the pass probabilities could invert, multiplying B's expected attempts while A passes first try.\n\n2. **Variable attempt costs:** Real attempts differ in length — failures may die early (cheap) or after long tool runs, and retries may reuse cached prompts or partial context, breaking the \"identical cost\" assumption. If B's failures tend to occur late (expensive) while A's fail fast, A's expected wall-clock time could beat B's despite the lower pass rate.",
+      "reasoning": "Model A: per attempt 8000/40=200s +20+30=260s. Expected attempts 1/0.8=1.25 → 325s.\nModel B: 12000/60=200s +10+30=240s. 1/0.95≈1.0526 → ~252.6s. Recommend B.",
+      "elapsed_ms": 37094.73009900001,
+      "ttft_ms": 582.9930529999983,
+      "time_to_first_answer_ms": 6932.951644999994,
+      "reasoning_duration_ms": 6194.0981239999965,
+      "answer_duration_ms": 30085.585575000005,
+      "decode_tokens_per_s": 12.899491711878513,
+      "end_to_end_tokens_per_s": 12.697221377348615,
+      "validation": {
+        "truncated": false,
+        "words": 261,
+        "exact_pass": null,
+        "review_required": true
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 81,
+      "answer_tokens_retokenized": 388,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 12.863302894180078,
+      "reasoning_decode_tokens_per_s_estimate": 12.91552029019811,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "low"
+        },
+        "reasoning_effort": "low"
+      }
+    }
+  ],
+  "batches": [
+    {
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "low-c1-r1-prose-model-choice"
+      ],
+      "elapsed_ms": 36998.578659,
+      "aggregate_tokens_per_s": 12.649134560366626
+    },
+    {
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "low-c1-r1-json-extraction"
+      ],
+      "elapsed_ms": 6527.037085999997,
+      "aggregate_tokens_per_s": 11.950292142096776
+    },
+    {
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "low-c1-r1-json-placement"
+      ],
+      "elapsed_ms": 12666.878023000005,
+      "aggregate_tokens_per_s": 12.315583975525897
+    },
+    {
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "low-c1-r1-json-event-reduction"
+      ],
+      "elapsed_ms": 8076.522670999999,
+      "aggregate_tokens_per_s": 11.886303538118307
+    },
+    {
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 2,
+      "ids": [
+        "low-c1-r2-prose-model-choice"
+      ],
+      "elapsed_ms": 37095.187842000014,
+      "aggregate_tokens_per_s": 12.697064697613502
+    },
+    {
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 2,
+      "ids": [
+        "low-c1-r2-json-extraction"
+      ],
+      "elapsed_ms": 6516.605246000006,
+      "aggregate_tokens_per_s": 11.969422276710349
+    },
+    {
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 2,
+      "ids": [
+        "low-c1-r2-json-placement"
+      ],
+      "elapsed_ms": 12386.522901999997,
+      "aggregate_tokens_per_s": 12.35213475246518
+    },
+    {
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 2,
+      "ids": [
+        "low-c1-r2-json-event-reduction"
+      ],
+      "elapsed_ms": 7789.159007000009,
+      "aggregate_tokens_per_s": 11.939671525054527
+    },
+    {
+      "profile": "high",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "high-c1-r1-prose-model-choice"
+      ],
+      "elapsed_ms": 52227.68271099999,
+      "aggregate_tokens_per_s": 12.713564254309736
+    },
+    {
+      "profile": "high",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "high-c1-r1-json-extraction"
+      ],
+      "elapsed_ms": 8139.3747010000225,
+      "aggregate_tokens_per_s": 12.163096507626886
+    },
+    {
+      "profile": "high",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "high-c1-r1-json-placement"
+      ],
+      "elapsed_ms": 26748.45066999999,
+      "aggregate_tokens_per_s": 12.636245895882391
+    },
+    {
+      "profile": "high",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "high-c1-r1-json-event-reduction"
+      ],
+      "elapsed_ms": 14084.167163000006,
+      "aggregate_tokens_per_s": 12.354298126843378
+    },
+    {
+      "profile": "high",
+      "concurrency": 1,
+      "repeat": 2,
+      "ids": [
+        "high-c1-r2-prose-model-choice"
+      ],
+      "elapsed_ms": 44922.02049300002,
+      "aggregate_tokens_per_s": 12.688654556150704
+    },
+    {
+      "profile": "high",
+      "concurrency": 1,
+      "repeat": 2,
+      "ids": [
+        "high-c1-r2-json-extraction"
+      ],
+      "elapsed_ms": 8477.637277000002,
+      "aggregate_tokens_per_s": 12.149611576263242
+    },
+    {
+      "profile": "high",
+      "concurrency": 1,
+      "repeat": 2,
+      "ids": [
+        "high-c1-r2-json-placement"
+      ],
+      "elapsed_ms": 41285.10080800002,
+      "aggregate_tokens_per_s": 12.692230120423055
+    },
+    {
+      "profile": "high",
+      "concurrency": 1,
+      "repeat": 2,
+      "ids": [
+        "high-c1-r2-json-event-reduction"
+      ],
+      "elapsed_ms": 35412.65694800002,
+      "aggregate_tokens_per_s": 12.679082528580446
+    }
+  ]
+}

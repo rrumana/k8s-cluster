@@ -8,12 +8,19 @@ per request, six sequences, adaptive-small target graphs**, with the mounted
 `throughput-mixed-v1` prefill policy. Image `compact-ab1102a-2` is pinned below.
 See [measured results and outstanding qualification](../../../../docs/ai-glm-compact.md).
 
-Current follow-up is a **target-only correctness diagnostic**, not the final
-speed profile: `GLM_SPECULATION=off`, target graphs off, compact replay off and
-draft graphs off. H demonstrated 2.042M shared residency but failed arithmetic
-checks at both low and high reasoning. The diagnostic separates the speculative
-path from the underlying target/cache behavior. Do not describe H as fully
-qualified or the temporary target-only mode as a completed optimization.
+The **target-only correctness diagnostic** (`GLM_SPECULATION=off`, target graphs
+off, compact replay off and draft graphs off) also retained correctness failures
+at about 13 tok/s. H is being restored: it demonstrated 2.042M shared residency
+but failed arithmetic checks at low/high reasoning. The diagnostic rules out
+the speculative path as the sole cause. Do not describe H as fully qualified.
+
+`release_model_cache.py` is an operator-invoked, dry-run-by-default helper for
+clean page cache belonging only to regular `/model/*.safetensors` files. After
+the model is fully loaded and inference is idle, inspect its dry run before
+passing `--execute` through `kubectl exec -i ... -- python3 -`. It never changes
+model data. The first live experiment freed 9.929 GiB of clean cache on Spark 1
+and allowed a previously failing second CUDA process to start. This is not an
+automatic hook or permission to clear all host caches; see the linked results.
 The initial profile and earlier diagnostics below are historical steps, not
 instructions to replace the current manifests with their smaller configuration.
 

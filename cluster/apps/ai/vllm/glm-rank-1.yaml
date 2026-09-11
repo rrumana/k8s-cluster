@@ -45,15 +45,15 @@ spec:
             - {name: SERVING_ROLE, value: glm}
             - {name: NODE_RANK, value: "1"}
             # Change identically on BOTH ranks for runtime/profile-only changes.
-            - {name: PAIR_GENERATION, value: "compact-fp8-target-only-20260911-9"}
-            - {name: GLM_SPECULATION, value: "off"}
+            - {name: PAIR_GENERATION, value: "compact-fp8-1m-95gi-mixed-20260911-10"}
+            - {name: GLM_SPECULATION, value: "dflash"}
             - {name: GLM_ADAPTIVE_PREFILL_CONFIG, value: /tuning/prefill.json}
             # Fixed per-rank KV budget; companion headroom must be load-tested.
             - {name: GLM_MAX_MODEL_LEN, value: "1000000"}
             - {name: GLM_KV_CACHE_BYTES, value: "10200547328"}
             - {name: GLM_MAX_SEQS, value: "6"}
             - {name: GLM_BATCH_TOKENS, value: "7168"}
-            - {name: GLM_TARGET_GRAPHS, value: "off"}
+            - {name: GLM_TARGET_GRAPHS, value: "adaptive-small"}
             - {name: GLM53_KDA_STATE_DTYPE, value: float32}
             - {name: WAIT_FOR_RAG, value: "false"}
             - {name: VLLM_HOST_IP, value: "192.168.100.11"}
@@ -108,8 +108,8 @@ spec:
             - {name: EXL3_FAT_GROUPED, value: "1"}
             - {name: GLM53_SUPPRESS_STOPS_IN_REASONING, value: "1"}
             - {name: GLM53_SPINWAIT_MS, value: "16"}
-            - {name: VLLM_COMPACT_SPEC_REPLAY, value: "0"}
-            - {name: VLLM_DFLASH_ONLY_CUDAGRAPH, value: "0"}
+            - {name: VLLM_COMPACT_SPEC_REPLAY, value: "1"}
+            - {name: VLLM_DFLASH_ONLY_CUDAGRAPH, value: "1"}
             - {name: VLLM_DFLASH_CUDAGRAPH_BATCHES, value: "1,2,3,4,5,6"}
             - {name: VLLM_USE_B12X_FP8_GEMM, value: "1"}
             - {name: GLM53_ADAPTIVE_K, value: ema}
