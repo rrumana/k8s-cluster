@@ -539,3 +539,89 @@ Image `compact-ab1102a-4`, ARM64 digest
 Legacy writer, 9.5 GiB KV/rank, FP32 state, adaptive verification/graphs,
 throughput-mixed prefill and 1M per-request cap are unchanged. This is a
 matched-weight hypothesis test, not a claim that abliteration improves accuracy.
+
+K runtime confirmed the target's actual edited layers 15–44 on both ranks,
+with mean relative L2 change 0.0265 and no skipped target edits. The checkpoint
+MTP block is not loaded by this DFlash serve (`mtp=False`); its installed hook
+does not imply an MTP tensor was used. The separate DFlash drafter is unchanged.
+Actual cache estimate remains 2,512,500 tokens. Both pods became Ready without
+restarts. Scoped model-file cache advice was applied only after readiness.
+
+The four-case C1 diagnostic finished at 05:51:20 UTC. Low repeat 1/2 produced
+798/787 tokens in 26.980/27.424 s, passing all six structured checks, but low
+repeat 2 model-choice arithmetic still gives 260/325 instead of 250/312.5.
+High repeat 1/2 produced 1,236/1,149 tokens in 42.505/38.287 s: both extraction
+answers add Markdown fences, while placement and event reduction pass. Both
+high model-choice answers have correct arithmetic. Transplant does not remove
+all observed accuracy/formatting weaknesses. Raw results are retained in
+`transplant-diagnostic.json`; no output repair or selective replacement is used.
+
+The user's final scope clarification excludes proving Immich/Jellyfin
+coexistence. Continue measuring GLM host headroom, vision and tool integration,
+but do not require or perform a media migration for this tuning task.
+
+### K final short comparison and integrations
+
+The complete eight-case corpus ran twice at C1/C4 for both low and high
+reasoning, without truncations or serving restarts. All 64 responses are in
+`transplant-final.json`; failures remain unmodified. Means over two repeats:
+
+| Reasoning | Concurrency | Native output tokens | Eight-task wall time | Exact structured checks |
+| --- | ---: | ---: | ---: | ---: |
+| low | 1 | 2,153.5 | 80.737 s | 7/8 |
+| low | 4 | 2,179.5 | 44.501 s | 7/8 |
+| high | 1 | 2,935 | 106.462 s | 7/8 |
+| high | 4 | 3,172 | 67.531 s | 8/8 |
+
+Low task wall time is 6.65% / 22.73% lower than the fresh old control's
+86.487 / 57.591 s. Native output is -2.56% / +0.88% versus that control, so
+the C4 gain is not explained by shorter answers. These are timing comparisons,
+not accuracy-adjusted time-to-success claims. The old control passed all 16
+low JSON checks; K passed 14. K's two failures are an incorrect placement
+memory total and incorrect event-reduction values. Both are real wrong answers.
+
+High passed 15/16 exact structured checks; the only failure was Markdown
+fences around the otherwise correct extraction object. The required expected
+times in all eight low/high model-choice final answers were correct. This
+does not imply all prose arithmetic is correct: high C4 repeat 2 adds an
+incorrect 0.8% probability for three-or-more attempts (correct is 4%). Prose
+also sometimes exceeds requested word limits. This small synthetic corpus
+cannot certify unchanged general intelligence or coding accuracy. The smaller
+diagnostic's earlier low arithmetic failure is retained separately, not erased
+by this run's correct model-choice calculations.
+
+Manual review of all eight cache, incident and maintenance answers adds these
+limitations: every cache explanation exceeds its 220–280-word bound; several
+overstate how immediately file cache can be reclaimed or how inevitably a
+particular heap size causes OOM. Incident updates retain the core timeline but
+often invent notification/investigation details or unreported absence of
+corruption. Maintenance answers generally recommend sequential work and
+distinguish voluntary/involuntary disruptions, but several expect a replica
+to reschedule before restoring its node despite the three-node spread, and
+some fail to clearly explain that an ordinary PDB-aware second eviction blocks.
+These are prose correctness/instruction weaknesses, not captured by JSON scores.
+
+High produced 36.3% / 45.5% more native output and took 31.9% / 51.8% longer
+than low at C1/C4. Retokenized final answers were actually shorter on average:
+1,775 / 1,743.5 versus low's 1,882 / 1,917. The additional output is chiefly
+reasoning (1,144 / 1,412.5 versus 255.5 / 246.5), not longer visible answers.
+The high C4 second repeat included a 959-token placement response, versus
+255 in repeat 1; it is included in the mean. Keep high as the serving default
+for the measured quality tradeoff, with low available as an explicit override.
+
+Short-run minimum MemAvailable was 10.304 / 12.200 GiB (Spark 1 / 2), with
+MemFree minima 8.183 / 8.883 GiB after scoped model-cache advice. No swap-out
+was observed. This is GLM-only headroom, not a media-workload guarantee.
+
+Two-image red/blue recognition passed, as did a synthetic tool round trip
+directly and through LiteLLM (`transplant-vision/tools/gateway.json`). The
+trivial image smoke uses thinking off; all benchmark/long-quality tests keep
+reasoning enabled. Runtime inspection confirmed the one-million-token cap,
+HTTP 400 for max_tokens=1,000,001, zero global OOM kills and zero container
+OOM events before the final shared test. The live model-loading log reports
+81.56 GiB per rank; this excludes KV, graph/workspace and host overhead.
+
+The final cold shared test uses high reasoning, 31,912 / 509,992 / 509,992 /
+989,962 prompt tokens, 4,096 forced output tokens each. It started at
+06:03:00 UTC. Completion, simultaneous residency and initial JSON correctness
+remain pending; do not infer a pass from the 2,512,500-token startup estimate.

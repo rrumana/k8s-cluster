@@ -1,0 +1,82 @@
+{
+  "model": "GLM-5.3-Flash",
+  "started": "2026-09-11T06:02:11.468Z",
+  "completed": "2026-09-11T06:02:13.311Z",
+  "profile": "low",
+  "note": "Synthetic tool arguments and result; no real inventory system was accessed.",
+  "pass": true,
+  "callPass": true,
+  "answerPass": true,
+  "first": {
+    "id": "chatcmpl-80f2dfa6d5968984",
+    "created": 1789106531,
+    "model": "GLM-5.3-Flash",
+    "object": "chat.completion",
+    "system_fingerprint": "vllm-0.1.dev20051+g487ecf187-tp2-8319761d",
+    "choices": [
+      {
+        "finish_reason": "tool_calls",
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "function": {
+                "arguments": "{\"sku\": \"TEST-42\", \"warehouse\": \"north\"}",
+                "name": "lookup_inventory"
+              },
+              "id": "chatcmpl-tool-958441b02b6b681d",
+              "type": "function"
+            }
+          ],
+          "provider_specific_fields": {
+            "refusal": null,
+            "reasoning": null
+          },
+          "content": null
+        },
+        "provider_specific_fields": {
+          "token_ids": null,
+          "routed_experts": null,
+          "stop_reason": 154829
+        }
+      }
+    ],
+    "usage": {
+      "completion_tokens": 20,
+      "prompt_tokens": 207,
+      "total_tokens": 227
+    }
+  },
+  "second": {
+    "id": "chatcmpl-b80ac861a15feea0",
+    "created": 1789106532,
+    "model": "GLM-5.3-Flash",
+    "object": "chat.completion",
+    "system_fingerprint": "vllm-0.1.dev20051+g487ecf187-tp2-8319761d",
+    "choices": [
+      {
+        "finish_reason": "stop",
+        "index": 0,
+        "message": {
+          "content": "{\"sku\": \"TEST-42\", \"quantity\": 17}",
+          "role": "assistant",
+          "provider_specific_fields": {
+            "refusal": null,
+            "reasoning": null
+          }
+        },
+        "provider_specific_fields": {
+          "token_ids": null,
+          "routed_experts": null,
+          "stop_reason": 154827
+        }
+      }
+    ],
+    "usage": {
+      "completion_tokens": 16,
+      "prompt_tokens": 246,
+      "total_tokens": 262
+    }
+  }
+}
