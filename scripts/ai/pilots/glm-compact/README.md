@@ -14,6 +14,9 @@ Pins:
 
 - Recipe `coolbho3k/GLM-5.3-Flash-NVFP4-DFlash2-2x-DGX-Spark`
   `ab1102a8fd2c8a7102bdbfcda0f1402e37504073`.
+- Built ARM64 runtime
+  `harbor.rcrumana.xyz/apps-private/vllm-glm53:compact-ab1102a-1`
+  `sha256:b8af0fdc7aeb46815e0cca981b8d0005f707b7efda9bcb4f2d8b62a63114d9d1`.
 - Base `ghcr.io/tonyd2wild/vllm-glm53-flash`
   `sha256:4def0ef644cb2e9814136dcffd5e385e21bc594f48f3b292234051904abe85a6`.
 - SparkInfer `3a437ab5168060e4d625f05e1625c04089f1ba37`, recipe's pinned patch.
@@ -41,6 +44,13 @@ weights. `GLM_TARGET_GRAPHS=c1` selects a separately measurable graph candidate.
 No network/package/source changes occur at serving startup. Abliteration is
 off for the initial stock-target quality baseline. This does not remove donor
 artifacts or change the previous serving image.
+
+Build-time CPU tests passed. While the old model remained loaded, the FP8
+writer matched its PyTorch reference and all six MXFP8 linear shapes matched
+eager output exactly under graph replay. Initial probes also encountered CUDA
+allocation failures (including the recurrent-state test before arithmetic);
+there were no serving-pod restarts or probe cgroup OOM events. Recurrent-state
+equivalence must be rerun with the old pair stopped before activating the pilot.
 
 Acceptance ladder:
 

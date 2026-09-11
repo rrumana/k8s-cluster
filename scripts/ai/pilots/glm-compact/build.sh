@@ -30,8 +30,10 @@ docker buildx build --builder glm-compact-build --platform linux/arm64 \
   -f /work/operator/Upstream.Dockerfile \
   -t harbor.rcrumana.xyz/apps-private/vllm-glm53:compact-base-ab1102a \
   --push /work/recipe
+base_digest="$(docker buildx imagetools inspect harbor.rcrumana.xyz/apps-private/vllm-glm53:compact-base-ab1102a --format '{{.Manifest.Digest}}')"
+[[ "$base_digest" =~ ^sha256:[a-f0-9]{64}$ ]]
 docker buildx build --builder glm-compact-build --platform linux/arm64 \
   --progress plain \
-  --build-arg BASE=harbor.rcrumana.xyz/apps-private/vllm-glm53:compact-base-ab1102a \
+  --build-arg "BASE=harbor.rcrumana.xyz/apps-private/vllm-glm53@$base_digest" \
   -f /work/operator/Dockerfile -t "$IMAGE" --push /work/recipe
 docker buildx imagetools inspect "$IMAGE"

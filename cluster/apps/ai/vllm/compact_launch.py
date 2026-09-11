@@ -67,6 +67,8 @@ def serving_args():
 
 
 def main():
+    if not os.environ.get("VLLM_API_KEY"):
+        raise ValueError("API credential required; refusing unauthenticated LAN serving")
     args = serving_args()
     for path, revision in (("MODEL_PATH", "MODEL_REVISION"), ("DRAFT_MODEL_PATH", "DRAFT_MODEL_REVISION")):
         verify_model(os.environ[path], os.environ[revision])

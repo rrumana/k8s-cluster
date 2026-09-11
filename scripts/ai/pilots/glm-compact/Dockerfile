@@ -10,5 +10,20 @@ RUN GLM53_SPINWAIT_MS=16 python3 /opt/glm53/patch_spinwait.py \
     && python3 /opt/glm53/patch_adaptive_k.py \
     && GLM53_DENSE_FP8=dense,kda python3 /opt/glm53/patch_dense_fp8.py \
     && python3 -m py_compile /usr/local/lib/python3.12/dist-packages/glm_decode_first_scheduler.py
+# Never log the API credential resolved from VLLM_API_KEY.
+RUN python3 - <<'PY'
+from pathlib import Path
+root = Path('/usr/local/lib/python3.12/dist-packages/vllm')
+paths = [root / 'entrypoints/serve/utils/api_utils.py', root / 'entrypoints/utils.py']
+anchor = '    non_default_args = get_non_default_args(args)\n    logger.info("non-default args: %s", non_default_args)'
+replacement = '    non_default_args = get_non_default_args(args)\n    if non_default_args.get("api_key"):\n        non_default_args["api_key"] = "<redacted>"\n    logger.info("non-default args: %s", non_default_args)'
+matches = [p for p in paths if p.is_file() and anchor in p.read_text()]
+assert len(matches) == 1, 'API logging source lock mismatch'
+p = matches[0]
+s = p.read_text()
+assert s.count(anchor) == 1
+p.write_text(s.replace(anchor, replacement))
+compile(p.read_text(), str(p), 'exec')
+PY
 LABEL org.opencontainers.image.source="https://github.com/coolbho3k/GLM-5.3-Flash-NVFP4-DFlash2-2x-DGX-Spark" \
       org.opencontainers.image.revision="ab1102a8fd2c8a7102bdbfcda0f1402e37504073"
