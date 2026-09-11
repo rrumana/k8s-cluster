@@ -21,7 +21,7 @@ spec:
       annotations:
         linkerd.io/inject: enabled
         config.linkerd.io/skip-outbound-ports: "6379"
-        media.rcrumana.xyz/identity-config-revision: "2026-09-04-weekly-integrity-checks"
+        media.rcrumana.xyz/identity-config-revision: "2026-09-11-spark-large-ml-models"
       labels:
         app: immich
         component: server
