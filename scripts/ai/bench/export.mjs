@@ -6,9 +6,19 @@ const [directory,destination]=process.argv.slice(2);
 if(!directory||!destination)throw new Error('Usage: export.mjs run-directory new-result-file.json');
 if(fs.statSync(directory).isFile()){
   const receipt=JSON.parse(fs.readFileSync(directory,'utf8'));
-  if(!(receipt.result&&receipt.target_prompt_tokens)&&!(receipt.images&&typeof receipt.pass==='boolean'))throw new Error('Not a standalone capacity/vision receipt');
-  const {events,request,...clean}=receipt;
-  if(receipt.result){const {events,request,...result}=receipt.result;clean.result=result;}
+  const booleanPass=typeof receipt.pass==='boolean';
+  const capacity=receipt.result&&receipt.target_prompt_tokens;
+  const vision=receipt.images&&booleanPass;
+  const quality=receipt.actual_prompt_tokens&&receipt.expected&&receipt.usage&&booleanPass;
+  const shared=receipt.total_prompt_tokens&&Number.isFinite(receipt.common_decode_overlap_ms)&&Array.isArray(receipt.results)&&Array.isArray(receipt.samples)&&booleanPass;
+  const tool=typeof receipt.callPass==='boolean'&&typeof receipt.answerPass==='boolean'&&receipt.first&&booleanPass;
+  if(!capacity&&!vision&&!quality&&!shared&&!tool)throw new Error('Not a recognized standalone benchmark receipt');
+  function strip(value){
+    if(Array.isArray(value))return value.map(strip);
+    if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).filter(([k])=>!['events','request'].includes(k)).map(([k,v])=>[k,strip(v)]));
+    return value;
+  }
+  const clean=strip(receipt);
   fs.writeFileSync(destination,JSON.stringify(clean,null,2)+'\n',{flag:'wx'});
   console.log(`Exported standalone receipt to ${destination}`);
   process.exit(0);

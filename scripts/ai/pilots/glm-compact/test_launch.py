@@ -44,6 +44,18 @@ class LaunchTests(unittest.TestCase):
         config = json.loads(args[args.index("--compilation-config") + 1])
         self.assertEqual(config["cudagraph_capture_sizes"], [8])
 
+    def test_adaptive_small_graphs(self):
+        args = self.args(GLM_TARGET_GRAPHS="adaptive-small")
+        config = json.loads(args[args.index("--compilation-config") + 1])
+        self.assertEqual(config["cudagraph_capture_sizes"], [3, 5, 8])
+        self.assertEqual(config["max_cudagraph_capture_size"], 8)
+        # Mirror the upstream round-up/filter logic: all C1 K=2/4/7 shapes,
+        # plus the rounded C2 K=2 shape; no broad target graph allocation.
+        shapes = {( ((n+q-1)//q)*q, (n+q-1)//q, q)
+                  for n in config["cudagraph_capture_sizes"] for q in [3, 5, 8]
+                  if ((n+q-1)//q)*q <= config["max_cudagraph_capture_size"]}
+        self.assertEqual(shapes, {(3, 1, 3), (5, 1, 5), (8, 1, 8), (6, 2, 3)})
+
     def test_reject_unqualified_profiles(self):
         for changes in ({"ABLIT": "1"}, {"GLM_MAX_SEQS": "7"},
                         {"GLM_BATCH_TOKENS": "0"}, {"DRAFT_MODEL_REVISION": "wrong"},

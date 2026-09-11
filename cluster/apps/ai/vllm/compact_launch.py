@@ -25,11 +25,17 @@ def serving_args():
     if os.environ.get("DRAFT_MODEL_REVISION") != DRAFT_REV:
         raise ValueError("Compact pilot requires pinned MXFP8 draft")
     target_graphs = os.environ.get("GLM_TARGET_GRAPHS", "off")
-    if target_graphs not in ("off", "c1"):
+    if target_graphs not in ("off", "c1", "adaptive-small"):
         raise ValueError("Unqualified target graph scope")
+    # The fixed-K recipe captures only 8 query tokens. Adaptive K=2/4 needs
+    # 3/5-token shapes too. Rounding also captures a two-request K=2 shape
+    # (6 tokens); larger concurrent batches remain eager.
+    capture_sizes = [3, 5, 8] if target_graphs == "adaptive-small" else [8]
     graph_args = (["--enforce-eager"] if target_graphs == "off" else [
         "--compilation-config",
-        '{"mode":"NONE","cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[8],"max_cudagraph_capture_size":8}',
+        json.dumps({"mode": "NONE", "cudagraph_mode": "FULL_DECODE_ONLY",
+                    "cudagraph_capture_sizes": capture_sizes,
+                    "max_cudagraph_capture_size": 8}),
     ])
     speculation = {
         "method": "dflash", "model": os.environ["DRAFT_MODEL_PATH"],

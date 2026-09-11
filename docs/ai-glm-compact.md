@@ -92,3 +92,32 @@ long-context qualification nor proof that future GPU companions fit.
 
 The next candidate enables selective C1 target graphs, keeping the same cache,
 weights, scheduler and reasoning controls. GitOps rollout: `8914596`.
+
+## Fixed-seven-token C1 graph candidate
+
+Same 2,275,167-token pool. Target captured one graph, drafter eleven; reported
+capture memory 0.20/0.23 GiB. All requests completed without restarts/truncation.
+
+| Repeat | C1 native output | C1 task wall time | C4 native output | C4 task wall time |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 2,440 | 97.629 s | 2,203 | 47.232 s |
+| 2 | 2,222 | 87.259 s | 2,095 | 41.177 s |
+
+15/16 exact JSON passes: C1 repeat 1 incorrectly allowed two API replicas on
+the same node. The model-choice arithmetic error recurred at C1 repeat 2.
+Higher reasoning is not an assumed fix: a separate two-question/two-repeat
+high-effort spot-check also had a placement failure and an arithmetic failure.
+These observations need more qualification before claiming preserved accuracy.
+
+Source inspection found that target capture size `[8]` covers fixed K=7 but
+not adaptive K=2/4: rounding 8 up to their 3/5-token query lengths exceeds the
+eight-token capture limit. The next `adaptive-small` profile uses `[3,5,8]`,
+which produces C1 graphs for all three K values plus a small C2/K=2 graph via
+rounding to six tokens. Drafter graph coverage stays independent at C1–C6.
+No additional weight quantization is enabled.
+
+Supporting front-end change `7ab5983`: LiteLLM timeout 1800 s, OpenWebUI 1860 s,
+and its ingress backend inactivity timeout 1860 s. External tool timeout stays
+600 s. Removed the ineffective per-Ingress `timeout-client` annotation, which
+is [global-only in HAProxy Ingress](https://haproxy-ingress.github.io/docs/configuration/keys/#timeout).
+Cold near-1M prefill can exceed the previous 600-second limit.
