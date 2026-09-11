@@ -310,3 +310,40 @@ priming ladder a third time. The full cold test still requires >=2M native
 prompt tokens, exact initial JSON answers from all four requests, positive
 common decode overlap and zero preemptions. Forced continuation is excluded
 from meaningful output/accuracy claims.
+
+## Corrected live throughput policy (`8b31d16`)
+
+Both new pods and their PID 1 environments were checked directly:
+`GLM_ADAPTIVE_PREFILL_CONFIG=/tuning/prefill.json`, selecting
+`throughput-mixed-v1`. This fixes the duplicate-variable mistake. Cache/image/
+precision remain unchanged. All 32 matched low-effort requests completed:
+
+| Repeat | C1 native output | C1 task wall time | C4 native output | C4 task wall time |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 2,066 | 76.962 s | 2,245 | 45.178 s |
+| 2 | 2,232 | 83.737 s | 2,170 | 49.600 s |
+
+Mean times are 80.350 s at C1 (-7.1% versus fresh control) and 47.389 s at C4
+(-17.7%). Mean native output is 2,149 / 2,207.5 (-2.8% / +2.2%). The C4 repeat-2
+JSON batch encountered new-shape JIT compilation (`_pack_dcp_topk_candidates_triton_kernel`
+and `_gumbel_sample_kernel`); that latency is retained, not removed to improve
+the score. Do not label this two-repeat mean fully warmed steady-state speed.
+Retokenized reasoning/final channels: C1 233/1817 and 371/1845; C4 283/1946 and
+235/1919. [Full receipts](benchmarks/2026-09-11/glm-compact/throughput.json).
+
+16/16 exact JSON checks passed, no truncations. The prose model-choice question
+again produced incorrect 260/325 arithmetic in **both repeat-2 conditions**,
+while repeat 1 was correct at C1/C4. Arithmetic remains an observed low-effort
+weakness, not a resolved issue. An additional check of the unchanged **high**
+service default will be reported separately; it cannot erase these low-effort
+failures or establish general intelligence parity.
+
+Short-run minimum MemAvailable: 10.54 / 12.10 GiB. Swap-out zero / 180 KiB;
+swap-in 25.68 / 3.39 MiB; memory PSI full avg10 at most 0.42% / 0.12%.
+
+The small cold 4K/64K admission gate **passed**, including both initial JSON
+answers and **13.46 seconds of common decode overlap**. This is behavioral
+evidence of improved mixed admission, not a 2M capacity claim. See
+[admission receipt](benchmarks/2026-09-11/glm-compact/throughput-admission.json).
+The full cold 31,908 / 509,997 / 509,997 / 989,949-token test is now running,
+with 4096 forced output tokens per request and no sequential priming.
