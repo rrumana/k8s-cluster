@@ -101,6 +101,15 @@ larger per-agent cap. The longer forced-output phase gives all four requests
 time to finish any uncached prompt suffix and overlap in decode. It is a
 residency stress test, **not** a verbosity, throughput, or accuracy score.
 
+The first mixed test exposed admission starvation with the upstream interactive
+512-token / four-step prefill cadence: one decoder finished before all long
+prefills completed. The follow-up uses an aggregate 7,168-token mixed packet
+every step, within the unchanged global batch ceiling. `GLM_ADAPTIVE_PREFILL_CONFIG`
+points to the GitOps-mounted `/tuning/prefill.json`; verify the runtime reload log
+before testing a hot policy change. This favors long-agent admission over smooth
+decode latency while cold large prompts coexist. It does not change speculative
+verification's independent `adaptive-k.json` policy.
+
 Keep the previous image/models and GitOps history available. Never run two
 target TP pairs at once, and do not increase cache until hosts OOM. Possible
 next candidates are selective C1 graphs, dense FP8 and/or NVFP4 target weights;

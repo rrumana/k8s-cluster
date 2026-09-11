@@ -223,5 +223,34 @@ total 1114, with low reasoning enabled. End-to-end times were 34.64 s and
 These are cold request timings, not the misleading finished-prompt/10-second
 rates printed by the engine logger. Individual quality receipts are retained
 alongside the short benchmark. The second independent 509,977-token fixture
-also passed, in 359.96 s. The 989,965-token fixture is processing; actual
-common decode overlap remains outstanding.
+also passed, in 359.96 s. The 989,965-token fixture passed exactly in 725.97 s
+(723.25 s to first token). Thus all four individual low-reasoning quality
+checks passed; this remains a narrow synthetic retrieval check, not a general
+long-context coding accuracy claim.
+
+### Shared test failed qualification: mixed-prefill starvation
+
+The subsequent four-request/2048-forced-token phase did **not** qualify shared
+residency. A request completed while other long contexts were still prefilling,
+so there could no longer be a positive all-four decode overlap. The operator
+stopped this known-failing attempt with SIGINT, preserving the
+[runtime evidence](benchmarks/2026-09-11/glm-compact/final-shared-aborted.json).
+The engine returned to zero running requests and zero preemptions; no OOM or
+serving restart occurred. A startup figure and four admitted requests are not
+substitutes for the required common decode interval.
+
+Source inspection identified a mixed-workload bottleneck: the recipe's adaptive
+prefill scheduler defaults to an aggregate 512-token packet every four steps
+with one/two decoders (shorter intervals at higher concurrency). This strongly
+favors existing decode streams; inactive prefix-cache reuse was also incomplete
+after sequential priming. The 990K quality pass and memory allocation are not
+the failure here.
+
+The bounded follow-up keeps the same image, weights, FP32 state, adaptive
+verification, graph shapes and 9.5 GiB cache. It raises mixed-prefill allowance
+to 7,168 tokens each step, still subject to the existing overall 7,168-token
+batch limit. Pure prefill remains uncapped within that batch limit. A mounted
+`prefill.json` makes subsequent scheduler policy changes hot-reloadable; this
+first environment/launcher change requires a paired rollout. Expect larger
+decode latency spikes during cold long-prefill mixtures in exchange for faster
+agent admission. Matched speed and actual shared residency must be rechecked.

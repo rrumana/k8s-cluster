@@ -44,7 +44,10 @@ try{
   results=await Promise.all(fixtures.map(async(fixture,i)=>{
     const start_ms=performance.now()-epoch;
     const result=await stream(base,key,{model:model.id,messages:fixture.messages,...effort,temperature:0,top_p:1,max_tokens:holdTokens,min_tokens:holdTokens,ignore_eos:true,stream:true,stream_options:{include_usage:true}},1800000);
-    return {agent:i,start_ms,...trim(result)};
+    const record={agent:i,start_ms,...trim(result)};
+    write(`resident-${i}`,record);
+    console.log(JSON.stringify({phase:'resident-complete',agent:i,ttft_s:result.ttft_ms/1000,elapsed_s:result.elapsed_ms/1000,tokens:result.usage.completion_tokens}));
+    return record;
   }));
 }finally{sampling=false;await observer;}
 const after=await metrics();samples.push(after);

@@ -28,6 +28,8 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(value("--decode-context-parallel-size"), "2")
         self.assertEqual(value("--kv-cache-memory-bytes"), "8589934592")
         self.assertEqual(value("--max-model-len"), "1000000")
+        self.assertEqual(value("--prefill-schedule-interval"), "1")
+        self.assertEqual(value("--long-prefill-token-threshold"), "7168")
         spec = json.loads(value("--speculative-config"))
         self.assertEqual(spec["quantization"], "modelopt_mxfp8")
         self.assertEqual(spec["draft_tensor_parallel_size"], 2)

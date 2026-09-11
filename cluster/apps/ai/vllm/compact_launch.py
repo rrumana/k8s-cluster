@@ -66,7 +66,9 @@ def serving_args():
         "--enable-prefix-caching", "--no-enable-flashinfer-autotune",
         *graph_args, "--speculative-config", json.dumps(speculation),
         "--scheduler-cls", "glm_decode_first_scheduler.AdaptiveDecodeFirstScheduler",
-        "--prefill-schedule-interval", "4", "--long-prefill-token-threshold", "512",
+        # Mixed long contexts must make progress alongside existing decoders.
+        # The former 512-token / four-step policy starved new large agents.
+        "--prefill-schedule-interval", "1", "--long-prefill-token-threshold", "7168",
         "--tool-call-parser", "glm47", "--enable-auto-tool-choice",
         "--reasoning-parser", "glm45",
         "--default-chat-template-kwargs", '{"enable_thinking":true,"reasoning_effort":"high"}',
