@@ -31,7 +31,7 @@ spec:
       containers:
         - name: vllm
           # Pinned compact FP8/DCP2 pilot; previous serving image retained.
-          image: harbor.rcrumana.xyz/apps-private/vllm-glm53:compact-ab1102a-3@sha256:981504e3203b7212e118b64649860dea17cbaa065f82f45206bdaf09c73caad3
+          image: harbor.rcrumana.xyz/apps-private/vllm-glm53:compact-ab1102a-4@sha256:eddf8c8d8b835eeaeae9e3005f6a6e9e787a1e65f9c30d7954c6e0eac94c107f
           command: [python3, -S, /launcher/compact_launch.py]
           securityContext:
             # Temporary, explicit RDMA pilot exception: host verbs device access.
@@ -45,7 +45,7 @@ spec:
             - {name: SERVING_ROLE, value: glm}
             - {name: NODE_RANK, value: "1"}
             # Change identically on BOTH ranks for runtime/profile-only changes.
-            - {name: PAIR_GENERATION, value: "compact-fp8-legacy-writer-20260911-11"}
+            - {name: PAIR_GENERATION, value: "compact-fp8-transplant-20260911-12"}
             - {name: GLM_SPECULATION, value: "dflash"}
             - {name: GLM_FP8_WRITER, value: "legacy"}
             - {name: GLM_ADAPTIVE_PREFILL_CONFIG, value: /tuning/prefill.json}
@@ -118,7 +118,7 @@ spec:
             # An absent, immutable path prevents stale cache overrides.
             - {name: GLM53_ADAPTIVE_K_FILE, value: /tuning/adaptive-k.json}
             - {name: GLM53_DENSE_FP8, value: "off"}
-            - {name: ABLIT, value: "0"}
+            - {name: ABLIT, value: "1"}
             - {name: ABLIT_METHOD, value: transplant}
             - {name: ABLIT_DIR, value: /ablit}
             - {name: ABLIT_LAYERS, value: "15-45"}

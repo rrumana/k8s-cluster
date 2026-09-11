@@ -13,8 +13,19 @@ Current follow-up adds **legacy CUDA writer rounding in compact storage**:
 `sha256:981504e3203b7212e118b64649860dea17cbaa065f82f45206bdaf09c73caad3`.
 Build only this small derived layer with `build-writer-compat.sh` inside the
 helper after copying this directory to `/work/operator`. The GPU helper test
-passed all 12 exact-byte / graph-replay checks; full-model quality is pending.
+passed all 12 exact-byte / graph-replay checks; full-model diagnostic achieved
+9/12 exact JSON, with all four model-choice final calculations correct. Remaining
+placement/formatting errors mean it is not fully qualified.
 The native writer remains an explicit rollback option in the same image.
+
+Candidate K restores the pinned control's transplant with `ABLIT=1`, while
+retaining J's other settings. Image `compact-ab1102a-4`, ARM64 digest
+`sha256:eddf8c8d8b835eeaeae9e3005f6a6e9e787a1e65f9c30d7954c6e0eac94c107f`.
+`build-transplant.sh` builds a small derived layer using the pinned Mia checkout;
+its unchanged load hooks and license are baked into the image. The launcher
+hash-validates existing donor artifacts and rejects unsupported modes/ranges.
+Runtime edited-layer verification and the matched short benchmark are required
+before considering a new long/shared test. No new model download is needed.
 
 The **target-only correctness diagnostic** (`GLM_SPECULATION=off`, target graphs
 off, compact replay off and draft graphs off) also retained correctness failures

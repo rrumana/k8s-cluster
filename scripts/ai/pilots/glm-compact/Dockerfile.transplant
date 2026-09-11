@@ -1,0 +1,18 @@
+# Keep candidate J's cache and kernels; restore the pinned control's transplant.
+FROM harbor.rcrumana.xyz/apps-private/vllm-glm53:compact-ab1102a-3@sha256:981504e3203b7212e118b64649860dea17cbaa065f82f45206bdaf09c73caad3
+COPY --from=mia overlay/ablit_runtime.py overlay/patch_ablit.py /opt/glm53/
+COPY --from=mia LICENSE /opt/glm53/MiaAI-Lab-LICENSE
+# The pinned patcher refuses changed/ambiguous source anchors. No startup patch
+# or network fetch is needed; hooks are inert unless the launcher enables ABLIT.
+RUN python3 /opt/glm53/patch_ablit.py && python3 - <<'PY'
+from pathlib import Path
+root = Path('/usr/local/lib/python3.12/dist-packages/vllm/models/glm5next/nvidia')
+for name in ('model.py', 'mtp.py'):
+    source = (root / name).read_text()
+    assert source.count('_glm53_ablit_maybe_apply(self)  # ABLIT-HOOK') == 1, name
+    compile(source, name, 'exec')
+compile((root / 'glm53_ablit.py').read_text(), 'glm53_ablit.py', 'exec')
+print('Pinned transplant hooks installed once in target and checkpoint MTP')
+PY
+LABEL org.opencontainers.image.ablit-source="https://github.com/MiaAI-Lab/GLM-5.3-Flash-EXL3-2x-DGX-Sparks" \
+      org.opencontainers.image.ablit-revision="1caea9a10b26ae93b88d08e82d1e7abb0dc45a42"

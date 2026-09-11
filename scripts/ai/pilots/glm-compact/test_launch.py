@@ -57,6 +57,16 @@ class LaunchTests(unittest.TestCase):
     def test_writer_selection_does_not_change_cache_or_serving_geometry(self):
         self.assertEqual(self.args(GLM_FP8_WRITER="native"), self.args(GLM_FP8_WRITER="legacy"))
 
+    def test_transplant_keeps_serving_geometry_and_rejects_other_modes(self):
+        transplant = dict(ABLIT="1", ABLIT_METHOD="transplant", ABLIT_LAYERS="15-45",
+                          ABLIT_INCLUDE_MTP="1", ABLIT_DIR="/ablit")
+        self.assertEqual(self.args(), self.args(**transplant))
+        for invalid in ({"ABLIT_METHOD": "auto"}, {"ABLIT_LAYERS": "0-45"},
+                        {"ABLIT_INCLUDE_MTP": "0"}, {"ABLIT_DIR": "/unvalidated"},
+                        {"ABLIT": "true"}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.args(**(transplant | invalid))
+
     def test_target_only_diagnostic(self):
         args = self.args(GLM_SPECULATION="off")
         self.assertNotIn("--speculative-config", args)

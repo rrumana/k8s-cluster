@@ -135,8 +135,9 @@ head was 0.36 GiB. Still 2,275,167 shared pool tokens.
 
 16/16 exact JSON passes, no truncations/restarts; model-choice arithmetic was
 correct in three of four conditions, but C1 repeat 2 still gave 260/325 rather
-than 250/312.5. Existing pre-transplant Mia receipts also got that arithmetic
-right, so transplant removal alone is not a sufficient explanation.
+than 250/312.5. Historical pre-transplant Mia receipts covered only repeat 1,
+not the recurring repeat-2 failure. Transplant removal remains a confound
+against the fresh abliterated control; those receipts do not isolate it.
 
 The next diagnostic restores FP32 recurrent backing state while retaining
 compact replay, FP8 attention/indexer cache, DCP2 and adaptive-small graphs.
@@ -498,3 +499,43 @@ EXL3 weights, FP32 recurrent state, adaptive speculation/graphs, DCP2, 1M cap,
 overhead still need full-serving measurement. Start with the same failure-prone
 short subset at low/high effort; do not repeat the 2M test until justified by
 quality results. This is a hypothesis test, not an asserted accuracy fix.
+
+### Legacy-writer result and matched-transplant follow-up
+
+Candidate J completed its four-case diagnostic at C1, low/high reasoning and
+two repeats, 05:33:44–05:36:06 UTC. No requests truncated and neither serving
+pod restarted. Results are in `legacy-writer.json` / `legacy-writer-hosts.json`.
+
+| Profile / repeat | Output tokens | Four-task wall time | Exact JSON |
+| --- | ---: | ---: | ---: |
+| low / 1 | 777 | 26.848 s | 2/3 |
+| low / 2 | 759 | 23.970 s | 3/3 |
+| high / 1 | 1,381 | 43.929 s | 2/3 |
+| high / 2 | 1,426 | 45.792 s | 2/3 |
+
+All four model-choice final answers now have correct 250/312.5 and 240/252.6
+arithmetic, but this does not establish a general accuracy fix. Low repeat 1
+wrongly calls a feasible placement impossible. Both high placement responses
+emit correct JSON followed by more reasoning and a second JSON object, failing
+the requested output contract. Some reasoning still contains arithmetic errors,
+and high repeat 2 prose reverses the models' relative throughput/output lengths
+in one explanatory sentence. Retain these failures; do not trim the responses
+to recover a passing JSON score. No full-corpus or long-context qualification
+was run for J. Minimum MemAvailable was 10.819/12.710 GiB; actual MemFree after
+scoped model-cache advice was 9.893/11.411 GiB. No swap-out during this interval.
+
+Candidate K changes only the target transplant relative to J (plus its
+fail-closed launcher and baked hooks). It restores the same pinned donor used
+by the fresh old control: layers 15–45 from donor revision
+`f75389c0919bd6d3abd4f08c7a0f22545edc95d7`, validated by the existing full-payload
+SHA256 manifest checker before serving. The unchanged Mia runtime/patcher is
+copied at image build from revision `1caea9a10b26ae93b88d08e82d1e7abb0dc45a42`;
+both unique source anchors and Python compilation passed. The launcher accepts
+only explicit transplant mode, the fixed layer range and `/ablit` path; ten
+offline launcher tests pass. Actual edited-layer reports remain a runtime gate.
+
+Image `compact-ab1102a-4`, ARM64 digest
+`sha256:eddf8c8d8b835eeaeae9e3005f6a6e9e787a1e65f9c30d7954c6e0eac94c107f`.
+Legacy writer, 9.5 GiB KV/rank, FP32 state, adaptive verification/graphs,
+throughput-mixed prefill and 1M per-request cap are unchanged. This is a
+matched-weight hypothesis test, not a claim that abliteration improves accuracy.

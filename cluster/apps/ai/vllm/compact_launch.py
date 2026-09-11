@@ -1,6 +1,6 @@
 """Pinned compact FP8/DCP2 GLM pilot; reuse existing fabric/model safeguards.
 
-No source patching or downloads at startup. Stock EXL3 target, MXFP8 drafter.
+No source patching or downloads at startup. EXL3 target, MXFP8 drafter.
 """
 import hashlib
 import json
@@ -16,8 +16,7 @@ DRAFT_REV = "610aa967a92bfeb97e3d848dcb8693553e8b6a55"
 
 
 def serving_args():
-    if os.environ.get("ABLIT", "0") != "0":
-        raise ValueError("Compact pilot initially requires stock target weights")
+    validate_transplant_mode()
     state_dtype = os.environ.get("GLM53_KDA_STATE_DTYPE", "float16")
     if os.environ.get("GLM_FP8_WRITER", "native") not in ("native", "legacy"):
         raise ValueError("Unqualified FP8 writer mode")
@@ -93,10 +92,27 @@ def serving_args():
     return args
 
 
+def validate_transplant_mode():
+    enabled = os.environ.get("ABLIT", "0")
+    if enabled not in ("0", "1"):
+        raise ValueError("ABLIT must be explicitly 0 or 1")
+    if enabled == "1" and (
+        os.environ.get("ABLIT_METHOD") != "transplant"
+        or os.environ.get("ABLIT_LAYERS") != "15-45"
+        or os.environ.get("ABLIT_INCLUDE_MTP") != "1"
+        or os.environ.get("ABLIT_DIR") != "/ablit"
+    ):
+        raise ValueError("Only the pinned, validated L15-45 transplant is supported")
+
+
 def main():
     if not os.environ.get("VLLM_API_KEY"):
         raise ValueError("API credential required; refusing unauthenticated LAN serving")
     args = serving_args()
+    if os.environ.get("ABLIT", "0") == "1":
+        from verify_ablit import validate
+        validate(Path(os.environ["ABLIT_DIR"]) / "transplant")
+        print("Pinned GLM transplant payload hashes verified", flush=True)
     for path, revision in (("MODEL_PATH", "MODEL_REVISION"), ("DRAFT_MODEL_PATH", "DRAFT_MODEL_REVISION")):
         verify_model(os.environ[path], os.environ[revision])
     quant = json.loads((Path(os.environ["DRAFT_MODEL_PATH"]) / "hf_quant_config.json").read_text())
@@ -106,10 +122,14 @@ def main():
     configure_fabric()
     generation = ":".join((RECIPE, hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                            os.environ["PAIR_GENERATION"], os.environ["MODEL_REVISION"], DRAFT_REV,
-                           os.environ.get("GLM53_KDA_STATE_DTYPE", "float16")))
+                           os.environ.get("GLM53_KDA_STATE_DTYPE", "float16"),
+                           os.environ.get("ABLIT", "0"),
+                           os.environ.get("GLM_FP8_WRITER", "native")))
     print("Waiting for matching compact GLM peer on private fabric", flush=True)
     synchronize(os.environ["NODE_RANK"], "192.168.100.10", "192.168.100.11", generation)
-    print("Starting compact FP8/DCP2 engine; stock target weights", flush=True)
+    print("Starting compact FP8/DCP2 engine; " +
+          ("pinned transplant enabled" if os.environ.get("ABLIT", "0") == "1"
+           else "stock target weights"), flush=True)
     os.execvp(args[0], args)
 
 
