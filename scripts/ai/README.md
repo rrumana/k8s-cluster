@@ -30,6 +30,15 @@ retired on 2026-09-11. Their implementations remain in Git history; model
 files and benchmark receipts were retained. OpenWebUI now bypasses embedding
 and retrieval rather than calling the retired endpoints.
 
+For a coordinated GLM recovery, change `PAIR_GENERATION` identically in both
+rank manifests and reconcile the pair. Restarting the two Deployments
+independently with the same generation can let a new rank pass the startup
+barrier with the old peer just before that peer is replaced. The replacement
+then waits for a barrier the surviving rank has already left. Startup probe
+connection refusals alone are expected while weights/graphs load; verify both
+ranks have logged entry into the engine, not just one loading tensors while
+the other remains at the pairing barrier.
+
 The derived image retains the pinned Mia source's `LICENSE` and `LICENSE.MIT`
 under `/opt/glm53/source-notices/`. Upstream dependencies and model weights
 retain their own licensing terms; the wrapper does not relicense them.

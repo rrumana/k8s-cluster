@@ -114,9 +114,14 @@ the operator observed available memory reaching zero on spark-2. Its last
 Kubernetes lease renewal was 10:09:52 PDT; SSH banner exchange, container exec,
 and metrics requests subsequently timed out while ping continued to work.
 The operator also reported continued job progress after resuming work.
-Memory exhaustion is suspected, not confirmed by recovered kernel logs.
-Spark-2 was temporarily cordoned for recovery; the operator took responsibility
-for restarting it. Verify node health before explicitly uncordoning it.
+After the restart, previous-boot kernel logs confirmed repeated NVIDIA
+`NV_ERR_NO_MEMORY` allocation failures at 10:09:18–10:09:49 and again at
+10:15:58. `NvmlTaskRunner` and `gpu-feature-dis` were reported blocked for
+122 seconds, subsequently increasing past 600 seconds. This establishes GPU
+allocation failures and stuck management tasks during the incident, not the
+identity of the allocating application or a proven driver deadlock mechanism.
+Spark-2 was temporarily cordoned for recovery. The operator restarted it;
+subsequent checks found SSH working and the node Ready and uncordoned.
 
 The accepted baseline is the existing GitOps configuration, not the temporary
 triple-digit job-concurrency overrides. This burn-in does **not** establish
