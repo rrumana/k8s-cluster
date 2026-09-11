@@ -77,7 +77,8 @@ spec:
               cpu: "250m"
               nvidia.com/gpu: "1"
             limits:
-              memory: "4Gi"
+              # Combined GLM/Jellyfin/large-model Immich stress-test ceiling.
+              memory: "8Gi"
               cpu: "4"
               nvidia.com/gpu: "1"
           startupProbe:
