@@ -6,7 +6,8 @@ model_list:
       model: openai/GLM-5.3-Flash
       api_base: http://vllm-glm.ai.svc.cluster.local:8000/v1
       api_key: os.environ/VLLM_API_KEY
-      timeout: 600
+      # Cold near-1M prefill can exceed ten minutes on the dual-Spark pair.
+      timeout: 1800
       # This custom OpenAI-compatible model supports effort, but LiteLLM's
       # provider catalog does not recognize it. Forward rather than drop it.
       allowed_openai_params: [reasoning_effort]

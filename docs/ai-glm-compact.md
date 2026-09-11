@@ -31,7 +31,7 @@ The new distributed revision-retrieval fixture also passed at 32,000 input
 tokens on this control. That quality-only check overlapped image preparation;
 its timing is not used as a speed comparison.
 
-## Initial compact candidate (not yet qualified)
+## Compact eager candidate (aggregate residency not yet qualified)
 
 [Pinned pilot/build details](../scripts/ai/pilots/glm-compact/README.md).
 EXL3 target unchanged on disk; abliteration off for stock-target comparison.
@@ -59,3 +59,36 @@ Acceptance requires measured pool size, repeated matched timing/volume/answer
 checks, long-context quality, four simultaneously active ~510K contexts with
 no KV preemptions, and post-load vision/tool checks. Cached results must be
 distinguished from cold prefill. Keep unsuccessful attempts in the record.
+
+The first compact boot reported **2,275,167 shared logical tokens**, 1,000,000
+per request, and 8 GiB KV/rank. Model loading reported 81.56 GiB/rank.
+Drafter graphs captured successfully (0.09 GiB reported on the head), adaptive
+verification enabled, and both pods became ready without restarts. The 32,000
+token revision-retrieval fixture passed exactly with low reasoning enabled.
+The first request compiled new kernels; its 26.32 s is not a warmed benchmark.
+
+Matched corpus results, still low reasoning, 4096 output cap, two repeats:
+
+| Repeat | C1 native output | C1 task wall time | C4 native output | C4 task wall time |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 2,286 | 109.789 s | 2,197 | 49.651 s |
+| 2 | 2,258 | 88.504 s | 2,125 | 41.673 s |
+
+The first repeat includes first-use compilation for additional shapes; keep it
+in the record but do not compare it as fully warmed steady-state performance.
+All 16 JSON checks passed, no truncations or serving restarts. Prose review
+found incorrect arithmetic on the model-choice question in **two of four**
+conditions (C1 repeat 2: 200+20+30=260; C4 repeat 1: =230). The old control got
+that calculation right in all four conditions. Some prose exceeded requested
+lengths or added unsupported incident details. These are real answer failures,
+not captured by the JSON score, and the small sample does not establish their
+cause or a general precision-related accuracy delta. Target weights also differ
+from the old abliterated control because this pilot starts without transplant.
+
+During the defined short-corpus observation interval, minimum OS MemAvailable
+was 10.35 GiB on Spark 1 and 11.54 GiB on Spark 2. No swap-out occurred; swap-in
+was 18.68/1.38 MiB, with memory PSI full avg10 at most 0.02%. This is neither
+long-context qualification nor proof that future GPU companions fit.
+
+The next candidate enables selective C1 target graphs, keeping the same cache,
+weights, scheduler and reasoning controls. GitOps rollout: `8914596`.

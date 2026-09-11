@@ -11,8 +11,9 @@ metadata:
     cert-manager.io/cluster-issuer: "letsencrypt-prod"
     haproxy-ingress.github.io/backend-protocol: "http"
     haproxy-ingress.github.io/ssl-redirect: "true"
-    haproxy-ingress.github.io/timeout-client: "600s"
-    haproxy-ingress.github.io/timeout-server: "600s"
+    # Cold long-context prefill may emit no response tokens for >10 minutes.
+    # timeout-client is global-only; do not pretend to override it per Ingress.
+    haproxy-ingress.github.io/timeout-server: "1860s"
 spec:
   ingressClassName: haproxy
   tls:

@@ -49,8 +49,10 @@ Build-time CPU tests passed. While the old model remained loaded, the FP8
 writer matched its PyTorch reference and all six MXFP8 linear shapes matched
 eager output exactly under graph replay. Initial probes also encountered CUDA
 allocation failures (including the recurrent-state test before arithmetic);
-there were no serving-pod restarts or probe cgroup OOM events. Recurrent-state
-equivalence must be rerun with the old pair stopped before activating the pilot.
+there were no serving-pod restarts or probe cgroup OOM events. With the old pair
+stopped, recurrent-state equivalence passed exactly across both tested steps
+(all six output/state max-absolute differences zero). Probe pods were removed
+before activating the compact pilot.
 
 Acceptance ladder:
 
