@@ -7,4 +7,4 @@ data:
   # to reload this GitOps policy without reloading model weights. Confirm the
   # reload log before measuring; kubelet propagation is not instantaneous.
   adaptive-k.json: |
-    {"mode":"ema","set":[2,4,7],"alpha":0.25,"margin":1.0,"min_steps":4,"saturate":"max"}
+    {"mode":"off","set":[2,4,7],"alpha":0.25,"margin":1.0,"min_steps":4,"saturate":"max"}

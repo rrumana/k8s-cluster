@@ -16,6 +16,8 @@ async function json(endpoint,body){const r=await fetch(base+endpoint,{method:bod
 async function metrics(){const r=await fetch(base+'/metrics',{headers,redirect:'error',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error(`metrics HTTP ${r.status}`);const text=await r.text();const out={at:new Date().toISOString()};for(const name of ['num_preemptions_total','num_requests_running','kv_cache_usage_perc']){const lines=text.split('\n').filter(s=>s.startsWith(`vllm:${name}{`));if(!lines.length)throw Error(`Missing ${name}`);out[name]=lines.reduce((v,s)=>v+Number(s.slice(s.lastIndexOf(' ')+1)),0);}return out;}
 const model=(await json('/v1/models')).data[0],effort=profile('low');
 const targets=(process.env.SHARED_CONTEXT_TARGETS||'510000,510000,510000,510000').split(',').map(Number);
+const holdTokens=Number(process.env.SHARED_HOLD_TOKENS||512);
+if(!Number.isSafeInteger(holdTokens)||holdTokens<512||holdTokens>4096)throw Error('Hold output must be 512..4096 tokens');
 if(targets.length!==4||targets.some(t=>!Number.isSafeInteger(t)||t<4096||t>995000)||targets.reduce((a,b)=>a+b,0)<2000512)throw Error('Require four valid targets with >=2M tokens after sizing tolerance');
 if(!Number.isSafeInteger(model.max_model_len)||targets.some(t=>t+4096>model.max_model_len))throw Error('Insufficient or missing per-request context');
 const fixtures=[],prewarm=[];
@@ -41,7 +43,7 @@ let results;
 try{
   results=await Promise.all(fixtures.map(async(fixture,i)=>{
     const start_ms=performance.now()-epoch;
-    const result=await stream(base,key,{model:model.id,messages:fixture.messages,...effort,temperature:0,top_p:1,max_tokens:512,min_tokens:512,ignore_eos:true,stream:true,stream_options:{include_usage:true}},1800000);
+    const result=await stream(base,key,{model:model.id,messages:fixture.messages,...effort,temperature:0,top_p:1,max_tokens:holdTokens,min_tokens:holdTokens,ignore_eos:true,stream:true,stream_options:{include_usage:true}},1800000);
     return {agent:i,start_ms,...trim(result)};
   }));
 }finally{sampling=false;await observer;}
@@ -49,8 +51,8 @@ const after=await metrics();samples.push(after);
 const total=results.reduce((n,r)=>n+r.usage.prompt_tokens,0);
 const overlap_ms=Math.min(...results.map(r=>r.start_ms+r.elapsed_ms))-Math.max(...results.map(r=>r.start_ms+r.ttft_ms));
 const preemptions=after.num_preemptions_total-before.num_preemptions_total;
-const pass=total>=2000000&&overlap_ms>0&&preemptions===0&&results.every(r=>r.ttft_ms!==null&&r.usage.completion_tokens===512);
-const receipt={tag,model:model.id,profile:'low',target_prompt_tokens:targets,note:'Sequential priming checks revision-retrieval quality. Warm C4 forces 512 output tokens solely to hold all contexts active; length finishes are expected, not quality passes. Positive common decode overlap means every request finished prefill before any completed.',pass,total_prompt_tokens:total,common_decode_overlap_ms:overlap_ms,preemptions,peak_running:Math.max(...samples.filter(s=>!s.error).map(s=>s.num_requests_running)),peak_cache_usage:Math.max(...samples.filter(s=>!s.error).map(s=>s.kv_cache_usage_perc)),results,samples};
+const pass=total>=2000000&&overlap_ms>0&&preemptions===0&&results.every(r=>r.ttft_ms!==null&&r.usage.completion_tokens===holdTokens);
+const receipt={tag,model:model.id,profile:'low',target_prompt_tokens:targets,forced_output_tokens_per_request:holdTokens,note:'Sequential priming checks revision-retrieval quality. Warm C4 forces output solely to hold all contexts active; length finishes are expected, not quality passes. Positive common decode overlap means every request finished prefill before any completed.',pass,total_prompt_tokens:total,common_decode_overlap_ms:overlap_ms,preemptions,peak_running:Math.max(...samples.filter(s=>!s.error).map(s=>s.num_requests_running)),peak_cache_usage:Math.max(...samples.filter(s=>!s.error).map(s=>s.kv_cache_usage_perc)),results,samples};
 write('shared-capacity',receipt);
 console.log(JSON.stringify({pass,total_prompt_tokens:total,common_decode_overlap_s:overlap_ms/1000,preemptions,peak_running:receipt.peak_running,peak_cache_usage:receipt.peak_cache_usage}));
 if(!pass)process.exitCode=1;

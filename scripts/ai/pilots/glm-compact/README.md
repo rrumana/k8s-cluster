@@ -93,6 +93,14 @@ Acceptance ladder:
 6. Vision/tool smoke, a paired restart, and memory/PSI/swap observations. No
    claim of Jellyfin/Immich coexistence until those actual loads are piloted.
 
+For simultaneous near-1M and shared-capacity qualification, use
+`SHARED_CONTEXT_TARGETS=32000,510000,510000,990000` and
+`SHARED_HOLD_TOKENS=2048` with `shared-capacity.mjs`. This keeps four independent
+contexts totaling about 2.042M native input tokens, while also testing the
+larger per-agent cap. The longer forced-output phase gives all four requests
+time to finish any uncached prompt suffix and overlap in decode. It is a
+residency stress test, **not** a verbosity, throughput, or accuracy score.
+
 Keep the previous image/models and GitOps history available. Never run two
 target TP pairs at once, and do not increase cache until hosts OOM. Possible
 next candidates are selective C1 graphs, dense FP8 and/or NVFP4 target weights;
