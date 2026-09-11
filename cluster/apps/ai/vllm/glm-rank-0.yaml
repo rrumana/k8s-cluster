@@ -4,7 +4,7 @@ kind: Deployment
 metadata:
   name: vllm-glm-rank-0
 spec:
-  replicas: 0
+  replicas: 1
   revisionHistoryLimit: 2
   strategy: {type: Recreate}
   selector:
