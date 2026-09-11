@@ -35,7 +35,12 @@ quality qualification. A targeted model page-cache release resolved a separate
 CUDA-process startup failure. Minimum available RAM in the final long test
 was 6.0 / 9.1 GiB on Spark 1 / 2. Vision and direct/gateway tools passed,
 including a fresh tool call after stress. Media coexistence testing was
-explicitly excluded by the user's final scope clarification.
+excluded from that tuning run. Subsequent Jellyfin/Immich migration and
+mixed-workload burn-in were accepted by the operator; additional extreme
+job-concurrency overrides later made spark-2 unresponsive. See the
+[media burn-in and overload notes](../scripts/media/spark/README.md#mixed-workload-burn-in-and-overload-boundary-2026-09-11-pdt).
+Simultaneous maximum-context inference and worst-case media load remain
+unqualified.
 The [previous Mia tuning results](ai-glm-tuning.md) and initial-cutover figures
 below are historical, not the current runtime configuration.
 
@@ -54,7 +59,7 @@ utilization were retained for that initial baseline, not the current tuning.
 | --- | --- | --- |
 | OpenWebUI v0.11.3 | 3 control nodes, 3 replicas, required anti-affinity, PDB minAvailable 2 | Public with Authentik; migration/Qdrant hooks, 3/3 readiness, and one-pod replacement passed |
 | LiteLLM | 2 control nodes | Existing master key and `llm-gateway:4000`; one GLM route; no redundant prompt cache |
-| GLM-5.3-Flash EXL3 + DFlash2 | rank 0 spark-1, rank 1 spark-2 | Compact FP8/DCP2 pilot, adaptive verification, 1M ceiling; shared-context qualification in progress; media coexistence unqualified |
+| GLM-5.3-Flash EXL3 + DFlash2 | rank 0 spark-1, rank 1 spark-2 | Compact FP8/DCP2, adaptive verification, 1M ceiling; shared-context quality checks failed; media burn-in accepted, extreme overload boundary observed |
 | Qwen3-Embedding-0.6B | spark-1 | Actual 1024-dimensional embedding tested; intentionally parked at zero |
 | Qwen3-Reranker-0.6B | spark-2 | Actual authenticated `/v1/rerank` tested; intentionally parked at zero |
 | Valkey AI | 3 control nodes, Sentinel quorum 2 | Dedicated password-protected tier; Ceph RBD AOF and Sentinel state |
