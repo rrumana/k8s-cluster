@@ -1,0 +1,87 @@
+"""Pinned compact FP8/DCP2 GLM pilot; reuse existing fabric/model safeguards.
+
+No source patching or downloads at startup. Stock EXL3 target, MXFP8 drafter.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import resource
+
+from launch import configure_fabric, glm_memory_args, verify_model
+from pair_barrier import synchronize
+
+RECIPE = "ab1102a8fd2c8a7102bdbfcda0f1402e37504073"
+DRAFT_REV = "610aa967a92bfeb97e3d848dcb8693553e8b6a55"
+
+
+def serving_args():
+    if os.environ.get("ABLIT", "0") != "0":
+        raise ValueError("Compact pilot initially requires stock target weights")
+    sequences = int(os.environ.get("GLM_MAX_SEQS", "6"))
+    batch = int(os.environ.get("GLM_BATCH_TOKENS", "7168"))
+    if not 1 <= sequences <= 6 or not 256 <= batch <= 8192:
+        raise ValueError("Unqualified concurrency or batch size")
+    if os.environ.get("DRAFT_MODEL_REVISION") != DRAFT_REV:
+        raise ValueError("Compact pilot requires pinned MXFP8 draft")
+    target_graphs = os.environ.get("GLM_TARGET_GRAPHS", "off")
+    if target_graphs not in ("off", "c1"):
+        raise ValueError("Unqualified target graph scope")
+    graph_args = (["--enforce-eager"] if target_graphs == "off" else [
+        "--compilation-config",
+        '{"mode":"NONE","cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[8],"max_cudagraph_capture_size":8}',
+    ])
+    speculation = {
+        "method": "dflash", "model": os.environ["DRAFT_MODEL_PATH"],
+        "num_speculative_tokens": 7, "draft_tensor_parallel_size": 2,
+        "quantization": "modelopt_mxfp8", "kv_cache_dtype": "auto",
+        "draft_sample_method": "probabilistic", "rejection_sample_method": "standard",
+    }
+    args = [
+        "vllm", "serve", os.environ["MODEL_PATH"],
+        "--served-model-name", "GLM-5.3-Flash",
+        "--host", os.environ["API_BIND_IP"], "--port", "8000",
+        "--tensor-parallel-size", "2", "--decode-context-parallel-size", "2",
+        "--distributed-executor-backend", "mp", "--nnodes", "2",
+        "--node-rank", os.environ["NODE_RANK"],
+        "--master-addr", "192.168.100.10", "--master-port", "25053",
+        "--gpu-memory-utilization", "0.82",
+        "--max-num-seqs", str(sequences), "--max-num-batched-tokens", str(batch),
+        "--block-size", "2048", "--quantization", "exl3",
+        "--kv-cache-dtype", "fp8_e4m3",
+        "--attention-backend", "FLASHINFER_MLA_SPARSE_SM120",
+        "--enable-prefix-caching", "--no-enable-flashinfer-autotune",
+        *graph_args, "--speculative-config", json.dumps(speculation),
+        "--scheduler-cls", "glm_decode_first_scheduler.AdaptiveDecodeFirstScheduler",
+        "--prefill-schedule-interval", "4", "--long-prefill-token-threshold", "512",
+        "--tool-call-parser", "glm47", "--enable-auto-tool-choice",
+        "--reasoning-parser", "glm45",
+        "--default-chat-template-kwargs", '{"enable_thinking":true,"reasoning_effort":"high"}',
+        "--chat-template", "/opt/glm53/chat_template.jinja",
+        "--skip-mm-profiling", "--limit-mm-per-prompt", '{"image":2,"video":0}',
+        *glm_memory_args(),
+    ]
+    if os.environ["NODE_RANK"] == "1":
+        args.append("--headless")
+    return args
+
+
+def main():
+    args = serving_args()
+    for path, revision in (("MODEL_PATH", "MODEL_REVISION"), ("DRAFT_MODEL_PATH", "DRAFT_MODEL_REVISION")):
+        verify_model(os.environ[path], os.environ[revision])
+    quant = json.loads((Path(os.environ["DRAFT_MODEL_PATH"]) / "hf_quant_config.json").read_text())
+    if (quant.get("quantization") or quant).get("quant_algo") != "MXFP8":
+        raise ValueError("Draft is not MXFP8")
+    resource.setrlimit(resource.RLIMIT_MEMLOCK, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
+    configure_fabric()
+    generation = ":".join((RECIPE, hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                           os.environ["PAIR_GENERATION"], os.environ["MODEL_REVISION"], DRAFT_REV))
+    print("Waiting for matching compact GLM peer on private fabric", flush=True)
+    synchronize(os.environ["NODE_RANK"], "192.168.100.10", "192.168.100.11", generation)
+    print("Starting compact FP8/DCP2 engine; stock target weights", flush=True)
+    os.execvp(args[0], args)
+
+
+if __name__ == "__main__":
+    main()

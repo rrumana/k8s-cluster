@@ -1,0 +1,65 @@
+# GLM compact-cache pilot
+
+User target: **at least 2,000,000 shared context tokens**, with a 512K or 1M
+per-agent maximum. A startup capacity estimate alone is not acceptance.
+
+Initial profile: stock EXL3 target, compact FP8 NoPE MLA/indexer, target TP2/DCP2,
+MXFP8 DFlash2 TP2 (draft DCP1), adaptive 2/4/7 verification, drafter-only C1–C6
+graphs, eager target, compact KDA replay, decode-first scheduling, 16 ms spin.
+Start with fixed 8 GiB KV/rank, 1,000,000 per-request cap, six sequences and a
+7,168-token batch. Adjust explicit cache bytes using measured pool/headroom.
+Do not automatically adopt upstream's 0.87 GPU memory utilization.
+
+Pins:
+
+- Recipe `coolbho3k/GLM-5.3-Flash-NVFP4-DFlash2-2x-DGX-Spark`
+  `ab1102a8fd2c8a7102bdbfcda0f1402e37504073`.
+- Base `ghcr.io/tonyd2wild/vllm-glm53-flash`
+  `sha256:4def0ef644cb2e9814136dcffd5e385e21bc594f48f3b292234051904abe85a6`.
+- SparkInfer `3a437ab5168060e4d625f05e1625c04089f1ba37`, recipe's pinned patch.
+- ExLlamaV3 `c5d9c657966ffeeaa9353f0cc899f18629da4a13`.
+- Existing EXL3 target `25a44fdbf16862a46b7cc9921142c6c81350af2f`.
+- MXFP8 draft `local-inference-lab/GLM-5.3-Flash-DFlash2-MXFP8`
+  `610aa967a92bfeb97e3d848dcb8693553e8b6a55`.
+  Its 1,284,719,240-byte tensor file is SHA256
+  `c033e03d47c7d5608596c8fc4e9336a1fe086eb781c08fe031be2bdea1614e58`.
+
+`download-draft.py` stages only the new snapshot on each Spark, verifies pinned
+size/hash, and writes a readiness marker last. It never modifies the BF16 draft.
+
+`builder-job.yaml` is an **operator-only**, temporary Docker-socket helper, not
+an Argo resource. The socket grants host-equivalent authority. BuildKit itself
+is limited to 6 GiB / four CPU equivalents and two compiler workers while old
+inference stays available. `build.sh` clones pinned source and builds/pushes the
+base and derived images. Registry credentials are a read-only secret mount and
+must never be logged. Delete the helper after finishing, and explicitly remove
+only its named `glm-compact-build` BuildKit builder when no build is running.
+
+The derived image bakes adaptive/spin/dense-constructor hooks, scheduler and
+chat template. **Dense FP8 remains off initially**; hooks alone do not quantize
+weights. `GLM_TARGET_GRAPHS=c1` selects a separately measurable graph candidate.
+No network/package/source changes occur at serving startup. Abliteration is
+off for the initial stock-target quality baseline. This does not remove donor
+artifacts or change the previous serving image.
+
+Acceptance ladder:
+
+1. Local launcher/benchmark tests and upstream image self-tests.
+2. Digest-pinned paired GitOps rollout; healthy API, no OOM/restarts, actual KV
+   pool sufficient for at least 2M plus output/block rounding.
+3. Same eight-question low-reasoning C1/C4 corpus, repeated promising profiles;
+   report native output volume and wall time, not decode speed alone.
+4. `context-quality.mjs`: revision retrieval/arithmetic across the context at
+   32K, then long lengths. Exact JSON required, reasoning remains enabled.
+5. `shared-capacity.mjs`: four distinct ~510K prompts are primed one by one,
+   each passing the quality question. A warm C4 phase then forces 512 output
+   tokens to keep contexts active. Require >=2M native prompt tokens, a
+   positive common interval after all four first tokens and before any finish,
+   and no KV preemptions. Forced-length output is **not** an accuracy result.
+6. Vision/tool smoke, a paired restart, and memory/PSI/swap observations. No
+   claim of Jellyfin/Immich coexistence until those actual loads are piloted.
+
+Keep the previous image/models and GitOps history available. Never run two
+target TP pairs at once, and do not increase cache until hosts OOM. Possible
+next candidates are selective C1 graphs, dense FP8 and/or NVFP4 target weights;
+each needs new memory, speed and quality measurements.

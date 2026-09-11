@@ -1,0 +1,56 @@
+"""Offline compact launcher invariants; no CUDA or model files needed."""
+import json
+import os
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "cluster/apps/ai/vllm"))
+import compact_launch
+
+ENV = {"MODEL_PATH": "/model", "DRAFT_MODEL_PATH": "/draft",
+       "DRAFT_MODEL_REVISION": compact_launch.DRAFT_REV,
+       "NODE_RANK": "0", "API_BIND_IP": "192.168.1.19", "ABLIT": "0",
+       "GLM_MAX_MODEL_LEN": "1000000", "GLM_KV_CACHE_BYTES": "8589934592"}
+
+
+class LaunchTests(unittest.TestCase):
+    def args(self, **changes):
+        with patch.dict(os.environ, ENV | changes, clear=True):
+            return compact_launch.serving_args()
+
+    def test_geometry_and_speculation(self):
+        args = self.args()
+        def value(flag):
+            return args[args.index(flag) + 1]
+        self.assertEqual(value("--block-size"), "2048")
+        self.assertEqual(value("--decode-context-parallel-size"), "2")
+        self.assertEqual(value("--kv-cache-memory-bytes"), "8589934592")
+        self.assertEqual(value("--max-model-len"), "1000000")
+        spec = json.loads(value("--speculative-config"))
+        self.assertEqual(spec["quantization"], "modelopt_mxfp8")
+        self.assertEqual(spec["draft_tensor_parallel_size"], 2)
+        self.assertIn("--enforce-eager", args)
+        self.assertNotIn("--headless", args)
+        self.assertNotIn("--moe-backend", args)
+
+    def test_worker_is_headless(self):
+        self.assertIn("--headless", self.args(NODE_RANK="1"))
+
+    def test_selective_graphs(self):
+        args = self.args(GLM_TARGET_GRAPHS="c1")
+        self.assertNotIn("--enforce-eager", args)
+        config = json.loads(args[args.index("--compilation-config") + 1])
+        self.assertEqual(config["cudagraph_capture_sizes"], [8])
+
+    def test_reject_unqualified_profiles(self):
+        for changes in ({"ABLIT": "1"}, {"GLM_MAX_SEQS": "7"},
+                        {"GLM_BATCH_TOKENS": "0"}, {"DRAFT_MODEL_REVISION": "wrong"},
+                        {"GLM_MAX_MODEL_LEN": "2000000"}, {"GLM_TARGET_GRAPHS": "all"}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.args(**changes)
+
+
+if __name__ == "__main__":
+    unittest.main()
