@@ -6,6 +6,7 @@ resources:
   - serviceaccount.yaml
   - glm-rank-0.yaml
   - glm-rank-1.yaml
+  - glm-tuning.yaml
   - embedding.yaml
   - reranker.yaml
   - services.yaml

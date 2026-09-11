@@ -4,7 +4,7 @@
 set -Eeuo pipefail
 readonly RECIPE_REV=ab1102a8fd2c8a7102bdbfcda0f1402e37504073
 readonly SPARKINFER_REV=3a437ab5168060e4d625f05e1625c04089f1ba37
-readonly IMAGE=harbor.rcrumana.xyz/apps-private/vllm-glm53:compact-ab1102a-1
+readonly IMAGE=harbor.rcrumana.xyz/apps-private/vllm-glm53:compact-ab1102a-2
 export BUILDX_CONFIG=/work/buildx
 [[ "$(uname -m)" == aarch64 ]]
 [[ -f /work/operator/Dockerfile ]]

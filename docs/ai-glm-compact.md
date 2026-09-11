@@ -121,3 +121,28 @@ and its ingress backend inactivity timeout 1860 s. External tool timeout stays
 600 s. Removed the ineffective per-Ingress `timeout-client` annotation, which
 is [global-only in HAProxy Ingress](https://haproxy-ingress.github.io/docs/configuration/keys/#timeout).
 Cold near-1M prefill can exceed the previous 600-second limit.
+
+## Adaptive-small target graphs (FP16 recurrent state)
+
+Rollout `02a5090`, same target/draft/cache geometry. Four target graphs captured
+as predicted, plus eleven drafter graphs; reported capture allocation on the
+head was 0.36 GiB. Still 2,275,167 shared pool tokens.
+
+| Repeat | C1 native output | C1 task wall time | C4 native output | C4 task wall time |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 2,162 | 78.868 s | 2,124 | 41.832 s |
+| 2 | 2,223 | 83.961 s | 2,246 | 44.494 s |
+
+16/16 exact JSON passes, no truncations/restarts; model-choice arithmetic was
+correct in three of four conditions, but C1 repeat 2 still gave 260/325 rather
+than 250/312.5. Existing pre-transplant Mia receipts also got that arithmetic
+right, so transplant removal alone is not a sufficient explanation.
+
+The next diagnostic restores FP32 recurrent backing state while retaining
+compact replay, FP8 attention/indexer cache, DCP2 and adaptive-small graphs.
+The upstream image hardcodes FP16; our second derived image exposes an explicit
+validated selector. The dynamic-length GPU kernel probe passed six successive
+8/3/5/8/3/5 query steps with exact compact/native outputs and committed states
+for **both** FP16 and FP32. This rules out that tested kernel discrepancy, not
+all full-serving lifecycle or numerical issues. These diagnostics and the
+small derived image build ran during loading, before timed C inference.

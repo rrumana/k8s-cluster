@@ -45,6 +45,28 @@ No network/package/source changes occur at serving startup. Abliteration is
 off for the initial stock-target quality baseline. This does not remove donor
 artifacts or change the previous serving image.
 
+Diagnostic image `compact-ab1102a-2` adds a fail-closed
+`GLM53_KDA_STATE_DTYPE=float16|float32` selector (default float16, unchanged
+upstream behavior). ARM64 digest:
+`sha256:e75cd96bf901748118c48f09a1e009da96f27299178cc53591c960b3fe77f0ea`.
+The selector passed CPU import tests for both dtypes and an invalid value.
+`adaptive-replay-probe.py` then compared compact/native recurrent output and
+committed state across query lengths 8,3,5,8,3,5; all differences were exactly
+zero in **both FP16 and FP32**. These probes ran during model loading, not
+timed inference. They do not establish full-serving or general model quality.
+
+`GLM_TARGET_GRAPHS=adaptive-small` captures all C1 adaptive verification
+lengths, plus one rounded C2/K=2 shape; actual startup captured four target
+graphs instead of one. The independently captured drafter still covers C1–C6.
+
+The optional stable-name `vllm-glm-tuning` ConfigMap mounts its policy as a
+directory at `/tuning`, never `subPath`. This lets the upstream scheduler
+reload GitOps policy changes without reloading weights. Keep boot-time
+`GLM53_ADAPTIVE_K=ema` so all graph shapes are available. To compare fixed K=7,
+set JSON `mode` to `off`, commit/push, wait for projected-file propagation,
+then run an excluded warmup until the scheduler logs its reload. Do not change
+policy while benchmark requests are active. Restore `mode: ema` the same way.
+
 Build-time CPU tests passed. While the old model remained loaded, the FP8
 writer matched its PyTorch reference and all six MXFP8 linear shapes matched
 eager output exactly under graph replay. Initial probes also encountered CUDA

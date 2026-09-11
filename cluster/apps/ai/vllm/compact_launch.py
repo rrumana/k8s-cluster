@@ -18,6 +18,8 @@ DRAFT_REV = "610aa967a92bfeb97e3d848dcb8693553e8b6a55"
 def serving_args():
     if os.environ.get("ABLIT", "0") != "0":
         raise ValueError("Compact pilot initially requires stock target weights")
+    if os.environ.get("GLM53_KDA_STATE_DTYPE", "float16") not in ("float16", "float32"):
+        raise ValueError("Unqualified recurrent state precision")
     sequences = int(os.environ.get("GLM_MAX_SEQS", "6"))
     batch = int(os.environ.get("GLM_BATCH_TOKENS", "7168"))
     if not 1 <= sequences <= 6 or not 256 <= batch <= 8192:
@@ -84,7 +86,8 @@ def main():
     resource.setrlimit(resource.RLIMIT_MEMLOCK, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
     configure_fabric()
     generation = ":".join((RECIPE, hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-                           os.environ["PAIR_GENERATION"], os.environ["MODEL_REVISION"], DRAFT_REV))
+                           os.environ["PAIR_GENERATION"], os.environ["MODEL_REVISION"], DRAFT_REV,
+                           os.environ.get("GLM53_KDA_STATE_DTYPE", "float16")))
     print("Waiting for matching compact GLM peer on private fabric", flush=True)
     synchronize(os.environ["NODE_RANK"], "192.168.100.10", "192.168.100.11", generation)
     print("Starting compact FP8/DCP2 engine; stock target weights", flush=True)

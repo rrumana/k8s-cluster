@@ -59,7 +59,8 @@ class LaunchTests(unittest.TestCase):
     def test_reject_unqualified_profiles(self):
         for changes in ({"ABLIT": "1"}, {"GLM_MAX_SEQS": "7"},
                         {"GLM_BATCH_TOKENS": "0"}, {"DRAFT_MODEL_REVISION": "wrong"},
-                        {"GLM_MAX_MODEL_LEN": "2000000"}, {"GLM_TARGET_GRAPHS": "all"}):
+                        {"GLM_MAX_MODEL_LEN": "2000000"}, {"GLM_TARGET_GRAPHS": "all"},
+                        {"GLM53_KDA_STATE_DTYPE": "float8"}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 self.args(**changes)
 

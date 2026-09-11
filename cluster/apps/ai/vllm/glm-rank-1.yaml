@@ -31,7 +31,7 @@ spec:
       containers:
         - name: vllm
           # Pinned compact FP8/DCP2 pilot; previous serving image retained.
-          image: harbor.rcrumana.xyz/apps-private/vllm-glm53:compact-ab1102a-1@sha256:b8af0fdc7aeb46815e0cca981b8d0005f707b7efda9bcb4f2d8b62a63114d9d1
+          image: harbor.rcrumana.xyz/apps-private/vllm-glm53:compact-ab1102a-2@sha256:e75cd96bf901748118c48f09a1e009da96f27299178cc53591c960b3fe77f0ea
           command: [python3, -S, /launcher/compact_launch.py]
           securityContext:
             # Temporary, explicit RDMA pilot exception: host verbs device access.
@@ -45,13 +45,14 @@ spec:
             - {name: SERVING_ROLE, value: glm}
             - {name: NODE_RANK, value: "1"}
             # Change identically on BOTH ranks for runtime/profile-only changes.
-            - {name: PAIR_GENERATION, value: "compact-fp8-1m-8gi-adaptive-20260911-3"}
+            - {name: PAIR_GENERATION, value: "compact-fp8-1m-8gi-state32-20260911-4"}
             # Fixed per-rank KV budget; companion headroom must be load-tested.
             - {name: GLM_MAX_MODEL_LEN, value: "1000000"}
             - {name: GLM_KV_CACHE_BYTES, value: "8589934592"}
             - {name: GLM_MAX_SEQS, value: "6"}
             - {name: GLM_BATCH_TOKENS, value: "7168"}
             - {name: GLM_TARGET_GRAPHS, value: "adaptive-small"}
+            - {name: GLM53_KDA_STATE_DTYPE, value: float32}
             - {name: WAIT_FOR_RAG, value: "false"}
             - {name: VLLM_HOST_IP, value: "192.168.100.11"}
             - {name: API_BIND_IP, value: "192.168.1.20"}
@@ -113,7 +114,7 @@ spec:
             - {name: GLM53_ADAPTIVE_K, value: ema}
             - {name: GLM53_ADAPTIVE_K_SET, value: "2,4,7"}
             # An absent, immutable path prevents stale cache overrides.
-            - {name: GLM53_ADAPTIVE_K_FILE, value: /launcher/adaptive-override-disabled.json}
+            - {name: GLM53_ADAPTIVE_K_FILE, value: /tuning/adaptive-k.json}
             - {name: GLM53_DENSE_FP8, value: "off"}
             - {name: ABLIT, value: "0"}
             - {name: ABLIT_METHOD, value: transplant}
@@ -150,6 +151,7 @@ spec:
             - {name: rdma, mountPath: /dev/infiniband}
             - {name: shm, mountPath: /dev/shm}
             - {name: launcher, mountPath: /launcher, readOnly: true}
+            - {name: tuning, mountPath: /tuning, readOnly: true}
       volumes:
         - name: model
           hostPath: {path: /var/lib/ai/models/GLM-5.3-Flash-EXL3, type: Directory}
@@ -165,3 +167,5 @@ spec:
           emptyDir: {medium: Memory, sizeLimit: 16Gi}
         - name: launcher
           configMap: {name: vllm-launcher}
+        - name: tuning
+          configMap: {name: vllm-glm-tuning}

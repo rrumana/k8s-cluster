@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vllm-glm-tuning
+data:
+  # Stable name and directory mount intentionally permit the upstream scheduler
+  # to reload this GitOps policy without reloading model weights. Confirm the
+  # reload log before measuring; kubelet propagation is not instantaneous.
+  adaptive-k.json: |
+    {"mode":"ema","set":[2,4,7],"alpha":0.25,"margin":1.0,"min_steps":4,"saturate":"max"}
