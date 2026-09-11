@@ -20,6 +20,21 @@ export function messages(bytes, tag) {
 export function check(answer, finish) {
   try { return finish!=='length'&&isDeepStrictEqual(JSON.parse(answer),expected); } catch { return false; }
 }
+// Forced residency runs ignore EOS. Score only the initial complete JSON object;
+// trailing forced tokens are neither semantic quality nor useful output volume.
+export function checkInitialObject(answer) {
+  const text=answer.trimStart();
+  if(!text.startsWith('{'))return false;
+  let depth=0,quoted=false,escaped=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(quoted){if(escaped)escaped=false;else if(c==='\\')escaped=true;else if(c==='"')quoted=false;continue;}
+    if(c==='"')quoted=true;
+    else if(c==='{')depth++;
+    else if(c==='}'&&--depth===0)return check(text.slice(0,i+1),'complete-object');
+  }
+  return false;
+}
 export async function sizeFixture(count,target,tag) {
   const base=await count(messages(0,tag)), probe=await count(messages(65536,tag));
   const slope=(probe-base)/65536;

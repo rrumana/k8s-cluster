@@ -39,6 +39,7 @@ test(`shared overlap and >=2M native tokens: ${targets}`,async()=>{
     assert.equal(result.pass,true);assert.equal(forced,4);
     assert.ok(result.total_prompt_tokens>=2000000);assert.ok(result.common_decode_overlap_ms>0);
     assert.equal(result.preemptions,0);
+    assert.ok(result.results.every(r=>r.initial_json_exact));
     assert.equal(result.forced_output_tokens_per_request,hold);
     assert.deepEqual(result.target_prompt_tokens,targets.split(',').map(Number));
     result.results.forEach((r,i)=>assert.ok(r.usage.prompt_tokens>=result.target_prompt_tokens[i]-128&&r.usage.prompt_tokens<=result.target_prompt_tokens[i]));

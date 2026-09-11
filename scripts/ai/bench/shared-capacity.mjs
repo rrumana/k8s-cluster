@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {profile,stream} from './run.mjs';
-import {sizeFixture,check,expected} from './long-fixture.mjs';
+import {sizeFixture,check,checkInitialObject,expected} from './long-fixture.mjs';
 const [tag,output,confirm]=process.argv.slice(2);
 if(!/^[a-zA-Z0-9_-]{1,60}$/.test(tag||'')||!output||confirm!=='--execute')throw Error('Usage: shared-capacity.mjs uniqueTag new-directory --execute');
 if(fs.existsSync(output))throw Error('Refusing overwrite');
@@ -44,7 +44,7 @@ try{
   results=await Promise.all(fixtures.map(async(fixture,i)=>{
     const start_ms=performance.now()-epoch;
     const result=await stream(base,key,{model:model.id,messages:fixture.messages,...effort,temperature:0,top_p:1,max_tokens:holdTokens,min_tokens:holdTokens,ignore_eos:true,stream:true,stream_options:{include_usage:true}},1800000);
-    const record={agent:i,start_ms,...trim(result)};
+    const record={agent:i,start_ms,initial_json_exact:checkInitialObject(result.answer),...trim(result)};
     write(`resident-${i}`,record);
     console.log(JSON.stringify({phase:'resident-complete',agent:i,ttft_s:result.ttft_ms/1000,elapsed_s:result.elapsed_ms/1000,tokens:result.usage.completion_tokens}));
     return record;
@@ -54,8 +54,8 @@ const after=await metrics();samples.push(after);
 const total=results.reduce((n,r)=>n+r.usage.prompt_tokens,0);
 const overlap_ms=Math.min(...results.map(r=>r.start_ms+r.elapsed_ms))-Math.max(...results.map(r=>r.start_ms+r.ttft_ms));
 const preemptions=after.num_preemptions_total-before.num_preemptions_total;
-const pass=total>=2000000&&overlap_ms>0&&preemptions===0&&results.every(r=>r.ttft_ms!==null&&r.usage.completion_tokens===holdTokens);
-const receipt={tag,model:model.id,profile:'low',target_prompt_tokens:targets,forced_output_tokens_per_request:holdTokens,note:'Sequential priming checks revision-retrieval quality. Warm C4 forces output solely to hold all contexts active; length finishes are expected, not quality passes. Positive common decode overlap means every request finished prefill before any completed.',pass,total_prompt_tokens:total,common_decode_overlap_ms:overlap_ms,preemptions,peak_running:Math.max(...samples.filter(s=>!s.error).map(s=>s.num_requests_running)),peak_cache_usage:Math.max(...samples.filter(s=>!s.error).map(s=>s.kv_cache_usage_perc)),results,samples};
+const pass=total>=2000000&&overlap_ms>0&&preemptions===0&&results.every(r=>r.ttft_ms!==null&&r.usage.completion_tokens===holdTokens&&r.initial_json_exact);
+const receipt={tag,model:model.id,profile:'low',target_prompt_tokens:targets,forced_output_tokens_per_request:holdTokens,note:'Sequential priming checks revision-retrieval quality. C4 separately checks each initial complete JSON object, then ignores forced continuation quality/verbosity. Length finishes are expected, not quality passes. Positive common decode overlap means every request finished prefill before any completed. Priming does not guarantee full prefix-cache reuse.',pass,total_prompt_tokens:total,common_decode_overlap_ms:overlap_ms,preemptions,peak_running:Math.max(...samples.filter(s=>!s.error).map(s=>s.num_requests_running)),peak_cache_usage:Math.max(...samples.filter(s=>!s.error).map(s=>s.kv_cache_usage_perc)),results,samples};
 write('shared-capacity',receipt);
 console.log(JSON.stringify({pass,total_prompt_tokens:total,common_decode_overlap_s:overlap_ms/1000,preemptions,peak_running:receipt.peak_running,peak_cache_usage:receipt.peak_cache_usage}));
 if(!pass)process.exitCode=1;
