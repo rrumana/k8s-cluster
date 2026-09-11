@@ -9,7 +9,7 @@ if(fs.statSync(directory).isFile()){
   const booleanPass=typeof receipt.pass==='boolean';
   const capacity=receipt.result&&receipt.target_prompt_tokens;
   const vision=receipt.images&&booleanPass;
-  const quality=receipt.actual_prompt_tokens&&receipt.expected&&receipt.usage&&booleanPass;
+  const quality=(receipt.actual_prompt_tokens||(receipt.target&&Number.isInteger(receipt.agent)))&&receipt.expected&&receipt.usage&&booleanPass;
   const shared=receipt.total_prompt_tokens&&Number.isFinite(receipt.common_decode_overlap_ms)&&Array.isArray(receipt.results)&&Array.isArray(receipt.samples)&&booleanPass;
   const tool=typeof receipt.callPass==='boolean'&&typeof receipt.answerPass==='boolean'&&receipt.first&&booleanPass;
   if(!capacity&&!vision&&!quality&&!shared&&!tool)throw new Error('Not a recognized standalone benchmark receipt');

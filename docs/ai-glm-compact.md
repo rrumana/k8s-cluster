@@ -215,3 +215,13 @@ Memory PSI full avg10 peaked at 0.01% / 0%. See
 [host receipt](benchmarks/2026-09-11/glm-compact/final-hosts.json).
 The mixed 32K/510K/510K/990K quality and shared-residency test is in progress;
 long-load headroom and media coexistence are still unqualified.
+
+Long-context progress: the distinct-prefix 31,906-token and 509,977-token
+revision-retrieval checks both returned the exact four latest amounts and
+total 1114, with low reasoning enabled. End-to-end times were 34.64 s and
+362.02 s respectively; the first long request included new-shape compilation.
+These are cold request timings, not the misleading finished-prompt/10-second
+rates printed by the engine logger. Individual quality receipts are retained
+alongside the short benchmark. The second independent 509,977-token fixture
+also passed, in 359.96 s. The 989,965-token fixture is processing; actual
+common decode overlap remains outstanding.
