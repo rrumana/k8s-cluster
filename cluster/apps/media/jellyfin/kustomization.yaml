@@ -3,6 +3,14 @@ kind: Kustomization
 
 namespace: media
 
+configMapGenerator:
+  - name: jellyfin-transcoding-bootstrap
+    options:
+      annotations:
+        argocd.argoproj.io/sync-wave: "-40"
+    files:
+      - configure-transcoding.sh
+
 resources:
   - pvc.yaml
   - externalsecret.yaml

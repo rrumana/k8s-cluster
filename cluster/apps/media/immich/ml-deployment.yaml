@@ -25,10 +25,21 @@ spec:
         component: machine-learning
     spec:
       serviceAccountName: immich-machine-learning
+      runtimeClassName: nvidia
+      nodeSelector:
+        kubernetes.io/hostname: spark-2
+        kubernetes.io/arch: arm64
+      tolerations:
+        - key: homelab.rcrumana.xyz/accelerator
+          operator: Equal
+          value: nvidia-gb10
+          effect: NoSchedule
       terminationGracePeriodSeconds: 120
       containers:
         - name: immich-machine-learning
-          image: harbor.rcrumana.xyz/proxy-ghcr/immich-app/immich-machine-learning:v3.1.0
+          # Native ARM64 CUDA 13/ORT build; upstream -cuda is amd64-only.
+          # Rebuild with the matching app version when upgrading Immich.
+          image: harbor.rcrumana.xyz/apps-private/immich-machine-learning:v3.1.0-cuda13-ort1.30.0@sha256:34368a798b47fcd40e5ec0be97732f1aaecddefd538c875b6cfe1ee321e5e820
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3003
@@ -46,19 +57,32 @@ spec:
             - name: MACHINE_LEARNING_REQUEST_THREADS
               value: "1"
             - name: MACHINE_LEARNING_MODEL_INTRA_OP_THREADS
-              value: "1"
+              value: "2"
             - name: MACHINE_LEARNING_WORKERS
               value: "1"
+            - name: MACHINE_LEARNING_MODEL_TTL
+              value: "120"
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: compute,utility
           volumeMounts:
             - name: model-cache
               mountPath: /cache
           resources:
             requests:
-              memory: "512Mi"
+              memory: "1Gi"
               cpu: "250m"
+              nvidia.com/gpu: "1"
             limits:
-              memory: "48Gi"
-              cpu: "24"
+              memory: "4Gi"
+              cpu: "4"
+              nvidia.com/gpu: "1"
+          startupProbe:
+            httpGet: {path: /ping, port: http}
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /ping, port: http}
+            periodSeconds: 10
       volumes:
         - name: model-cache
           persistentVolumeClaim:

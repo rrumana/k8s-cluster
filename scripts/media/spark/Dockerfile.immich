@@ -1,0 +1,28 @@
+# Upstream v3.1.0 application/dependencies, with native ARM64 CUDA support.
+# Official v3.1.0-cuda is amd64-only. Never install CPU and GPU ORT together.
+FROM ghcr.io/immich-app/immich-machine-learning:v3.1.0@sha256:3c9f3128955d4069f53de10a498aed06e86140a3b2acac65a580808a8dd605eb AS upstream
+FROM ghcr.io/astral-sh/uv:0.8.15@sha256:a5727064a0de127bdb7c9d3c1383f3a9ac307d9f2d8a391edc7896c54289ced0 AS uv
+FROM nvidia/cuda:13.0.2-cudnn-runtime-ubuntu24.04@sha256:e5a14fe36b99bb7ef417749837aa7a5150c9b5fbd07474835aa707c82fff85ba
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      tini libgl1 libglib2.0-0 libgomp1 libmimalloc2.0 libssl3t64 tzdata ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=upstream /usr/local /usr/local
+COPY --from=upstream /opt/venv /opt/venv
+COPY --from=upstream /usr/src /usr/src
+COPY --from=uv /uv /usr/local/bin/uv
+RUN ldconfig && uv pip uninstall --python /opt/venv/bin/python onnxruntime \
+    && uv pip install --no-cache --python /opt/venv/bin/python 'onnxruntime-gpu==1.30.0' \
+    && /opt/venv/bin/python -c "import onnxruntime as ort; assert 'CUDAExecutionProvider' in ort.get_available_providers(), ort.get_available_providers()"
+ENV PATH="/opt/venv/bin:$PATH" \
+    VIRTUAL_ENV=/opt/venv PYTHONPATH=/usr/src \
+    PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libmimalloc.so.2 \
+    DEVICE=cuda MACHINE_LEARNING_MODEL_ARENA=false \
+    MACHINE_LEARNING_CACHE_FOLDER=/cache TRANSFORMERS_CACHE=/cache \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility
+WORKDIR /usr/src
+LABEL org.opencontainers.image.title="Immich ML v3.1.0 for DGX Spark" \
+      org.opencontainers.image.version="3.1.0-cuda13-ort1.30.0"
+ENTRYPOINT ["tini", "--"]
+CMD ["python", "-m", "immich_ml"]
+HEALTHCHECK CMD python healthcheck.py

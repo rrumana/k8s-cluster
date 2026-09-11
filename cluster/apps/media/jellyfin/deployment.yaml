@@ -20,26 +20,29 @@ spec:
       labels:
         app: jellyfin
     spec:
+      runtimeClassName: nvidia
       nodeSelector:
-        kubernetes.io/hostname: eva-3
+        kubernetes.io/hostname: spark-1
+        kubernetes.io/arch: arm64
       tolerations:
-        - key: homelab.rcrumana.xyz/storage
+        - key: homelab.rcrumana.xyz/accelerator
           operator: Equal
-          value: "true"
+          value: nvidia-gb10
           effect: NoSchedule
-      dnsPolicy: ClusterFirstWithHostNet
-      affinity:
-        podAntiAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            - labelSelector:
-                matchLabels:
-                  app: plex
-              topologyKey: kubernetes.io/hostname
-      securityContext:
-        supplementalGroups:
-          - 989
-          - 985
       initContainers:
+        - name: configure-nvenc
+          image: harbor.rcrumana.xyz/mirror/linuxserver/jellyfin:10.11.11ubu2404-ls42
+          imagePullPolicy: IfNotPresent
+          command: [sh, /bootstrap/configure-transcoding.sh]
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL], add: [CHOWN, DAC_OVERRIDE, FOWNER]}
+          volumeMounts:
+            - {name: config, mountPath: /config}
+            - {name: cache, mountPath: /cache}
+            - {name: transcoding-bootstrap, mountPath: /bootstrap, readOnly: true}
         - name: install-sso-plugin
           image: harbor.rcrumana.xyz/proxy-dockerhub/curlimages/curl:8.21.0
           imagePullPolicy: IfNotPresent
@@ -85,8 +88,6 @@ spec:
       containers:
         - name: jellyfin
           image: harbor.rcrumana.xyz/mirror/linuxserver/jellyfin:10.11.11ubu2404-ls42
-          securityContext:
-            privileged: true
           env:
             - name: PUID
               value: "1000"
@@ -96,8 +97,8 @@ spec:
               value: "America/Los_Angeles"
             - name: JELLYFIN_PublishedServerUrl
               value: "https://jellyfin.rcrumana.xyz"
-            - name: LIBVA_DRIVER_NAME
-              value: radeonsi
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: compute,video,utility
           ports:
             - name: http
               containerPort: 8096
@@ -127,17 +128,33 @@ spec:
               subPath: Torrent/Music
           resources:
             requests:
-              memory: "4Gi"
+              memory: "1Gi"
               cpu: "500m"
+              nvidia.com/gpu: "1"
+              ephemeral-storage: "1Gi"
             limits:
-              memory: "12Gi"
-              cpu: "24"
+              memory: "4Gi"
+              cpu: "4"
+              nvidia.com/gpu: "1"
+              ephemeral-storage: "24Gi"
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
       volumes:
+        - name: transcoding-bootstrap
+          configMap:
+            name: jellyfin-transcoding-bootstrap
         - name: config
           persistentVolumeClaim:
             claimName: jellyfin-config-critical
         - name: cache
-          emptyDir: {}
+          # Disk-backed: do not spend unified GPU/CPU memory on video segments.
+          emptyDir:
+            sizeLimit: 20Gi
         - name: media-library
           persistentVolumeClaim:
             claimName: media-library-bulk
