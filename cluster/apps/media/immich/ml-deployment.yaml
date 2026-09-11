@@ -20,6 +20,10 @@ spec:
     metadata:
       annotations:
         linkerd.io/inject: enabled
+        # The generic mirror currently contains an amd64-only proxy. Keep mTLS
+        # using the upstream ARM64 artifact through Harbor's GHCR pull-through.
+        config.linkerd.io/proxy-image: harbor.rcrumana.xyz/proxy-ghcr/linkerd/proxy
+        config.linkerd.io/proxy-version: edge-26.3.3@sha256:80c3c48ad9348df34c7c8d18da0af925a50d2d288f62e1b6c0fb1461ce7fdaa7
       labels:
         app: immich
         component: machine-learning

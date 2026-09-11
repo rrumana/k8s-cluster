@@ -20,6 +20,12 @@ CPU ONNX Runtime with the official 1.30.0 ARM64 GPU wheel, and uses CUDA
 do not independently bump only the server or retag the old ML image.
 No model weights, recognition thresholds, or model precision are changed.
 
+The shared Linkerd proxy mirror was amd64-only. Immich ML overrides its proxy
+image with the same edge-26.3.3 ARM64 digest via Harbor's GHCR pull-through;
+mTLS remains enabled. Update this pin with Linkerd upgrades, or remove the
+override once the generic mirror reliably retains multi-architecture indexes.
+Jellyfin's SSO init reuses its multi-arch server image and existing plugin.
+
 The operator-only helper manifests in this directory are not reconciled by
 Argo CD. `builder-job.yaml` exposes the host Docker socket and must be deleted
 after use. Copy the registry config into its writable `/work/registry`, then

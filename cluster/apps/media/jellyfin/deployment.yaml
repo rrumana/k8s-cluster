@@ -44,7 +44,8 @@ spec:
             - {name: cache, mountPath: /cache}
             - {name: transcoding-bootstrap, mountPath: /bootstrap, readOnly: true}
         - name: install-sso-plugin
-          image: harbor.rcrumana.xyz/proxy-dockerhub/curlimages/curl:8.21.0
+          # Reuse the verified multi-arch image (includes curl/unzip).
+          image: harbor.rcrumana.xyz/mirror/linuxserver/jellyfin:10.11.11ubu2404-ls42
           imagePullPolicy: IfNotPresent
           securityContext:
             runAsUser: 1000
