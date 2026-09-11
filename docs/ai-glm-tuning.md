@@ -1,5 +1,9 @@
 # GLM tuning and Spark coexistence (2026-09-10)
 
+Historical Mia-runtime results. The live manifests now use the separately
+pinned [compact-cache pilot](ai-glm-compact.md); the limits, image and transplant
+settings below are retained as the prior control, not current deployment state.
+
 The user selected GLM after the matched recipe comparison. This is a tuning
 pilot, not a claim that maximum context or concurrent media/ML is qualified.
 Qwen was parked through GitOps before restoring the GLM pair; all three model

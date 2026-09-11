@@ -11,14 +11,17 @@ session cookies are verified. The first **human platform-admin login** remains
 required; browser sessions, WebSocket reconnection, and per-user RAG isolation
 still require user-facing testing.
 
-Current tuning status: GLM is selected again after the recipe comparison, with
-adaptive 2/4/7 verification, a pinned abliteration transplant, a 500,000-token
-context ceiling and fixed 11.5 GiB KV per rank. Both rank manifests pin
-`sha256:1e9621dbb02f946eff88d9ef5247dc0cdd5fe653f280b4a8e3833d92e8a5328c`.
-A 489,987-token fresh-prefix capacity check passed; minimum host MemAvailable
-was 6.43/8.56 GiB. See [current tuning results](ai-glm-tuning.md) for cold/warm
-latency, memory, caveats and the next compact-cache pilot. Media coexistence
-is not yet qualified. The following initial-cutover figures are historical.
+Current tuning status (2026-09-11 UTC): the compact-cache GLM pilot is live in
+GitOps, with adaptive 2/4/7 verification, EXL3 target weights, MXFP8 DFlash2,
+FP8 attention/indexer cache, FP32 recurrent state and target TP2/DCP2. The final
+candidate sets a 1,000,000-token request ceiling and 9.5 GiB KV per rank.
+Both manifests pin
+`sha256:e75cd96bf901748118c48f09a1e009da96f27299178cc53591c960b3fe77f0ea`.
+Abliteration is disabled in this runtime. See [compact qualification results](ai-glm-compact.md)
+for measured speed, the observed arithmetic regression, and outstanding actual
+shared-context/headroom checks. Media coexistence is not yet qualified.
+The [previous Mia tuning results](ai-glm-tuning.md) and initial-cutover figures
+below are historical, not the current runtime configuration.
 
 The first GLM request succeeded (18 prompt tokens, 3 output tokens, 2.37 seconds,
 including initial JIT). GLM-only streaming, four short concurrent requests,
@@ -35,7 +38,7 @@ utilization were retained for that initial baseline, not the current tuning.
 | --- | --- | --- |
 | OpenWebUI v0.11.3 | 3 control nodes, 3 replicas, required anti-affinity, PDB minAvailable 2 | Public with Authentik; migration/Qdrant hooks, 3/3 readiness, and one-pod replacement passed |
 | LiteLLM | 2 control nodes | Existing master key and `llm-gateway:4000`; one GLM route; no redundant prompt cache |
-| GLM-5.3-Flash EXL3 + DFlash | rank 0 spark-1, rank 1 spark-2 | Adaptive verification + transplant; 500K ceiling, 490K input capacity and short C4 tested; media coexistence unqualified |
+| GLM-5.3-Flash EXL3 + DFlash2 | rank 0 spark-1, rank 1 spark-2 | Compact FP8/DCP2 pilot, adaptive verification, 1M ceiling; shared-context qualification in progress; media coexistence unqualified |
 | Qwen3-Embedding-0.6B | spark-1 | Actual 1024-dimensional embedding tested; intentionally parked at zero |
 | Qwen3-Reranker-0.6B | spark-2 | Actual authenticated `/v1/rerank` tested; intentionally parked at zero |
 | Valkey AI | 3 control nodes, Sentinel quorum 2 | Dedicated password-protected tier; Ceph RBD AOF and Sentinel state |
@@ -48,7 +51,10 @@ cache is needed by the new stack. LiteLLM's Application remains named
 `cluster/apps/ai/llm-gateway`. Its legacy selector label is intentional because
 Deployment selectors are immutable.
 
-## GLM implementation and limits
+## Historical Mia implementation and limits
+
+The following describes the previous runtime. Current build and launch details
+are in the [compact pilot](../scripts/ai/pilots/glm-compact/README.md).
 
 The [pinned Mia EXL3/DFlash runtime](https://github.com/MiaAI-Lab/GLM-5.3-Flash-EXL3-2x-DGX-Sparks/tree/1caea9a10b26ae93b88d08e82d1e7abb0dc45a42)
 is the build basis, not the former LimeChain/NVFP4 profile. Build with

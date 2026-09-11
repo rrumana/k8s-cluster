@@ -174,3 +174,44 @@ Adding 1.5 GiB/rank supplies margin for an actual four-agent residency test,
 rather than declaring the 2.1125M startup figure sufficient. Short-load host
 headroom before this increase was approximately 12.3/14.0 GiB; the long-load
 minimum and actual companion coexistence remain unqualified.
+
+## Final planned candidate: FP32 state, adaptive graphs, 9.5 GiB KV/rank
+
+Rollout `8c3656a` completed with both ranks Ready, zero restarts and Argo Synced /
+Healthy. Startup reports 201 physical blocks, 50,552,832 bytes/block,
+10,161,119,232 allocated cache bytes/rank, and **2,512,500 equivalent tokens at
+a 1M request length**. Four target and eleven drafter graphs captured; scheduler
+logs confirmed the projected adaptive policy was enabled. The startup figure
+does not prove four-agent residency.
+
+The final matched short run used the same low reasoning, eight questions,
+two repeats at C1/C4 and 4096 output cap:
+
+| Repeat | C1 native output | C1 task wall time | C4 native output | C4 task wall time |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 2,142 | 80.219 s | 2,193 | 45.720 s |
+| 2 | 2,201 | 84.016 s | 2,174 | 42.819 s |
+
+Mean C1 task time fell from 86.487 to 82.117 s (**5.1%**); mean C4 task time
+fell from 57.591 to 44.269 s (**23.1%**). Native output volume changed from
+2,210 to 2,171.5 mean tokens at C1 (-1.7%), and from 2,160.5 to 2,183.5 at C4
+(+1.1%). The concurrent latency improvement therefore is not shorter output.
+Reasoning/final-answer retokenized counts: C1 295/1831 and 276/1909; C4
+305/1872 and 234/1924. These are approximate channel counts, not native totals.
+
+All 32 requests completed; 16/16 exact JSON checks passed, no truncations.
+The arithmetic question passed both C1 repeats and C4 repeat 1, but **C4 repeat
+2 again gave 260/325 instead of 250/312.5**. The earlier error shifted conditions;
+it is not resolved. Prose review also found unsupported incident details,
+overlong answers, an incorrect inclusion of swap in MemAvailable, and unsafe
+maintenance sequencing that waits for a replica to reschedule before restoring
+its sole eligible drained node. Do not treat the JSON score as a blanket
+accuracy pass or claim unchanged intelligence. All answers are retained in
+[final.json](benchmarks/2026-09-11/glm-compact/final.json).
+
+During this short run, minimum OS MemAvailable was **10.40 / 12.13 GiB**
+(Spark 1 / 2). Swap-out was one 4-KiB page / zero; swap-in 26.10 / 2.24 MiB.
+Memory PSI full avg10 peaked at 0.01% / 0%. See
+[host receipt](benchmarks/2026-09-11/glm-compact/final-hosts.json).
+The mixed 32K/510K/510K/990K quality and shared-residency test is in progress;
+long-load headroom and media coexistence are still unqualified.
