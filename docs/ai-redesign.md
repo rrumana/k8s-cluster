@@ -14,13 +14,15 @@ still require user-facing testing.
 Current tuning status (2026-09-11 UTC): the compact-cache GLM pilot is live in
 GitOps. Candidate H demonstrated 2,041,851 shared input tokens with four-way
 decode overlap and no preemption, but failed quality checks at low/high reasoning.
-A target-only eager diagnostic also failed correctness checks and is being
-replaced with candidate H again; qualification remains incomplete. H uses
+A target-only eager diagnostic also failed correctness checks; H was restored.
+The current follow-up retains H's geometry but tests legacy CUDA cache-writer
+rounding inside the compact storage format. Qualification remains incomplete.
+It uses
 adaptive 2/4/7 verification, EXL3 target weights, MXFP8 DFlash2,
 FP8 attention/indexer cache, FP32 recurrent state and target TP2/DCP2. This
 candidate sets a 1,000,000-token request ceiling and 9.5 GiB KV per rank.
 Both manifests pin
-`sha256:e75cd96bf901748118c48f09a1e009da96f27299178cc53591c960b3fe77f0ea`.
+`sha256:981504e3203b7212e118b64649860dea17cbaa065f82f45206bdaf09c73caad3`.
 Abliteration is disabled in this runtime. See [compact qualification results](ai-glm-compact.md)
 for measured speed, the observed arithmetic regression, and outstanding
 quality qualification. A targeted model page-cache release resolved a separate

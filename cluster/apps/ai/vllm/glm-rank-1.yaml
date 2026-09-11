@@ -31,7 +31,7 @@ spec:
       containers:
         - name: vllm
           # Pinned compact FP8/DCP2 pilot; previous serving image retained.
-          image: harbor.rcrumana.xyz/apps-private/vllm-glm53:compact-ab1102a-2@sha256:e75cd96bf901748118c48f09a1e009da96f27299178cc53591c960b3fe77f0ea
+          image: harbor.rcrumana.xyz/apps-private/vllm-glm53:compact-ab1102a-3@sha256:981504e3203b7212e118b64649860dea17cbaa065f82f45206bdaf09c73caad3
           command: [python3, -S, /launcher/compact_launch.py]
           securityContext:
             # Temporary, explicit RDMA pilot exception: host verbs device access.
@@ -45,8 +45,9 @@ spec:
             - {name: SERVING_ROLE, value: glm}
             - {name: NODE_RANK, value: "1"}
             # Change identically on BOTH ranks for runtime/profile-only changes.
-            - {name: PAIR_GENERATION, value: "compact-fp8-1m-95gi-mixed-20260911-10"}
+            - {name: PAIR_GENERATION, value: "compact-fp8-legacy-writer-20260911-11"}
             - {name: GLM_SPECULATION, value: "dflash"}
+            - {name: GLM_FP8_WRITER, value: "legacy"}
             - {name: GLM_ADAPTIVE_PREFILL_CONFIG, value: /tuning/prefill.json}
             # Fixed per-rank KV budget; companion headroom must be load-tested.
             - {name: GLM_MAX_MODEL_LEN, value: "1000000"}

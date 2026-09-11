@@ -19,6 +19,8 @@ def serving_args():
     if os.environ.get("ABLIT", "0") != "0":
         raise ValueError("Compact pilot initially requires stock target weights")
     state_dtype = os.environ.get("GLM53_KDA_STATE_DTYPE", "float16")
+    if os.environ.get("GLM_FP8_WRITER", "native") not in ("native", "legacy"):
+        raise ValueError("Unqualified FP8 writer mode")
     if state_dtype not in ("float16", "float32"):
         raise ValueError("Unqualified recurrent state precision")
     # FP32 state otherwise selects a 6144-token target page: its 1584-token

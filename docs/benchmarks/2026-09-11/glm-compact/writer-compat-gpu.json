@@ -1,0 +1,7 @@
+{
+  "started": "2026-09-11T05:22:01.822Z",
+  "completed": "2026-09-11T05:22:05.016Z",
+  "code": 0,
+  "signal": null,
+  "output": "{\"pass\": true, \"checks\": [{\"rows\": 3, \"repeat\": 0, \"exact\": true}, {\"rows\": 3, \"repeat\": 1, \"exact\": true}, {\"rows\": 3, \"repeat\": 2, \"exact\": true}, {\"rows\": 5, \"repeat\": 0, \"exact\": true}, {\"rows\": 5, \"repeat\": 1, \"exact\": true}, {\"rows\": 5, \"repeat\": 2, \"exact\": true}, {\"rows\": 8, \"repeat\": 0, \"exact\": true}, {\"rows\": 8, \"repeat\": 1, \"exact\": true}, {\"rows\": 8, \"repeat\": 2, \"exact\": true}, {\"rows\": 128, \"repeat\": 0, \"exact\": true}, {\"rows\": 128, \"repeat\": 1, \"exact\": true}, {\"rows\": 128, \"repeat\": 2, \"exact\": true}]}\n"
+}

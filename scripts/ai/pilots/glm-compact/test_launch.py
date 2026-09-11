@@ -54,6 +54,9 @@ class LaunchTests(unittest.TestCase):
     def test_worker_is_headless(self):
         self.assertIn("--headless", self.args(NODE_RANK="1"))
 
+    def test_writer_selection_does_not_change_cache_or_serving_geometry(self):
+        self.assertEqual(self.args(GLM_FP8_WRITER="native"), self.args(GLM_FP8_WRITER="legacy"))
+
     def test_target_only_diagnostic(self):
         args = self.args(GLM_SPECULATION="off")
         self.assertNotIn("--speculative-config", args)
@@ -96,6 +99,7 @@ class LaunchTests(unittest.TestCase):
                         {"GLM_BATCH_TOKENS": "0"}, {"DRAFT_MODEL_REVISION": "wrong"},
                         {"GLM_MAX_MODEL_LEN": "2000000"}, {"GLM_TARGET_GRAPHS": "all"},
                         {"GLM53_KDA_STATE_DTYPE": "float8"},
+                        {"GLM_FP8_WRITER": "unknown"},
                         {"GLM_SPECULATION": "unknown"}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 self.args(**changes)

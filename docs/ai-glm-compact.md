@@ -461,3 +461,40 @@ synthetic 2176-key/64-head query, not full-model accuracy verification or proof
 of real Jellyfin/Immich coexistence. Preserve the original allocation failure
 alongside the successful retry. The helper is operator-invoked, not a recurring
 cache-flush service or automatic startup hook.
+
+### Legacy rounding in compact storage (next targeted candidate)
+
+H restored successfully in `f52a8eb`, both ranks Ready without restarts, and a
+post-restart synthetic tool round-trip passed. One-shot model-cache release on
+each idle rank left MemFree **9.707 / 12.247 GiB**. See `restored-tools` and
+`restored-pagecache-rank-*` receipts. No recurring cache flush was installed.
+
+A direct writer comparison used identical BF16 inputs across four amplitudes,
+128 rows each, including an all-zero row. Compact/native and legacy/padded
+writers differed in **62–92 of 65,536 quantized bytes** (~0.1%), while their
+RMSE to the source was effectively identical. Nonzero-row scale differences
+were approximately one FP32 ULP. Zero rows intentionally use different scale
+sentinels but both decode to zero; do not mistake that harmless scale difference
+for an output error. This disproves bit identity, not equivalent overall
+quantization quality or the cause of the observed answer failures.
+[Comparison receipt](benchmarks/2026-09-11/glm-compact/cache-writers.json).
+
+The targeted candidate retains the **528-byte persistent layout** but invokes
+vLLM's existing CUDA writer in a transient 656-byte scratch record and scatters
+only the latent/scales into the compact cache. A GPU gate passed **12 exact-byte
+checks** against the legacy writer over 3/5/8/128 rows, random destination slots,
+negative padding slots, and three successive CUDA-graph replays per shape.
+[GPU receipt](benchmarks/2026-09-11/glm-compact/writer-compat-gpu.json).
+The initial stdin-only harness could not supply source text to Triton's JIT;
+the file-backed harness above is the actual executed GPU test.
+
+Derived image `compact-ab1102a-3` pins ARM64 digest
+`sha256:981504e3203b7212e118b64649860dea17cbaa065f82f45206bdaf09c73caad3`.
+`Dockerfile.writer-compat` extends the exact v2 digest; only the writer selector
+and compatibility helper are added. Default remains `GLM_FP8_WRITER=native`;
+the new manifests explicitly select `legacy`, with a one-time worker log banner.
+EXL3 weights, FP32 recurrent state, adaptive speculation/graphs, DCP2, 1M cap,
+9.5 GiB cache and prefill policy remain unchanged. Scratch allocation and copy
+overhead still need full-serving measurement. Start with the same failure-prone
+short subset at low/high effort; do not repeat the 2M test until justified by
+quality results. This is a hypothesis test, not an asserted accuracy fix.

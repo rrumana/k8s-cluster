@@ -8,9 +8,17 @@ per request, six sequences, adaptive-small target graphs**, with the mounted
 `throughput-mixed-v1` prefill policy. Image `compact-ab1102a-2` is pinned below.
 See [measured results and outstanding qualification](../../../../docs/ai-glm-compact.md).
 
+Current follow-up adds **legacy CUDA writer rounding in compact storage**:
+`GLM_FP8_WRITER=legacy`, image `compact-ab1102a-3`, ARM64 digest
+`sha256:981504e3203b7212e118b64649860dea17cbaa065f82f45206bdaf09c73caad3`.
+Build only this small derived layer with `build-writer-compat.sh` inside the
+helper after copying this directory to `/work/operator`. The GPU helper test
+passed all 12 exact-byte / graph-replay checks; full-model quality is pending.
+The native writer remains an explicit rollback option in the same image.
+
 The **target-only correctness diagnostic** (`GLM_SPECULATION=off`, target graphs
 off, compact replay off and draft graphs off) also retained correctness failures
-at about 13 tok/s. H is being restored: it demonstrated 2.042M shared residency
+at about 13 tok/s. H was restored: it demonstrated 2.042M shared residency
 but failed arithmetic checks at low/high reasoning. The diagnostic rules out
 the speculative path as the sole cause. Do not describe H as fully qualified.
 
