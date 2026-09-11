@@ -1,0 +1,35 @@
+{
+  "at": "2026-09-11T06:31:24.150Z",
+  "hosts": {
+    "192.168.1.19": "MemFree:         4678064 kB\nMemAvailable:    7129308 kB\noom_kill 0\nsome avg10=0.00 avg60=0.00 avg300=0.00 total=177913826\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=177524189\n",
+    "192.168.1.20": "MemFree:         5288700 kB\nMemAvailable:    9589776 kB\noom_kill 0\nsome avg10=0.00 avg60=0.00 avg300=0.00 total=120926439\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=120751284\n"
+  },
+  "ranks": {
+    "0": {
+      "pod": "vllm-glm-rank-0-649cd6bddc-f2mm6",
+      "node": "spark-1",
+      "status": [
+        {
+          "name": "vllm",
+          "ready": true,
+          "restarts": 0,
+          "imageID": "harbor.rcrumana.xyz/apps-private/vllm-glm53@sha256:eddf8c8d8b835eeaeae9e3005f6a6e9e787a1e65f9c30d7954c6e0eac94c107f"
+        }
+      ],
+      "memory_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n"
+    },
+    "1": {
+      "pod": "vllm-glm-rank-1-856946468b-cd6ls",
+      "node": "spark-2",
+      "status": [
+        {
+          "name": "vllm",
+          "ready": true,
+          "restarts": 0,
+          "imageID": "harbor.rcrumana.xyz/apps-private/vllm-glm53@sha256:eddf8c8d8b835eeaeae9e3005f6a6e9e787a1e65f9c30d7954c6e0eac94c107f"
+        }
+      ],
+      "memory_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n"
+    }
+  }
+}

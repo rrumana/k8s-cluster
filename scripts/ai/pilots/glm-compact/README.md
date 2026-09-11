@@ -3,10 +3,20 @@
 User target: **at least 2,000,000 shared context tokens**, with a 512K or 1M
 per-agent maximum. A startup capacity estimate alone is not acceptance.
 
-Serving candidate H: **9.5 GiB KV/rank, FP32 recurrent state, 1,000,000
+Selected candidate K: **9.5 GiB KV/rank, FP32 recurrent state, 1,000,000
 per request, six sequences, adaptive-small target graphs**, with the mounted
-`throughput-mixed-v1` prefill policy. Image `compact-ab1102a-2` is pinned below.
+`throughput-mixed-v1` prefill policy, legacy writer and pinned transplant enabled.
+Image `compact-ab1102a-4` is pinned below. High reasoning stays the default.
 See [measured results and outstanding qualification](../../../../docs/ai-glm-compact.md).
+
+Final result: 2,041,858 concurrent input tokens, 60.425 s four-way decode
+overlap, zero preemptions/OOM/restarts, minimum MemAvailable 6.0/9.1 GiB.
+Strict shared quality is **not passed**: 3/4 exact initial answers; the 990K
+request retrieved correctly but summed 1110 instead of 1114. Keep the failed
+receipt, not just the successful capacity figures. Short high-reasoning
+JSON was 15/16 exact (one formatting failure); vision and direct/gateway tools
+passed. Temporary builder/cache, observer and benchmark gateway tunnel are
+removed. The user excluded media coexistence proof; no media workloads moved.
 
 Current follow-up adds **legacy CUDA writer rounding in compact storage**:
 `GLM_FP8_WRITER=legacy`, image `compact-ab1102a-3`, ARM64 digest
@@ -24,8 +34,8 @@ retaining J's other settings. Image `compact-ab1102a-4`, ARM64 digest
 `build-transplant.sh` builds a small derived layer using the pinned Mia checkout;
 its unchanged load hooks and license are baked into the image. The launcher
 hash-validates existing donor artifacts and rejects unsupported modes/ranges.
-Runtime edited-layer verification and the matched short benchmark are required
-before considering a new long/shared test. No new model download is needed.
+Runtime edited-layer verification and the matched short benchmark completed;
+the final shared result and caveat are above. No new model download was needed.
 
 The **target-only correctness diagnostic** (`GLM_SPECULATION=off`, target graphs
 off, compact replay off and draft graphs off) also retained correctness failures

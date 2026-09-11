@@ -621,7 +621,47 @@ HTTP 400 for max_tokens=1,000,001, zero global OOM kills and zero container
 OOM events before the final shared test. The live model-loading log reports
 81.56 GiB per rank; this excludes KV, graph/workspace and host overhead.
 
-The final cold shared test uses high reasoning, 31,912 / 509,992 / 509,992 /
-989,962 prompt tokens, 4,096 forced output tokens each. It started at
-06:03:00 UTC. Completion, simultaneous residency and initial JSON correctness
-remain pending; do not infer a pass from the 2,512,500-token startup estimate.
+### Final shared result: capacity demonstrated, strict quality gate failed
+
+The final cold shared test used high reasoning, 4,096 forced output tokens per
+request and four distinct prefixes. It ran 06:03:00–06:29:59 UTC. Native input
+total was **2,041,858 tokens**, with **60.425 seconds of four-way decode overlap**,
+zero preemptions, four peak running requests and 82% peak cache usage. All
+four requests completed their forced output. This demonstrates the requested
+physical/logical shared residency, not a clean combined quality pass.
+
+| Native input tokens | Time to first token | Initial JSON quality |
+| ---: | ---: | --- |
+| 31,912 | 34.364 s | exact |
+| 509,992 | 1,076.263 s | exact |
+| 509,992 | 1,093.350 s | exact |
+| 989,962 | 1,471.585 s | all values correct; total 1110 instead of 1114 |
+
+The last request's reasoning correctly reaches 669, then incorrectly adds
+445 to obtain 1110. No replacement answer or later forced continuation is
+used to rescue it. **`transplant-shared.json` retains `pass: false`**. Retrieval
+was correct for every project in all four contexts, but the strict combined
+four-answer quality gate failed. This does not certify unchanged intelligence
+or reliable near-million-token coding. The selected configuration remains
+operational with this explicit accuracy limitation; no additional tuning
+branch or media migration was started after the user's finish instruction.
+
+Minimum MemAvailable was **5.997 / 9.058 GiB**, minimum actual MemFree
+**3.886 / 4.977 GiB**, for Spark 1 / 2. Swap-in was 6.15 / 9.59 MiB,
+swap-out zero, and sampled memory PSI full avg10 stayed zero. Post-run global
+OOM-kill counters and container memory-event counters were all zero; both
+rank pods stayed Ready with zero restarts. A fresh tool round trip after the
+stress test passed (`transplant-poststress-tools.json`).
+
+The 1M per-request cap remains explicit and the startup pool estimate is
+2,512,500; measured simultaneous input is 2,041,858, not a claim that every
+possible 2.5M context mix has been tested. The cold 990K prefill took about
+24.5 minutes and materially delayed existing decoders. The forced continuation
+is a memory-residency mechanism, **not useful output or a decode-speed score**;
+use the short-corpus table for matched useful-work latency.
+
+Cleanup: the stopped `glm-compact-build` BuildKit builder/cache and the
+operator-only `ai/glm-compact-builder` Job were removed. The run's host observer
+and its LiteLLM port-forward were stopped after receipt collection. Model
+files, serving/rollback images, benchmark receipts and the pre-existing direct
+inference tunnel were retained. No OS/zswap tuning or media-app changes were made.

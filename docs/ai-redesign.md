@@ -15,10 +15,13 @@ Current tuning status (2026-09-11 UTC): the compact-cache GLM pilot is live in
 GitOps. Candidate H demonstrated 2,041,851 shared input tokens with four-way
 decode overlap and no preemption, but failed quality checks at low/high reasoning.
 A target-only eager diagnostic also failed correctness checks; H was restored.
-The legacy CUDA cache-writer diagnostic retained correctness/formatting failures.
-The current follow-up keeps its compact storage/serving geometry and restores
-the pinned abliteration transplant used by the old control, to remove that
-weight difference from comparison. Qualification remains incomplete.
+The selected configuration restores the pinned abliteration transplant used
+by the old control and retains legacy CUDA cache-writer rounding in compact
+storage. It demonstrated **2,041,858 concurrent input tokens** with 60.425 s
+four-way decode overlap, zero preemptions and no OOM/restarts. Strict shared
+quality qualification remains **failed**: all retrieved values were correct,
+but the 990K request gave an incorrect sum. The final high-reasoning short
+corpus passed 15/16 exact JSON checks (one Markdown-wrapper failure).
 It uses
 adaptive 2/4/7 verification, EXL3 target weights, MXFP8 DFlash2,
 FP8 attention/indexer cache, FP32 recurrent state and target TP2/DCP2. This
@@ -29,7 +32,10 @@ Abliteration is explicitly enabled with hash-validated, pinned L15–45 donor
 tensors; this is not a claim of improved accuracy. See [compact qualification results](ai-glm-compact.md)
 for measured speed, the observed arithmetic regression, and outstanding
 quality qualification. A targeted model page-cache release resolved a separate
-CUDA-process startup failure; actual media coexistence is not yet qualified.
+CUDA-process startup failure. Minimum available RAM in the final long test
+was 6.0 / 9.1 GiB on Spark 1 / 2. Vision and direct/gateway tools passed,
+including a fresh tool call after stress. Media coexistence testing was
+explicitly excluded by the user's final scope clarification.
 The [previous Mia tuning results](ai-glm-tuning.md) and initial-cutover figures
 below are historical, not the current runtime configuration.
 
