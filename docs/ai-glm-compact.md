@@ -153,3 +153,24 @@ drafter view was not divisible by 32. The fallback layout demanded 12.29 GiB
 for a single 1M request despite the explicit 8 GiB budget. The alignment fix
 uses a 4096 CLI quantum for FP32 only, targeting 8192-token attention pages
 and a 2112-token exact-fit draft view. Capacity still requires a real boot.
+
+The aligned boot (`520b3cd`) succeeded: 169 physical blocks, 50,552,832 bytes
+per block, 8,543,428,608 allocated cache bytes/rank, and **2,112,500 equivalent
+logical tokens at a 1M request length**. Four target graphs and eleven draft
+graphs captured; head capture allocation 0.33 GiB. No pod restarts.
+
+A low-effort two-question/two-repeat spot-check passed both placement checks,
+but repeated the C1 repeat-2 arithmetic error. A hot GitOps switch to fixed
+K=7 (`20add55`) was verified by the projected file and scheduler reload log
+after an excluded 512-token warmup. Fixed verification also passed placement
+but retained the same arithmetic error; it did not establish a speed benefit.
+Neither FP32 state nor disabling adaptive verification alone resolved this
+observed answer regression. General intelligence is not measured by this set.
+
+Next qualification uses adaptive verification with FP32 state and **9.5 GiB
+KV/rank**. Hybrid per-agent state/drafter overhead means the equivalent-token
+estimate at 1M does not guarantee every four/six-agent mix fits at 8 GiB.
+Adding 1.5 GiB/rank supplies margin for an actual four-agent residency test,
+rather than declaring the 2.1125M startup figure sufficient. Short-load host
+headroom before this increase was approximately 12.3/14.0 GiB; the long-load
+minimum and actual companion coexistence remain unqualified.

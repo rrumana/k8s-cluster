@@ -1,0 +1,283 @@
+{
+  "manifest": {
+    "recipe": "glm-compact-e-state32-fixed7",
+    "family": "glm",
+    "profiles": [
+      "low"
+    ],
+    "profile_bodies": {
+      "low": {
+        "reasoning_effort": "low",
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "low"
+        }
+      }
+    },
+    "concurrency": [
+      1
+    ],
+    "repeats": 2,
+    "max_tokens": 4096,
+    "cases": [
+      "prose-model-choice",
+      "json-placement"
+    ],
+    "corpus_sha256": "f9674375670ed8de9af4c86bd3dfd2d1329798171012431053e2df58036ea4ea",
+    "model": "GLM-5.3-Flash",
+    "started": "2026-09-11T02:30:05.809Z",
+    "recipe_revision": "20add55",
+    "cache_policy": "prefix caching left enabled; fixed per-condition system marker prevents cross-condition prefix reuse; warmup excluded",
+    "temperature": 0,
+    "note": "No constrained decoding; JSON obedience scored separately. Prose needs human review. Retokenized channel counts are estimates, not native usage."
+  },
+  "records": [
+    {
+      "id": "low-c1-r1-json-placement",
+      "case_id": "json-placement",
+      "kind": "json",
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 226,
+        "total_tokens": 404,
+        "completion_tokens": 178
+      },
+      "finish_reason": "stop",
+      "answer": "{\"feasible\": true, \"placements\": {\"api-a\": \"spark-1\", \"api-b\": \"spark-2\", \"indexer\": \"spark-1\", \"encoder\": \"spark-2\", \"worker\": \"spark-2\"}, \"used_gib\": {\"spark-1\": 20, \"spark-2\": 24}, \"remaining_gib\": {\"spark-1\": 4, \"spark-2\": 0}}",
+      "reasoning": "spark-1: indexer 14 + api-a 6 = 20, remaining 4. spark-2: encoder 8 + api-b 6 = 14, worker 10 doesn't fit (14+10=24? 14+10=24 fits!). Wait spark-2: encoder 8 + api-b 6 + worker 10 = 24. Feasible.",
+      "elapsed_ms": 4398.019464999998,
+      "ttft_ms": 593.5269840000001,
+      "time_to_first_answer_ms": 2700.8744369999986,
+      "reasoning_duration_ms": 2107.3474529999985,
+      "answer_duration_ms": 1696.8995719999984,
+      "decode_tokens_per_s": 46.52694707699749,
+      "end_to_end_tokens_per_s": 40.47276311906912,
+      "validation": {
+        "truncated": false,
+        "words": 23,
+        "valid_json": true,
+        "exact_pass": true
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 82,
+      "answer_tokens_retokenized": 94,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 54.80583620537332,
+      "reasoning_decode_tokens_per_s_estimate": 38.436945879375145,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "low"
+        },
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "id": "low-c1-r1-prose-model-choice",
+      "case_id": "prose-model-choice",
+      "kind": "prose",
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 1,
+      "usage": {
+        "prompt_tokens": 208,
+        "total_tokens": 666,
+        "completion_tokens": 458
+      },
+      "finish_reason": "stop",
+      "answer": "**Per-attempt time**\n\n- Model A: 8,000 ÷ 40 = 200 s generation + 20 s prompt + 30 s tools = **250 s**\n- Model B: 12,000 ÷ 60 = 200 s generation + 10 s prompt + 30 s tools = **240 s**\n\n**Expected time to first pass**\n\nFailed attempts restart fully, so expected attempts = 1/p.\n\n- Model A: 1/0.8 = 1.25 attempts → 1.25 × 250 = **312.5 s**\n- Model B: 1/0.95 ≈ 1.0526 attempts → 1.0526 × 240 ≈ **252.6 s**\n\n**Recommendation**\n\nModel B, with roughly 60 s less expected wall-clock time. Note the win comes from the higher pass rate and shorter prompt processing, not token speed — both models generate at the same effective pace (200 s of generation per attempt). Faster token throughput alone would be a misleading objective; reliability dominates here.\n\n**Two reasons the real-world ranking could flip**\n\n1. **Correlated failures:** The independence assumption may fail. If Model B's failures cluster on the same hard test cases (e.g., a flaky integration test), its effective pass rate on retries could drop well below 95%, inflating its expected number of attempts, while Model A's failures might be more random and fixable.\n\n2. **Cost and resource constraints:** The analysis ignores price and concurrency. If Model B is much more expensive per token or rate-limited, running several Model A attempts in parallel could achieve a lower expected completion time (e.g., two parallel A attempts give ~0.96 success in 250 s) at acceptable cost, changing the practical recommendation.",
+      "reasoning": "Model A: 8000/40=200s +20+30=250s per attempt. Expected attempts 1/0.8=1.25 → 312.5s.\nModel B: 12000/60=200s +10+30=240s. 1/0.95≈1.0526 → 252.6s.",
+      "elapsed_ms": 16371.077701,
+      "ttft_ms": 619.578025,
+      "time_to_first_answer_ms": 2812.913958,
+      "reasoning_duration_ms": 2193.3359330000003,
+      "answer_duration_ms": 13557.938293000003,
+      "decode_tokens_per_s": 29.013525727693082,
+      "end_to_end_tokens_per_s": 27.97616677196663,
+      "validation": {
+        "truncated": false,
+        "words": 252,
+        "exact_pass": null,
+        "review_required": true
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 80,
+      "answer_tokens_retokenized": 376,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 27.65907263301334,
+      "reasoning_decode_tokens_per_s_estimate": 36.0181943912009,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "low"
+        },
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "id": "low-c1-r2-json-placement",
+      "case_id": "json-placement",
+      "kind": "json",
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 2,
+      "usage": {
+        "prompt_tokens": 230,
+        "total_tokens": 394,
+        "completion_tokens": 164
+      },
+      "finish_reason": "stop",
+      "answer": "{\"feasible\": true, \"placements\": {\"api-a\": \"spark-1\", \"api-b\": \"spark-2\", \"indexer\": \"spark-1\", \"encoder\": \"spark-2\", \"worker\": \"spark-2\"}, \"used_gib\": {\"spark-1\": 20, \"spark-2\": 24}, \"remaining_gib\": {\"spark-1\": 4, \"spark-2\": 0}}",
+      "reasoning": "spark-1: indexer 14 + api-a 6 = 20, remaining 4. spark-2: encoder 8 + api-b 6 = 14, worker 10 → 18? 8+6+10=24, remaining 0. Check api-b on spark-2: 24 ok.",
+      "elapsed_ms": 4550.5236069999955,
+      "ttft_ms": 604.9328419999947,
+      "time_to_first_answer_ms": 2847.339871999997,
+      "reasoning_duration_ms": 2133.510018000001,
+      "answer_duration_ms": 1702.9277989999973,
+      "decode_tokens_per_s": 41.31461765979306,
+      "end_to_end_tokens_per_s": 36.03980863822385,
+      "validation": {
+        "truncated": false,
+        "words": 23,
+        "valid_json": true,
+        "exact_pass": true
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 68,
+      "answer_tokens_retokenized": 94,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 54.611827967464016,
+      "reasoning_decode_tokens_per_s_estimate": 31.40364912033892,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "low"
+        },
+        "reasoning_effort": "low"
+      }
+    },
+    {
+      "id": "low-c1-r2-prose-model-choice",
+      "case_id": "prose-model-choice",
+      "kind": "prose",
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 2,
+      "usage": {
+        "prompt_tokens": 212,
+        "total_tokens": 695,
+        "completion_tokens": 483
+      },
+      "finish_reason": "stop",
+      "answer": "**Per-attempt time**\n\nModel A: 8,000 ÷ 40 = 200 s generation + 20 s prompt + 30 s tools = **260 s**\nModel B: 12,000 ÷ 60 = 200 s generation + 10 s prompt + 30 s tools = **240 s**\n\n**Expected time to first pass**\n\nWith independent attempts, expected attempts = 1/p.\n\nModel A: 1/0.8 = 1.25 attempts → 1.25 × 260 = **325 s**\nModel B: 1/0.95 ≈ 1.0526 attempts → 1.0526 × 240 ≈ **252.6 s**\n\n**Recommendation**\n\nModel B, saving roughly 72 s (~22%) per successful task. Note the win comes from the combination of higher pass rate and lower fixed overhead — both models generate tokens at the same effective total time (200 s), so throughput alone explains nothing here. B's reliability advantage compounds across retries, since each failed A attempt wastes a full 260 s.\n\n**Why the real-world ranking could flip**\n\n1. **Correlated, not independent, failures.** If failures share causes (flaky tests, ambiguous spec, environment bugs), retries aren't independent. A model with a systematic weakness may never pass regardless of retries, while the geometric model understates how many attempts stubborn problems actually take — or a model that fails on hard tasks but self-corrects with feedback could outperform its raw pass rate.\n\n2. **Variable task difficulty and cost structure.** Real tasks differ in length, tool latency, and prompt size; a model that's slower on easy tasks but far better on long, tool-heavy ones could win in aggregate. Also, if failures can be resumed or repaired cheaply rather than restarted from scratch, the expected-cost math changes, favoring the model whose failures are cheaper to recover from.",
+      "reasoning": "Model A: per attempt 8000/40=200s +20+30=260s. Expected attempts 1/0.8=1.25 → 325s.\nModel B: 12000/60=200s +10+30=240s. 1/0.95≈1.0526 → ~252.6s. Recommend B.",
+      "elapsed_ms": 19561.671329,
+      "ttft_ms": 621.3785719999978,
+      "time_to_first_answer_ms": 2856.631814999997,
+      "reasoning_duration_ms": 2235.253242999999,
+      "answer_duration_ms": 16704.885007000004,
+      "decode_tokens_per_s": 25.448599880204142,
+      "end_to_end_tokens_per_s": 24.691141767828235,
+      "validation": {
+        "truncated": false,
+        "words": 271,
+        "exact_pass": null,
+        "review_required": true
+      },
+      "reasoning_tokens_native": null,
+      "reasoning_tokens_retokenized": 81,
+      "answer_tokens_retokenized": 400,
+      "reasoning_control": {
+        "thinking_off_verified": null,
+        "requested_budget": null,
+        "native_budget_within_limit": null,
+        "budget_accounting": "not-requested"
+      },
+      "answer_decode_tokens_per_s_estimate": 23.885228771871418,
+      "reasoning_decode_tokens_per_s_estimate": 35.790128143435616,
+      "request_controls": {
+        "max_tokens": 4096,
+        "temperature": 0,
+        "top_p": 1,
+        "chat_template_kwargs": {
+          "thinking": true,
+          "enable_thinking": true,
+          "reasoning_effort": "low"
+        },
+        "reasoning_effort": "low"
+      }
+    }
+  ],
+  "batches": [
+    {
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "low-c1-r1-prose-model-choice"
+      ],
+      "elapsed_ms": 16371.892206,
+      "aggregate_tokens_per_s": 27.974774951923475
+    },
+    {
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 1,
+      "ids": [
+        "low-c1-r1-json-placement"
+      ],
+      "elapsed_ms": 4398.626323,
+      "aggregate_tokens_per_s": 40.46717928032551
+    },
+    {
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 2,
+      "ids": [
+        "low-c1-r2-prose-model-choice"
+      ],
+      "elapsed_ms": 19561.967350999996,
+      "aggregate_tokens_per_s": 24.69076812845766
+    },
+    {
+      "profile": "low",
+      "concurrency": 1,
+      "repeat": 2,
+      "ids": [
+        "low-c1-r2-json-placement"
+      ],
+      "elapsed_ms": 4550.746400999997,
+      "aggregate_tokens_per_s": 36.038044212694885
+    }
+  ]
+}
