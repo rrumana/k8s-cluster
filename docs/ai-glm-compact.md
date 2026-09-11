@@ -254,3 +254,37 @@ batch limit. Pure prefill remains uncapped within that batch limit. A mounted
 first environment/launcher change requires a paired rollout. Expect larger
 decode latency spikes during cold long-prefill mixtures in exchange for faster
 agent admission. Matched speed and actual shared residency must be rechecked.
+
+## Mixed-prefill follow-up (`9dc2314`)
+
+The paired rollout succeeded without restarts, retaining the 201-block /
+2,512,500-equivalent-token pool. The mounted policy matches the pinned scheduler
+source (SHA-256 `59876937beb90e37861d6652f2461197c777e53682c4a8d60cab6977143a65f4`).
+Its pure helper validation passed all 36 one-to-six-decoder/prefill combinations
+without exceeding the aggregate packet ceiling. The startup fallback also uses
+7168 / interval 1; no hot-policy change is made during this timed run.
+
+| Repeat | C1 native output | C1 task wall time | C4 native output | C4 task wall time |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 2,127 | 78.987 s | 2,192 | 45.332 s |
+| 2 | 2,240 | 82.180 s | 2,103 | 40.058 s |
+
+Mean wall time is 80.584 s at C1 (-6.8% versus control) and 42.695 s at C4
+(-25.9%). Mean native output is 2,183.5 / 2,147.5 tokens (-1.2% / -0.6%).
+Most of the measured latency reduction is not reduced verbosity. Retokenized
+reasoning/final channels: C1 227/1884 and 458/1766; C4 277/1899 and 216/1871.
+
+All 32 requests completed without truncation, but **15/16 exact JSON checks
+passed**, versus 16/16 on the control. C4 repeat 1 reduced the event state
+correctly to a=7, b=2, c=4, then incorrectly returned sum=9 rather than 13.
+All four model-choice arithmetic answers were correct this time. Do not equate
+these timings with accuracy-adjusted time to successful task completion, or
+interpret moving failures as a resolved accuracy regression. No failed answer
+was discarded or selectively replaced. See [matched receipts](benchmarks/2026-09-11/glm-compact/mixed.json).
+
+Minimum short-run MemAvailable was 10.33 / 12.28 GiB; swap-out 16 KiB / zero,
+swap-in 25.18 / 2.21 MiB, and memory PSI full avg10 at most 0.19% / 0%.
+Both hosts' kernel `oom_kill` counters were zero before the run. The full
+individual-quality and shared-residency sequence is being repeated with the
+same prompts and low reasoning. The shared phase now also validates each
+initial complete JSON object before disregarding its forced continuation.
