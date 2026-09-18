@@ -159,7 +159,7 @@ worker:
   # through GitOps after updating blueprints so startup discovery reads the
   # current files; keep the serving tier running.
   podAnnotations:
-    identity.rcrumana.xyz/blueprints-revision: "2026-09-18-admin-forward-auth"
+    identity.rcrumana.xyz/blueprints-revision: "2026-09-18-admin-forward-auth-2"
   serviceAccountName: authentik
   automountServiceAccountToken: false
 

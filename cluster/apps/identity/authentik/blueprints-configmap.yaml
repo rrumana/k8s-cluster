@@ -1179,8 +1179,11 @@ data:
           name: rcrumana-all-human-users
         attrs:
           expression: |
+            # Policy requests can use guardian's database-backed AnonymousUser,
+            # which is active/internal and inherits is_authenticated=True.
             return (
                 request.user.is_authenticated
+                and request.user.username != "AnonymousUser"
                 and request.user.is_active
                 and request.user.type in ("internal", "external")
             )
