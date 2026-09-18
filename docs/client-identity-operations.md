@@ -50,6 +50,17 @@ The flow assigns exactly these groups:
 
 It cannot grant `platform-admins` or `headscale-users`.
 
+Uptime Kuma and Hypermind admit every active, authenticated human Authentik user,
+including existing users, through their shared access policy. They do not need
+an application-group backfill. The legacy `app-uptime-kuma` invitation membership
+is retained for compatibility; `app-hypermind` is also no longer an admission
+requirement. Both services intentionally provide a shared experience. Kuma's
+shared administrator access is an accepted exception to per-user roles.
+
+Admin Homepage, qBittorrent, Sonarr, Radarr, Lidarr, and Prowlarr admit only the
+everyday `admin` identity (pinned UUID), even for users in `platform-admins`.
+See [the forward-auth rollout](admin-forward-auth.md).
+
 OpenWebUI uses `app-openwebui` for normal user access. Only `platform-admins`
 grants OpenWebUI admin; application access does not grant administrative roles.
 
@@ -89,7 +100,8 @@ Then have the client verify:
 - Password plus TOTP fallback
 - Dashboard access
 - Immich, Nextcloud, OpenWebUI, Jellyfin, Jellyseerr, Gitea, and Uptime Kuma
-- No administrative role in any application
+- No administrative role in individual-account applications; Kuma's deliberately
+  shared administrator interface is the documented exception
 - Vaultwarden registration, native MFA, logout, and login
 
 Do not pre-create native application accounts for a new client. OIDC applications

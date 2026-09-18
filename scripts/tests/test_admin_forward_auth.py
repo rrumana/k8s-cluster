@@ -1,0 +1,277 @@
+"""Offline contracts for the administrator Authentik forward-auth boundary.
+
+Requires scripts/tests/requirements-ai.txt and kubectl.
+Run: python -m unittest scripts.tests.test_admin_forward_auth -v
+
+The test renders local Kustomizations only. It does not contact Kubernetes or
+evaluate policy code in Authentik.
+"""
+
+from dataclasses import dataclass
+from pathlib import Path
+import subprocess
+import textwrap
+import unittest
+
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[2]
+INGRESS_PATH = "cluster/apps/shared/ingress"
+BLUEPRINT_PATH = ROOT / "cluster/apps/identity/authentik/blueprints-configmap.yaml"
+PRIVATE_ALLOWLIST = "192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,100.64.0.0/10"
+ADMIN_UUID = "c582b58e-fc7d-446e-9a18-7c75d97c8801"
+
+ADMIN_INGRESSES = {
+    "homepage": ("productivity", "dash.rcrumana.xyz", "dash-rcrumana-xyz-tls"),
+    "qbit": ("media", "qbit.rcrumana.xyz", "qbit-rcrumana-xyz-tls"),
+    "radarr": ("media", "radarr.rcrumana.xyz", "radarr-rcrumana-xyz-tls"),
+    "sonarr": ("media", "sonarr.rcrumana.xyz", "sonarr-rcrumana-xyz-tls"),
+    "lidarr": ("media", "lidarr.rcrumana.xyz", "lidarr-rcrumana-xyz-tls"),
+    "prowlarr": ("media", "prowlarr.rcrumana.xyz", "prowlarr-rcrumana-xyz-tls"),
+}
+
+
+def render(path):
+    result = subprocess.run(
+        ["kubectl", "kustomize", str(ROOT / path)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return [document for document in yaml.safe_load_all(result.stdout) if document]
+
+
+def named(documents, kind, name, namespace=None):
+    return next(
+        document
+        for document in documents
+        if document["kind"] == kind
+        and document["metadata"]["name"] == name
+        and (namespace is None or document["metadata"].get("namespace") == namespace)
+    )
+
+
+def blueprint_entries():
+    outer = yaml.safe_load(BLUEPRINT_PATH.read_text())
+    identity = yaml.load(
+        outer["data"]["10-rcrumana-identity.yaml"], Loader=yaml.BaseLoader
+    )
+    foundation = yaml.load(
+        outer["data"]["00-rcrumana-foundation.yaml"], Loader=yaml.BaseLoader
+    )
+    return foundation["entries"], identity["entries"]
+
+
+def expression_policy(entries, policy_id):
+    return next(
+        entry["attrs"]["expression"]
+        for entry in entries
+        if entry.get("model") == "authentik_policies_expression.expressionpolicy"
+        and entry.get("id") == policy_id
+    )
+
+
+def evaluate(expression, user):
+    """Evaluate a blueprint policy with a minimal request/user object.
+
+    The expression is repository-controlled and evaluated only in this offline
+    test. Wrapping is required because Authentik policy source returns at its
+    top level.
+    """
+    namespace = {}
+    source = "def policy(request):\n" + textwrap.indent(expression, "    ")
+    exec(source, namespace)
+    return namespace["policy"](type("Request", (), {"user": user})())
+
+
+@dataclass
+class User:
+    uuid: str = "other-user"
+    username: str = "admin"
+    is_authenticated: bool = True
+    is_active: bool = True
+    type: str = "internal"
+    is_superuser: bool = False
+
+
+class AdminForwardAuthContracts(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.documents = render(INGRESS_PATH)
+        cls.foundation, cls.identity = blueprint_entries()
+
+    def test_admin_policy_pins_the_active_human_uuid(self):
+        expression = expression_policy(self.identity, "everyday-admin-policy")
+        self.assertTrue(evaluate(expression, User(uuid=ADMIN_UUID)))
+        self.assertFalse(evaluate(expression, User(uuid="wrong-uuid", username="admin")))
+        self.assertFalse(
+            evaluate(expression, User(uuid="another-superuser", is_superuser=True))
+        )
+        self.assertFalse(evaluate(expression, User(uuid=ADMIN_UUID, is_active=False)))
+        for account_type in ("service_account", "internal_service_account"):
+            self.assertFalse(evaluate(expression, User(uuid=ADMIN_UUID, type=account_type)))
+        self.assertFalse(evaluate(expression, User(uuid=ADMIN_UUID, is_authenticated=False)))
+
+    def test_shared_policy_admits_only_active_humans_without_group_backfill(self):
+        expression = expression_policy(self.identity, "all-human-users-policy")
+        self.assertTrue(evaluate(expression, User(uuid="existing-internal", type="internal")))
+        self.assertTrue(evaluate(expression, User(uuid="future-external", type="external")))
+        self.assertNotIn("group", expression.lower())
+        for account_type in ("service_account", "internal_service_account"):
+            self.assertFalse(evaluate(expression, User(type=account_type)))
+        self.assertFalse(evaluate(expression, User(is_authenticated=False)))
+        # Authentik's policy context can contain guardian's persisted anonymous
+        # User, whose Django model property reports authenticated=True.
+        self.assertFalse(evaluate(expression, User(username="AnonymousUser")))
+        self.assertFalse(evaluate(expression, User(is_active=False)))
+
+    def test_admin_ingresses_are_private_and_forward_auth_checked(self):
+        for name, (namespace, host, tls_secret) in ADMIN_INGRESSES.items():
+            with self.subTest(ingress=name):
+                ingress = named(self.documents, "Ingress", name, namespace)
+                annotations = ingress["metadata"]["annotations"]
+                self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/exposure"], "private")
+                self.assertEqual(ingress["spec"]["ingressClassName"], "haproxy-restricted")
+                self.assertEqual(annotations["haproxy-ingress.github.io/allowlist-source-range"], PRIVATE_ALLOWLIST)
+                self.assertEqual(
+                    annotations["haproxy-ingress.github.io/auth-url"],
+                    f"svc://{namespace}/admin-authentik-forward-auth:80/outpost.goauthentik.io/auth/nginx",
+                )
+                self.assertEqual(
+                    annotations["haproxy-ingress.github.io/auth-signin"],
+                    f"https://{host}/outpost.goauthentik.io/start?rd=%[url]",
+                )
+                self.assertEqual(ingress["spec"]["tls"], [{"hosts": [host], "secretName": tls_secret}])
+
+    def test_callbacks_match_protected_hosts_and_do_not_recurse(self):
+        for name, (namespace, host, tls_secret) in ADMIN_INGRESSES.items():
+            with self.subTest(callback=name):
+                callback = named(self.documents, "Ingress", f"{name}-auth", namespace)
+                annotations = callback["metadata"]["annotations"]
+                self.assertEqual(callback["metadata"]["labels"]["security.rcrumana.xyz/exposure"], "private")
+                self.assertEqual(callback["spec"]["ingressClassName"], "haproxy-restricted")
+                self.assertEqual(annotations["haproxy-ingress.github.io/allowlist-source-range"], PRIVATE_ALLOWLIST)
+                self.assertNotIn("haproxy-ingress.github.io/auth-url", annotations)
+                self.assertNotIn("haproxy-ingress.github.io/auth-signin", annotations)
+                self.assertEqual(callback["spec"]["tls"], [{"hosts": [host], "secretName": tls_secret}])
+                path = callback["spec"]["rules"][0]["http"]["paths"]
+                self.assertEqual(path[0]["path"], "/outpost.goauthentik.io")
+                self.assertEqual(path[0]["backend"]["service"]["name"], "admin-authentik-outpost")
+
+    def test_authcheck_and_callback_services_are_dedicated(self):
+        for namespace in ("productivity", "media"):
+            with self.subTest(namespace=namespace):
+                services = {
+                    service["metadata"]["name"]: service
+                    for service in self.documents
+                    if service["kind"] == "Service"
+                    and service["metadata"].get("namespace") == namespace
+                    and service["metadata"]["name"].startswith("admin-authentik-")
+                }
+                self.assertEqual(set(services), {"admin-authentik-forward-auth", "admin-authentik-outpost"})
+                self.assertIsNot(services["admin-authentik-forward-auth"], services["admin-authentik-outpost"])
+                for service in services.values():
+                    self.assertEqual(service["spec"]["type"], "ExternalName")
+                    self.assertEqual(service["spec"]["externalName"], "authentik-server.identity.svc.cluster.local")
+                    self.assertEqual(service["spec"]["ports"], [{"name": "http", "port": 80, "targetPort": 80}])
+
+    def test_admin_providers_share_the_embedded_outpost(self):
+        provider_ids = {
+            "homepage-admin-provider",
+            "qbit-provider",
+            "radarr-provider",
+            "sonarr-provider",
+            "lidarr-provider",
+            "prowlarr-provider",
+        }
+        actual_provider_ids = {
+            entry.get("id")
+            for entry in self.identity
+            if entry.get("model") == "authentik_providers_proxy.proxyprovider"
+        }
+        self.assertTrue(provider_ids <= actual_provider_ids)
+        outpost = next(
+            entry for entry in self.identity
+            if entry.get("model") == "authentik_outposts.outpost"
+            and entry["identifiers"].get("name") == "authentik Embedded Outpost"
+        )
+        self.assertTrue(provider_ids <= set(outpost["attrs"]["providers"]))
+        self.assertTrue({
+            "homepage-client-provider", "hypermind-provider", "uptime-kuma-provider"
+        } <= set(outpost["attrs"]["providers"]))
+
+    def test_every_admin_application_enforces_the_uuid_policy(self):
+        for name, (_, host, _) in ADMIN_INGRESSES.items():
+            slug = "homepage-admin" if name == "homepage" else name
+            with self.subTest(application=slug):
+                app = next(e for e in self.identity if e.get("id") == f"{slug}-application")
+                self.assertEqual(app["attrs"]["policy_engine_mode"], "all")
+                provider = next(e for e in self.identity if e.get("id") == f"{slug}-provider")
+                self.assertEqual(provider["attrs"]["external_host"], f"https://{host}")
+                self.assertEqual(provider["attrs"]["mode"], "forward_single")
+                self.assertEqual(provider["attrs"]["intercept_header_auth"], "false")
+                bindings = [e for e in self.identity
+                            if e.get("model") == "authentik_policies.policybinding"
+                            and e.get("state") != "absent"
+                            and e["identifiers"].get("target") == f"{slug}-application"]
+                self.assertEqual(len(bindings), 1)
+                self.assertEqual(bindings[0]["identifiers"]["policy"], "everyday-admin-policy")
+
+    def test_homepage_ui_cannot_bypass_haproxy_from_other_workloads(self):
+        documents = render("cluster/apps/productivity/homepage")
+        policy = named(documents, "CiliumNetworkPolicy", "homepage-ingress", "productivity")
+        self.assertEqual(policy["spec"]["endpointSelector"]["matchLabels"]["app"], "homepage")
+        ui_rules = [rule for rule in policy["spec"]["ingress"]
+                    if any(port["port"] == "3000" for group in rule.get("toPorts", [])
+                           for port in group["ports"])]
+        self.assertEqual(len(ui_rules), 1)
+        self.assertEqual(ui_rules[0]["fromEndpoints"], [{"matchLabels": {
+            "k8s:io.kubernetes.pod.namespace": "ingress-haproxy",
+            "k8s:app.kubernetes.io/name": "haproxy-ingress",
+        }}])
+        self.assertFalse(any("fromEntities" in rule or "fromCIDR" in rule
+                             for rule in policy["spec"]["ingress"]))
+
+    def test_shared_human_policy_replaces_old_kuma_and_hypermind_bindings(self):
+        for app_id, legacy_group in (
+            ("hypermind-application", "app-hypermind"),
+            ("uptime-kuma-application", "app-uptime-kuma"),
+        ):
+            with self.subTest(application=app_id):
+                bindings = [
+                    entry for entry in self.identity
+                    if entry.get("model") == "authentik_policies.policybinding"
+                    and entry.get("identifiers", {}).get("target") == app_id
+                ]
+                self.assertTrue(any(
+                    binding.get("state") == "absent"
+                    and binding["identifiers"].get("group") == ["authentik_core.group", ["name", legacy_group]]
+                    for binding in bindings
+                ))
+                self.assertTrue(any(
+                    binding["identifiers"].get("policy") == "all-human-users-policy"
+                    for binding in bindings
+                ))
+
+        groups = {
+            entry["identifiers"]["name"]: entry
+            for entry in self.foundation
+            if entry.get("model") == "authentik_core.group"
+        }
+        for legacy_group in ("app-hypermind", "app-uptime-kuma"):
+            self.assertIn(legacy_group, groups)
+            self.assertNotIn("state", groups[legacy_group])
+            self.assertNotIn("users", groups[legacy_group].get("attrs", {}))
+
+        invitation = next(
+            entry for entry in self.identity
+            if entry.get("id") == "invitation-policy"
+        )
+        invitation_groups = invitation["attrs"]["expression"]
+        self.assertIn('"app-uptime-kuma"', invitation_groups)
+        self.assertIn('"app-openwebui"', invitation_groups)
+
+
+if __name__ == "__main__":
+    unittest.main()

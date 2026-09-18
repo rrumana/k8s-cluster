@@ -81,6 +81,9 @@ The dashboard links to each available service:
   the account on first login. There is no separate Gitea password.
 - **Uptime Kuma:** opening the dashboard link uses the existing Authentik
   session; there is no separate application password.
+- **Hypermind:** open `https://hypermind.rcrumana.xyz`; it uses your Authentik
+  session. Both Hypermind and the shared Kuma interface are available to all
+  active users, including people who joined before these services were added.
 
 An application might take a short time to create its local profile on the first
 visit. Subsequent visits should be immediate.

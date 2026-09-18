@@ -2,6 +2,12 @@
 
 Runtime widget credentials are sourced from Vault through External Secrets.
 
+The private `dash.rcrumana.xyz` ingress is protected by Authentik forward auth
+for the everyday `admin` identity only. The Cilium policy requires UI traffic
+to pass through HAProxy. Widget API traffic continues to use internal services
+and its existing machine credentials. See
+[the rollout and recovery procedure](../../../../docs/admin-forward-auth.md).
+
 ## Vault Paths
 
 Most Homepage-only values should live at:
