@@ -155,6 +155,11 @@ server:
 
 worker:
   replicas: 2
+  # Mounted ConfigMap updates can race discovery across workers. Roll workers
+  # through GitOps after updating blueprints so startup discovery reads the
+  # current files; keep the serving tier running.
+  podAnnotations:
+    identity.rcrumana.xyz/blueprints-revision: "2026-09-18-admin-forward-auth"
   serviceAccountName: authentik
   automountServiceAccountToken: false
 
