@@ -1154,6 +1154,37 @@ data:
           group: !Find [authentik_core.group, [name, headscale-users]]
           order: 0
 
+      # Admission policies do not create users or alter existing memberships.
+      # Pin the everyday admin identity already used by the legacy app mappings;
+      # platform-admins also includes recovery identities and is too broad here.
+      - model: authentik_policies_expression.expressionpolicy
+        id: everyday-admin-policy
+        identifiers:
+          name: rcrumana-everyday-admin-panels
+        attrs:
+          expression: |
+            return (
+                request.user.is_authenticated
+                and request.user.is_active
+                and request.user.type in ("internal", "external")
+                and str(request.user.uuid) == "c582b58e-fc7d-446e-9a18-7c75d97c8801"
+            )
+
+      # Kuma is deliberately shared administration; Hypermind is also for all
+      # people. Include existing and future users without enrolling service
+      # accounts or requiring a group backfill. Keep legacy groups intact.
+      - model: authentik_policies_expression.expressionpolicy
+        id: all-human-users-policy
+        identifiers:
+          name: rcrumana-all-human-users
+        attrs:
+          expression: |
+            return (
+                request.user.is_authenticated
+                and request.user.is_active
+                and request.user.type in ("internal", "external")
+            )
+
       # Homepage has no native identity, so HAProxy asks the embedded Authentik
       # outpost to authorize every request before it reaches the dashboard.
       - model: authentik_providers_proxy.proxyprovider
@@ -1221,9 +1252,16 @@ data:
           policy_engine_mode: any
 
       - model: authentik_policies.policybinding
+        state: absent
         identifiers:
           target: !KeyOf hypermind-application
           group: !Find [authentik_core.group, [name, app-hypermind]]
+          order: 0
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf hypermind-application
+          policy: !KeyOf all-human-users-policy
           order: 0
 
       - model: authentik_providers_proxy.proxyprovider
@@ -1256,9 +1294,226 @@ data:
           policy_engine_mode: any
 
       - model: authentik_policies.policybinding
+        state: absent
         identifiers:
           target: !KeyOf uptime-kuma-application
           group: !Find [authentik_core.group, [name, app-uptime-kuma]]
+          order: 0
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf uptime-kuma-application
+          policy: !KeyOf all-human-users-policy
+          order: 0
+
+      - model: authentik_providers_proxy.proxyprovider
+        id: homepage-admin-provider
+        identifiers:
+          name: Homepage Admin
+        attrs:
+          authentication_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-authentication-flow]
+          authorization_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-provider-authorization-implicit-consent]
+          invalidation_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-provider-invalidation-flow]
+          external_host: https://dash.rcrumana.xyz
+          mode: forward_single
+          intercept_header_auth: false
+          access_token_validity: hours=1
+          refresh_token_validity: days=1
+
+      - model: authentik_core.application
+        id: homepage-admin-application
+        identifiers:
+          slug: homepage-admin
+        attrs:
+          name: Homepage Admin
+          provider: !KeyOf homepage-admin-provider
+          policy_engine_mode: all
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf homepage-admin-application
+          policy: !KeyOf everyday-admin-policy
+          order: 0
+
+      - model: authentik_providers_proxy.proxyprovider
+        id: qbit-provider
+        identifiers:
+          name: qBittorrent
+        attrs:
+          authentication_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-authentication-flow]
+          authorization_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-provider-authorization-implicit-consent]
+          invalidation_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-provider-invalidation-flow]
+          external_host: https://qbit.rcrumana.xyz
+          mode: forward_single
+          intercept_header_auth: false
+          access_token_validity: hours=1
+          refresh_token_validity: days=1
+
+      - model: authentik_core.application
+        id: qbit-application
+        identifiers:
+          slug: qbit
+        attrs:
+          name: qBittorrent
+          provider: !KeyOf qbit-provider
+          policy_engine_mode: all
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf qbit-application
+          policy: !KeyOf everyday-admin-policy
+          order: 0
+
+      - model: authentik_providers_proxy.proxyprovider
+        id: radarr-provider
+        identifiers:
+          name: Radarr
+        attrs:
+          authentication_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-authentication-flow]
+          authorization_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-provider-authorization-implicit-consent]
+          invalidation_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-provider-invalidation-flow]
+          external_host: https://radarr.rcrumana.xyz
+          mode: forward_single
+          intercept_header_auth: false
+          access_token_validity: hours=1
+          refresh_token_validity: days=1
+
+      - model: authentik_core.application
+        id: radarr-application
+        identifiers:
+          slug: radarr
+        attrs:
+          name: Radarr
+          provider: !KeyOf radarr-provider
+          policy_engine_mode: all
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf radarr-application
+          policy: !KeyOf everyday-admin-policy
+          order: 0
+
+      - model: authentik_providers_proxy.proxyprovider
+        id: sonarr-provider
+        identifiers:
+          name: Sonarr
+        attrs:
+          authentication_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-authentication-flow]
+          authorization_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-provider-authorization-implicit-consent]
+          invalidation_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-provider-invalidation-flow]
+          external_host: https://sonarr.rcrumana.xyz
+          mode: forward_single
+          intercept_header_auth: false
+          access_token_validity: hours=1
+          refresh_token_validity: days=1
+
+      - model: authentik_core.application
+        id: sonarr-application
+        identifiers:
+          slug: sonarr
+        attrs:
+          name: Sonarr
+          provider: !KeyOf sonarr-provider
+          policy_engine_mode: all
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf sonarr-application
+          policy: !KeyOf everyday-admin-policy
+          order: 0
+
+      - model: authentik_providers_proxy.proxyprovider
+        id: lidarr-provider
+        identifiers:
+          name: Lidarr
+        attrs:
+          authentication_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-authentication-flow]
+          authorization_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-provider-authorization-implicit-consent]
+          invalidation_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-provider-invalidation-flow]
+          external_host: https://lidarr.rcrumana.xyz
+          mode: forward_single
+          intercept_header_auth: false
+          access_token_validity: hours=1
+          refresh_token_validity: days=1
+
+      - model: authentik_core.application
+        id: lidarr-application
+        identifiers:
+          slug: lidarr
+        attrs:
+          name: Lidarr
+          provider: !KeyOf lidarr-provider
+          policy_engine_mode: all
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf lidarr-application
+          policy: !KeyOf everyday-admin-policy
+          order: 0
+
+      - model: authentik_providers_proxy.proxyprovider
+        id: prowlarr-provider
+        identifiers:
+          name: Prowlarr
+        attrs:
+          authentication_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-authentication-flow]
+          authorization_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-provider-authorization-implicit-consent]
+          invalidation_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-provider-invalidation-flow]
+          external_host: https://prowlarr.rcrumana.xyz
+          mode: forward_single
+          intercept_header_auth: false
+          access_token_validity: hours=1
+          refresh_token_validity: days=1
+
+      - model: authentik_core.application
+        id: prowlarr-application
+        identifiers:
+          slug: prowlarr
+        attrs:
+          name: Prowlarr
+          provider: !KeyOf prowlarr-provider
+          policy_engine_mode: all
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf prowlarr-application
+          policy: !KeyOf everyday-admin-policy
           order: 0
 
       - model: authentik_outposts.outpost
@@ -1269,3 +1524,9 @@ data:
             - !KeyOf homepage-client-provider
             - !KeyOf hypermind-provider
             - !KeyOf uptime-kuma-provider
+            - !KeyOf homepage-admin-provider
+            - !KeyOf qbit-provider
+            - !KeyOf radarr-provider
+            - !KeyOf sonarr-provider
+            - !KeyOf lidarr-provider
+            - !KeyOf prowlarr-provider
