@@ -11,6 +11,7 @@ data:
     trap 'exit 0' TERM INT
 
     PF_FILE="${PF_FILE:-/pf/state/forwarded_port}"
+    PF_DISCONNECT_FILE="${PF_DISCONNECT_FILE:-/pf/state/disconnect_generation}"
     WEBUI_PORT="${QB_WEBUI_PORT:?missing QB_WEBUI_PORT}"
     RECONCILE_PERFORMANCE="${QB_RECONCILE_PERFORMANCE:-true}"
     GLOBAL_UPLOAD_SLOTS="${QB_GLOBAL_UPLOAD_SLOTS:?missing QB_GLOBAL_UPLOAD_SLOTS}"
@@ -32,7 +33,8 @@ data:
     esac
     echo "pf-sync(sidecar): watching $PF_FILE for qB WebUI :$WEBUI_PORT"
 
-    qbit_available=false
+    network_state=unknown
+    disconnect_generation=""
     performance_initialized=false
     preferences_initialized=false
     last_synced_port=""
@@ -43,17 +45,64 @@ data:
         p="$(cat "$PF_FILE" 2>/dev/null || true)"
         case "$p" in
           ''|*[!0-9]*) : ;;
-          *) port_ready=true ;;
+          *)
+            if [ "${#p}" -le 5 ] && [ "$p" -ge 1 ] && [ "$p" -le 65535 ]; then
+              # Remove leading zeroes before embedding the port in JSON.
+              p="$(printf '%s' "$p" | sed 's/^0*//')"
+              port_ready=true
+            fi
+            ;;
         esac
       fi
 
+      generation="$(cat "$PF_DISCONNECT_FILE" 2>/dev/null || true)"
+      if [ "$disconnect_generation" != "$generation" ] || \
+         { [ "$port_ready" = false ] && [ "$network_state" != down ]; }; then
+        network_state=unknown
+        last_synced_port=""
+      fi
+      disconnect_generation="$generation"
+
       login_status="$(curl -sS --connect-timeout 3 --max-time 10 \
-        -o /dev/null -w '%{http_code}' \
+        -o /tmp/qb-login-response -w '%{http_code}' \
         -c /tmp/c -b /tmp/c \
         --data-urlencode "username=${QB_USERNAME}" \
         --data-urlencode "password=${QB_PASSWORD}" \
         "http://127.0.0.1:${WEBUI_PORT}/api/v2/auth/login" 2>/dev/null || true)"
-      if [ "$login_status" = "200" ] || [ "$login_status" = "204" ]; then
+      # qBittorrent can return HTTP 200 with body "Fails." for invalid credentials.
+      if { [ "$login_status" = "200" ] && [ "$(cat /tmp/qb-login-response 2>/dev/null)" = "Ok." ]; } || \
+         [ "$login_status" = "204" ]; then
+        # Reset on startup, loss of forwarding, or a recorded VPN disconnect.
+        # Never temporarily bind to all interfaces. Failed API writes are retried.
+        if [ "$network_state" = unknown ]; then
+          json='{"listen_port": 0, "current_network_interface": "lo", "random_port": false, "upnp": false, "natpmp": false}'
+          if curl -fsS --connect-timeout 3 --max-time 10 -b /tmp/c \
+               --data-urlencode "json=$json" \
+               "http://127.0.0.1:${WEBUI_PORT}/api/v2/app/setPreferences" >/dev/null
+          then
+            network_state=down
+            last_synced_port=""
+            echo "pf-sync(sidecar): qBittorrent port reset and bound to loopback"
+          else
+            echo "pf-sync(sidecar): disconnect reset failed; will retry"
+          fi
+        fi
+
+        if [ "$network_state" != unknown ] && [ "$port_ready" = true ] && \
+           { [ "$network_state" = down ] || [ "$last_synced_port" != "$p" ]; }; then
+          json=$(printf '{"listen_port": %s, "current_network_interface": "tun0", "random_port": false, "upnp": false, "natpmp": false, "listen_on_ipv6": false}' "$p")
+          if curl -fsS --connect-timeout 3 --max-time 10 -b /tmp/c \
+               --data-urlencode "json=$json" \
+               "http://127.0.0.1:${WEBUI_PORT}/api/v2/app/setPreferences" >/dev/null
+          then
+            network_state=up
+            last_synced_port="$p"
+            echo "pf-sync(sidecar): qBittorrent bound to tun0 with forwarded port $p"
+          else
+            echo "pf-sync(sidecar): forwarding preferences failed; will retry"
+          fi
+        fi
+
         # Apply the GitOps-owned baseline once per pod start. Do not continuously
         # reconcile these values so controlled live performance tests remain
         # possible without restarting the deployment.
@@ -80,27 +129,10 @@ data:
           fi
         fi
 
-        reconcile_preferences=false
-
-        # Port and WebUI preferences remain independently reconciled as the VPN
-        # forwarded port changes.
+        # WebUI preferences are independent of VPN availability.
         if [ "$preferences_initialized" = false ]; then
-          reconcile_preferences=true
-        elif [ "$port_ready" = true ] && [ "$last_synced_port" != "$p" ]; then
-          reconcile_preferences=true
-        fi
-
-        if [ "$reconcile_preferences" = true ]; then
-          if [ "$port_ready" = true ]; then
-            echo "pf-sync(sidecar): reconciling qBittorrent port and WebUI preferences"
-            json=$(printf '{"listen_port": %s, "random_port": false, "upnp": false, "natpmp": false, "listen_on_ipv6": false, "alternative_webui_enabled": %s, "alternative_webui_path": "%s"}' \
-              "$p" \
-              "$ALTERNATIVE_WEBUI_ENABLED" "$ALTERNATIVE_WEBUI_PATH")
-          else
-            echo "pf-sync(sidecar): reconciling qBittorrent WebUI preferences while port forwarding is unavailable"
-            json=$(printf '{"alternative_webui_enabled": %s, "alternative_webui_path": "%s"}' \
-              "$ALTERNATIVE_WEBUI_ENABLED" "$ALTERNATIVE_WEBUI_PATH")
-          fi
+          json=$(printf '{"alternative_webui_enabled": %s, "alternative_webui_path": "%s"}' \
+            "$ALTERNATIVE_WEBUI_ENABLED" "$ALTERNATIVE_WEBUI_PATH")
 
           if curl -fsS --connect-timeout 3 --max-time 10 -b /tmp/c \
                --data-urlencode "json=$json" \
@@ -108,39 +140,14 @@ data:
           then
             echo "pf-sync(sidecar): preferences reconciled"
             preferences_initialized=true
-            if [ "$port_ready" = true ]; then
-              last_synced_port="$p"
-            fi
           else
             echo "pf-sync(sidecar): setPreferences failed"
           fi
         fi
 
-        # qBittorrent sometimes retains a stale interface binding when
-        # it starts after Gluetun in the shared network namespace.
-        if [ "$port_ready" = true ] && [ "$qbit_available" = false ]; then
-          echo "pf-sync(sidecar): waiting for qBittorrent session initialization"
-          sleep 30
-          echo "pf-sync(sidecar): refreshing qBittorrent interface binding"
-          any_interface='{"current_network_interface": ""}'
-          tun_interface='{"current_network_interface": "tun0"}'
-          if curl -fsS --connect-timeout 3 --max-time 10 -b /tmp/c \
-               --data-urlencode "json=$any_interface" \
-               "http://127.0.0.1:${WEBUI_PORT}/api/v2/app/setPreferences" >/dev/null \
-            && sleep 10 \
-            && curl -fsS --connect-timeout 3 --max-time 10 -b /tmp/c \
-               --data-urlencode "json=$tun_interface" \
-               "http://127.0.0.1:${WEBUI_PORT}/api/v2/app/setPreferences" >/dev/null
-          then
-            echo "pf-sync(sidecar): interface binding refreshed to tun0"
-            qbit_available=true
-          else
-            echo "pf-sync(sidecar): interface refresh failed"
-          fi
-        fi
       else
         echo "pf-sync(sidecar): login failed"
-        qbit_available=false
+        network_state=unknown
         performance_initialized=false
         preferences_initialized=false
         last_synced_port=""

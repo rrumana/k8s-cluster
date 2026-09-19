@@ -13,8 +13,8 @@ spec:
   template:
     metadata:
       annotations:
-        media.rcrumana.xyz/gluetun-credentials-version: "12"
-        media.rcrumana.xyz/pf-sync-config-version: "3"
+        media.rcrumana.xyz/gluetun-credentials-version: "13"
+        media.rcrumana.xyz/pf-sync-config-version: "4"
         media.rcrumana.xyz/seerr-identity-revision: "2026-08-14-quick-connect-only"
       labels:
         app: arr-stack
@@ -284,8 +284,13 @@ spec:
             - secretRef: { name: gluetun-env }
           env:
             - { name: FIREWALL_INPUT_PORTS, value: "8020,8989,7878,9696,8686,8191,5055" }
-            - { name: HEALTH_TARGET_ADDRESS, value: "127.0.0.1:9999" }
+            # Use Gluetun's default external health targets, not its local listener.
             - { name: VPN_PORT_FORWARDING_STATUS_FILE, value: "/pf/state/forwarded_port" }
+            # Record disconnects even if the same port returns between sidecar polls.
+            # Atomic replacement lets the unprivileged sidecar read a complete token.
+            - name: VPN_PORT_FORWARDING_DOWN_COMMAND
+              value: >-
+                /bin/sh -c 'cat /proc/sys/kernel/random/uuid > /pf/state/disconnect_generation.tmp && mv /pf/state/disconnect_generation.tmp /pf/state/disconnect_generation'
             - { name: FIREWALL_OUTBOUND_SUBNETS, value: "10.44.0.0/16,10.45.0.0/16" }
             - { name: BLOCK_IPV6, value: "on" }
           volumeMounts:
