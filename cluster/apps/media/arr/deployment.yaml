@@ -356,6 +356,9 @@ spec:
             - { name: PUID, value: "1000" }
             - { name: PGID, value: "1000" }
             - { name: TZ,   value: "America/Los_Angeles" }
+            # Authentik gates the browser ingress; keep API-key authentication.
+            - { name: SONARR__AUTH__METHOD, value: "External" }
+            - { name: SONARR__AUTH__REQUIRED, value: "Enabled" }
           volumeMounts:
             - { name: sonarr-config, mountPath: /config }
             - { name: media,         mountPath: /media }
@@ -369,6 +372,9 @@ spec:
             - { name: PUID, value: "1000" }
             - { name: PGID, value: "1000" }
             - { name: TZ,   value: "America/Los_Angeles" }
+            # Authentik gates the browser ingress; keep API-key authentication.
+            - { name: RADARR__AUTH__METHOD, value: "External" }
+            - { name: RADARR__AUTH__REQUIRED, value: "Enabled" }
           volumeMounts:
             - { name: radarr-config, mountPath: /config }
             - { name: media,         mountPath: /media }
@@ -382,6 +388,9 @@ spec:
             - { name: PUID, value: "1000" }
             - { name: PGID, value: "1000" }
             - { name: TZ,   value: "America/Los_Angeles" }
+            # Authentik gates the browser ingress; keep API-key authentication.
+            - { name: LIDARR__AUTH__METHOD, value: "External" }
+            - { name: LIDARR__AUTH__REQUIRED, value: "Enabled" }
           volumeMounts:
             - { name: lidarr-config, mountPath: /config }
             - { name: media,         mountPath: /media }
@@ -395,6 +404,9 @@ spec:
             - { name: PUID, value: "1000" }
             - { name: PGID, value: "1000" }
             - { name: TZ,   value: "America/Los_Angeles" }
+            # Authentik gates the browser ingress; keep API-key authentication.
+            - { name: PROWLARR__AUTH__METHOD, value: "External" }
+            - { name: PROWLARR__AUTH__REQUIRED, value: "Enabled" }
             - { name: DOTNET_SYSTEM_NET_DISABLEIPV6, value: "1" }
           volumeMounts:
             - { name: prowlarr-config, mountPath: /config }

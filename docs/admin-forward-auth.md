@@ -47,7 +47,8 @@ outpost backends, avoiding cross-host redirect or allowlist side effects.
 Admin Homepage has no native login. Its new Cilium ingress policy permits the
 UI only from HAProxy and preserves Linkerd metrics access from monitoring and
 the service-mesh namespace. This follows the existing client Homepage pattern.
-ARR/qBittorrent retain their existing Cilium rules and native authentication.
+ARR/qBittorrent retain their existing Cilium rules. The four ARR apps now use
+External authentication as described below; qBittorrent keeps native authentication.
 
 Homepage's ARR/qBittorrent widgets already call internal services with native
 API keys or credentials. Those requests bypass the browser ingress and keep
@@ -68,10 +69,52 @@ printed or stored. Recheck the endpoints if configuration changes before rollout
 keep the native API credentials and internal paths. Prefer stable service DNS
 over literal ClusterIPs in a separate reviewed cleanup, not as part of this gate.
 
-Forward auth is an access gate. It does not automatically sign users into an
-application that still requires its own login. This change intentionally leaves
-native login and API authentication intact; removing a second login requires
-an application-specific follow-up after browser and integration tests.
+## ARR external authentication
+
+The pinned Sonarr 4.0.19.2979, Radarr 6.3.0.10514, Lidarr 3.1.0.4875 and
+Prowlarr 2.5.2.5491 support native environment overrides. The ARR Deployment
+sets these variables, with the corresponding uppercase application prefix:
+
+```yaml
+- { name: SONARR__AUTH__METHOD, value: "External" }
+- { name: SONARR__AUTH__REQUIRED, value: "Enabled" }
+```
+
+Use `RADARR`, `LIDARR` and `PROWLARR` for the other containers. `External` is
+case-sensitive. It delegates browser authentication to the ingress for both
+local and non-local connections. `Required=Enabled` has no effect under
+`External`; it prevents a local-address bypass if native authentication is
+restored later. API-key checks use a separate authentication scheme and remain
+active. Using `None` instead can trigger the mandatory authentication setup
+screen.
+
+These environment values take precedence over `config.xml` on every start.
+No XML rewrite, credential rotation, user deletion or database migration is
+needed. Existing local credentials remain stored, but the browser no longer
+uses them. This is shared application administration behind the everyday-admin
+Authentik gate, not per-user OIDC accounts inside ARR.
+
+Direct access to the ARR UI now grants application access, so the protected
+ingresses and existing Cilium restrictions are essential. Only the trusted
+proxy, permitted Homepage widgets and co-located containers should reach these
+ports. API-key checks alone do not protect an exposed UI: ARR serves the API key
+to its own frontend. Do not expose a NodePort, alternative unprotected ingress,
+or unauthenticated browser `/api` exception.
+
+Changing environment variables restarts the entire `Recreate` ARR pod,
+including qBittorrent, Gluetun and Seerr. Its PVCs remain attached to the same
+claims. After reconciliation, check effective `/api/v3/config/host` (Sonarr and
+Radarr) or `/api/v1/config/host` (Lidarr and Prowlarr) using an existing API key:
+`authenticationMethod` should be `external`, with `authenticationRequired`
+`enabled`. Direct UI GETs should return 200 without a native login; API requests
+without a key or with an invalid key should still return 401. The browser
+hostnames must continue redirecting unauthenticated requests to Authentik.
+
+The version-pinned upstream configuration implementations are
+[Sonarr](https://github.com/Sonarr/Sonarr/blob/v4.0.19.2979/src/NzbDrone.Core/Configuration/ConfigFileProvider.cs),
+[Radarr](https://github.com/Radarr/Radarr/blob/v6.3.0.10514/src/NzbDrone.Core/Configuration/ConfigFileProvider.cs),
+[Lidarr](https://github.com/Lidarr/Lidarr/blob/v3.1.0.4875/src/NzbDrone.Core/Configuration/ConfigFileProvider.cs), and
+[Prowlarr](https://github.com/Prowlarr/Prowlarr/blob/v2.5.2.5491/src/NzbDrone.Core/Configuration/ConfigFileProvider.cs).
 
 ## GitOps rollout order
 
@@ -122,8 +165,16 @@ Vault secrets, user creation, group membership changes, or account relinking.
 
 ### Rollback
 
-Revert the six protected-ingress annotations and new callback/service resources
-through GitOps first, restoring their prior private/native-login behavior.
+**Restore ARR native authentication before removing its forward-auth gate.**
+Set each `*__AUTH__METHOD` to `Forms` through GitOps, retaining
+`*__AUTH__REQUIRED=Enabled`, and verify the existing credentials work after the
+pod restart. Removing the override can also restore the original XML setting,
+but only if it has remained `Forms`; setting it explicitly avoids assuming that.
+Keep Authentik enabled until all four native login screens and API-key checks
+are verified.
+
+Then revert the six protected-ingress annotations and new callback/service
+resources through GitOps, restoring their prior private/native-login behavior.
 The Homepage ingress policy may remain while HAProxy is the entry point.
 Only after routes are restored should the six new providers be removed from
 the outpost or identity configuration. Simply deleting blueprint text does not
