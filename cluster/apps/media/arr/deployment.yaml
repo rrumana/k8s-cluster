@@ -276,7 +276,8 @@ spec:
 
       containers:
         - name: gluetun
-          image: harbor.rcrumana.xyz/mirror/qmcgaw/gluetun:v3.41.3
+          # Trial upstream development build e2e4a0658 (2026-09-15), pinned for reproducibility.
+          image: harbor.rcrumana.xyz/mirror/qmcgaw/gluetun@sha256:0fbfcc4b3fca9753b85ef8401e2c91ebd0acb4d20346aa9bb68e8d2614780421
           securityContext:
             privileged: true
             capabilities: { add: ["NET_ADMIN"] }
