@@ -13,7 +13,7 @@ spec:
   template:
     metadata:
       annotations:
-        media.rcrumana.xyz/gluetun-credentials-version: "13"
+        media.rcrumana.xyz/gluetun-credentials-version: "14"
         media.rcrumana.xyz/pf-sync-config-version: "4"
         media.rcrumana.xyz/seerr-identity-revision: "2026-08-14-quick-connect-only"
       labels:
