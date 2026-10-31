@@ -10,6 +10,8 @@ spec:
       app.kubernetes.io/name: data-prepper
   template:
     metadata:
+      annotations:
+        homelab.rcrumana.xyz/data-prepper-config-version: "2"
       labels:
         app.kubernetes.io/name: data-prepper
     spec:

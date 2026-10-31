@@ -12,7 +12,7 @@ spec:
       annotations:
         # The ConfigMap is mounted with subPath, so bump this value whenever
         # fluent-bit.conf changes to trigger a controlled DaemonSet rollout.
-        homelab.rcrumana.xyz/fluent-bit-config-version: "2"
+        homelab.rcrumana.xyz/fluent-bit-config-version: "3"
       labels:
         app.kubernetes.io/name: fluent-bit
     spec:
