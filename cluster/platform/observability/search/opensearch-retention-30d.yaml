@@ -32,7 +32,6 @@ spec:
         backoff: exponential
         delay: 1m
       delete: {}
-    transitions: []
 ---
 apiVersion: opensearch.opster.io/v1
 kind: OpenSearchISMPolicy
@@ -67,7 +66,6 @@ spec:
         backoff: exponential
         delay: 1m
       delete: {}
-    transitions: []
 ---
 apiVersion: opensearch.opster.io/v1
 kind: OpenSearchISMPolicy
@@ -102,4 +100,3 @@ spec:
         backoff: exponential
         delay: 1m
       delete: {}
-    transitions: []
