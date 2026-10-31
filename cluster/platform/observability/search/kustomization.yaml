@@ -13,8 +13,7 @@ resources:
   - fluent-bit-configmap.yaml
   - fluent-bit-daemonset.yaml
   - fluent-bit-service.yaml
-  - opensearch-retention-stage1-configmap.yaml
-  - opensearch-retention-stage1-job.yaml
+  - opensearch-retention-30d.yaml
 
 labels:
   - pairs:

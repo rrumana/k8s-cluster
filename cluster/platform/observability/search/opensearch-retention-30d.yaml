@@ -1,0 +1,105 @@
+---
+apiVersion: opensearch.opster.io/v1
+kind: OpenSearchISMPolicy
+metadata:
+  name: logs-retention-30d-v1
+  namespace: search
+  annotations:
+    argocd.argoproj.io/sync-wave: '10'
+spec:
+  opensearchCluster:
+    name: opensearch-logs
+  policyId: logs-retention-30d-v1
+  applyToExistingIndices: true
+  description: Keep operational log indices for 30 days, then delete expired indices
+    automatically.
+  defaultState: retained
+  ismTemplate:
+    indexPatterns:
+    - logs-*
+    priority: 200
+  states:
+  - name: retained
+    actions: []
+    transitions:
+    - stateName: delete
+      conditions:
+        minIndexAge: 30d
+  - name: delete
+    actions:
+    - retry:
+        count: 3
+        backoff: exponential
+        delay: 1m
+      delete: {}
+    transitions: []
+---
+apiVersion: opensearch.opster.io/v1
+kind: OpenSearchISMPolicy
+metadata:
+  name: security-audit-retention-30d-v1
+  namespace: search
+  annotations:
+    argocd.argoproj.io/sync-wave: '10'
+spec:
+  opensearchCluster:
+    name: opensearch-logs
+  policyId: security-audit-retention-30d-v1
+  applyToExistingIndices: true
+  description: Keep operational log indices for 30 days, then delete expired indices
+    automatically.
+  defaultState: retained
+  ismTemplate:
+    indexPatterns:
+    - security-auditlog-*
+    priority: 200
+  states:
+  - name: retained
+    actions: []
+    transitions:
+    - stateName: delete
+      conditions:
+        minIndexAge: 30d
+  - name: delete
+    actions:
+    - retry:
+        count: 3
+        backoff: exponential
+        delay: 1m
+      delete: {}
+    transitions: []
+---
+apiVersion: opensearch.opster.io/v1
+kind: OpenSearchISMPolicy
+metadata:
+  name: top-queries-retention-30d-v1
+  namespace: search
+  annotations:
+    argocd.argoproj.io/sync-wave: '10'
+spec:
+  opensearchCluster:
+    name: opensearch-logs
+  policyId: top-queries-retention-30d-v1
+  applyToExistingIndices: true
+  description: Keep operational log indices for 30 days, then delete expired indices
+    automatically.
+  defaultState: retained
+  ismTemplate:
+    indexPatterns:
+    - top_queries-*
+    priority: 200
+  states:
+  - name: retained
+    actions: []
+    transitions:
+    - stateName: delete
+      conditions:
+        minIndexAge: 30d
+  - name: delete
+    actions:
+    - retry:
+        count: 3
+        backoff: exponential
+        delay: 1m
+      delete: {}
+    transitions: []
