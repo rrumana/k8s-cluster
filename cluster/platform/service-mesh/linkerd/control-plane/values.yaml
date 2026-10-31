@@ -56,3 +56,6 @@ profileValidator:
 policyValidator:
   externalSecret: true
   injectCaFrom: service-mesh/linkerd-webhook-ca
+
+# Keep Helm renders deterministic; the default schedule is randomized.
+heartbeatSchedule: "20 19 * * *"
