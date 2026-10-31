@@ -32,6 +32,9 @@ spec:
         - name: data-prepper
           image: harbor.rcrumana.xyz/mirror/opensearchproject/data-prepper:2.16.0
           imagePullPolicy: IfNotPresent
+          env:
+            - name: JAVA_OPTS
+              value: "-Xms512m -Xmx2g"
           ports:
             - containerPort: 2021
               name: http
@@ -51,11 +54,11 @@ spec:
             periodSeconds: 20
           resources:
             requests:
-              cpu: 250m
-              memory: 1Gi
+              cpu: 500m
+              memory: 2Gi
             limits:
               cpu: "2"
-              memory: 2Gi
+              memory: 4Gi
           volumeMounts:
             - name: config
               mountPath: /usr/share/data-prepper/config/data-prepper-config.yaml
