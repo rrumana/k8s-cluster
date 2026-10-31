@@ -58,5 +58,8 @@ data:
         Port              2021
         URI               /logs
         Format            json
+        Workers           2
+        # Bound sender concurrency while preserving filesystem-backed retries.
+        net.max_worker_connections  2
         Retry_Limit       False
         storage.total_limit_size  2G
