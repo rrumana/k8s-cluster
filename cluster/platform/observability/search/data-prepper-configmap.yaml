@@ -9,3 +9,9 @@ data:
     serverPort: 4900
     metricRegistries:
       - Prometheus
+    # Apply backpressure before heap pressure kills the collector.
+    circuit_breakers:
+      heap:
+        usage: 1.5gb
+        check_interval: 500ms
+        reset: 2s
