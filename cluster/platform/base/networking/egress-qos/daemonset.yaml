@@ -12,7 +12,7 @@ spec:
   template:
     metadata:
       annotations:
-        egress-qos.rcrumana.xyz/config-version: "6"
+        egress-qos.rcrumana.xyz/config-version: "7"
       labels:
         app: egress-qos
     spec:
@@ -48,9 +48,9 @@ spec:
             - name: LINK_CEIL
               value: "auto"            # derive the negotiated NIC speed
             - name: BULK_RATE
-              value: "700mbit"         # guaranteed rate for bulk
+              value: "1700mbit"        # retain 300 Mbit/s below the nominal WAN rate
             - name: BULK_CEIL
-              value: "950mbit"        # permit full WAN rate while smoothing bursts
+              value: "1950mbit"        # retain 50 Mbit/s headroom; bulk can borrow 250 Mbit/s
             - name: BULK_BURST
               value: "64k"            # prevent multi-gigabit microbursts
             - name: VPN_UDP_PORT
