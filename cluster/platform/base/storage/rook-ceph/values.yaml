@@ -73,4 +73,4 @@ ceph-csi-operator:
     nodeSelector:
       node-role.kubernetes.io/control-plane: ''
 
-scaleDownOperator: false
+scaleDownOperator: true
