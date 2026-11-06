@@ -1,6 +1,6 @@
 # Authentik
 
-The Argo CD application deploys Authentik `2026.5.8` with two server pods and
+The Argo CD application deploys Authentik `2026.8.5` with two server pods and
 two worker pods. PostgreSQL is provided by `pg-platform`; the chart's bundled
 PostgreSQL and remote-cluster service account are disabled.
 
@@ -26,13 +26,21 @@ The namespace-local `harbor-pull-creds` Secret is populated from the existing
 shared Vault entry at `kv/apps/productivity/harbor-pull-creds`. No dedicated
 Authentik Harbor account or Vault entry is required.
 
-The Authentik image is mirrored from `ghcr.io/goauthentik/server:2026.5.8` to
-`harbor.rcrumana.xyz/mirror/goauthentik/server:2026.5.8` with digest
-`sha256:0ab5658f7f4963f2964cffe0963fa1ef2fa84c21a259489d6fdded789d82492e`.
-The chart remains at 2026.5.6 because no 2026.5.8 chart was published. Both
-components can schedule across the four Evas. Major migrations require a fresh
-database backup and deliberate sync; the 2026.8.5 migration rehearsal passed,
-but that live upgrade remains pending.
+The Authentik image is mirrored from `ghcr.io/goauthentik/server:2026.8.5` to
+`harbor.rcrumana.xyz/mirror/goauthentik/server:2026.8.5` with digest
+`sha256:602227a86455d6772e3d16b7d852713c4f864f40df5df894abd1285bb53979a5`.
+The chart is also 2026.8.5. Both components can schedule across the four Evas.
+The live upgrade first applied the 2026.5.8 patch, then the rehearsed 2026.8.5
+migration with all servers and workers stopped and a fresh independent database
+backup. Both mounted blueprints applied successfully and the six OIDC provider
+signing keys were preserved. The retired WebAuthn `prevent_duplicate_devices`
+setting was removed from both blueprint stages.
+
+Future major migrations require a fresh database backup, an isolated restore
+rehearsal, quiescing both components, and deliberate migration and sync. Retain
+the signing secret and all durable identity records. Session records expire and
+may be cleaned up normally; investigate differences against the quiesced backup
+before treating them as migration data loss.
 
 The chart-generated public/direct Ingress initially carries the canonical
 private source allowlist. Remove that one annotation only after the private
