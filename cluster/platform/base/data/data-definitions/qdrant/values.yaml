@@ -5,7 +5,7 @@ minReadySeconds: 10
 
 image:
   repository: harbor.rcrumana.xyz/mirror/qdrant/qdrant
-  tag: v1.18.2
+  tag: v1.18.3
   pullPolicy: IfNotPresent
   useUnprivilegedImage: true
 
@@ -70,8 +70,8 @@ livenessProbe:
 
 resources:
   requests:
-    cpu: "1"
-    memory: 4Gi
+    cpu: 100m
+    memory: 1Gi
   limits:
     cpu: "4"
     memory: 8Gi
@@ -218,7 +218,7 @@ metrics:
 # chart rendering remains fully covered by the artifact promotion checks.
 chartTests:
   dbInteraction:
-    image: harbor.rcrumana.xyz/mirror/suse-bci/bci-base:16.1
+    image: harbor.rcrumana.xyz/mirror/suse-bci/bci-base:16.1@sha256:58bd1724a547fd3cd43c96d7179a5f21f19b59c1bb14c8fccb699bae3aa4701d
     resources:
       requests:
         cpu: 100m
