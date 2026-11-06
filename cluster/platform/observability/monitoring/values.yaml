@@ -42,11 +42,11 @@ prometheus-node-exporter:
   prometheus:
     monitor:
       relabelings:
-        # Spark 1 has a blocking cpufreq sysfs read; its separate monitor below
+        # Both Sparks have blocking cpufreq sysfs reads; their separate monitor below
         # excludes that collector while retaining its other host metrics.
         - action: drop
           sourceLabels: [__meta_kubernetes_pod_node_name]
-          regex: spark-1
+          regex: spark-[12]
 
 kubeControllerManager:
   enabled: false

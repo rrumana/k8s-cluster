@@ -1,7 +1,7 @@
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: spark1-node-exporter
+  name: spark-node-exporters
   namespace: monitoring
 spec:
   jobLabel: jobLabel
@@ -13,10 +13,10 @@ spec:
     - port: http-metrics
       scheme: http
       params:
-        # The exporter goroutine dump confirms SystemCpufreq blocks on Spark 1.
+        # Exporter goroutine dumps confirm SystemCpufreq blocks on both Sparks.
         # CPU utilization, memory, disk and network collectors still run.
         exclude[]: [cpufreq]
       relabelings:
         - action: keep
           sourceLabels: [__meta_kubernetes_pod_node_name]
-          regex: spark-1
+          regex: spark-[12]

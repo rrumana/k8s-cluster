@@ -17,16 +17,16 @@ The chart now creates a service-account token Secret for authenticated
 control-plane scraping. Verify all three API servers, all six kubelets and
 all six node exporters after an upgrade, including historical-data queries.
 
-## Spark 1 CPU-frequency collector
+## Spark CPU-frequency collector
 
-The node exporter 1.12.1 goroutine dump on Spark 1 showed `SystemCpufreq`
+The node exporter 1.12.1 goroutine dump on both Sparks showed `SystemCpufreq`
 waiting indefinitely. Other collectors returned normally; excluding `cpufreq`
 made the complete response return in approximately 0.1 seconds.
 
-The chart's ServiceMonitor drops Spark 1, while `spark1-node-exporter` selects
-only Spark 1 and passes `exclude[]=cpufreq`. Both retain the existing
-`node-exporter` job label and normal target labels. This preserves its other
-host metrics and keeps CPU-frequency metrics on the other five nodes.
+The chart's ServiceMonitor drops both Sparks, while `spark-node-exporters` selects
+only those two nodes and passes `exclude[]=cpufreq`. Both retain the existing
+`node-exporter` job label and normal target labels. This preserves their other
+host metrics and keeps CPU-frequency metrics on all four Evas.
 Re-test this exception after a Spark kernel or exporter fix before removing
 both complementary target filters together. Do not merely increase the scrape
 timeout or discard the whole node's metrics.

@@ -7,7 +7,7 @@ resources:
   - grafana-dashboard-linkerd.yaml
   - grafana-dashboard-logging-stack.yaml
   - grafana-dashboard-qdrant.yaml
-  - servicemonitor-spark1-node-exporter.yaml
+  - servicemonitor-spark-node-exporters.yaml
 
 labels:
   - pairs:
