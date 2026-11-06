@@ -55,20 +55,9 @@ kubeScheduler:
   enabled: false
 
 alertmanager:
-  config:
-    global: {}
-    route:
-      receiver: blackhole
-      # Override the chart's Watchdog route to its absent default null receiver.
-      routes: []
-      group_by:
-        - namespace
-      group_wait: 30s
-      group_interval: 5m
-      repeat_interval: 12h
-    receivers:
-      - name: blackhole
   alertmanagerSpec:
+    useExistingSecret: true
+    configSecret: alertmanager-notifications
     storage:
       volumeClaimTemplate:
         spec:
