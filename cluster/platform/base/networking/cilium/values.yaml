@@ -7,7 +7,7 @@
 # - Control plane endpoint: k8s-api.lab.home:6443 (must resolve on all nodes)
 #
 # Goals:
-# - eBPF datapath (optionally replace kube-proxy later)
+# - eBPF datapath with kube-proxy replacement
 # - Native routing (no overlay) on flat L2 LAN
 # - Hubble enabled for network observability
 # - Prometheus metrics enabled for kube-prometheus-stack
@@ -27,6 +27,11 @@ cluster:
 # only the agents left operators using a retired control node's address.
 k8sServiceHost: k8s-api.lab.home
 k8sServicePort: 6443
+
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 1
 
 envoy:
   updateStrategy:
@@ -59,9 +64,28 @@ bpf:
 enableIPv4Masquerade: true
 enableIPv6Masquerade: true
 
-# Cilium operator (IPAM, GC, etc.). Start with 1; bump to 2+ once multiple nodes exist.
+# Preserve the live direct-server-return service datapath.
+loadBalancer:
+  mode: dsr
+  dsrDispatch: opt
+
+cni:
+  customConf: true
+  exclusive: false
+
+# These live compatibility settings are not emitted by this chart when using
+# Kubernetes IPAM and an externally maintained chained CNI configuration.
+extraConfig:
+  enable-node-port: "true"
+  cni-log-file: /var/run/cilium/cilium-cni.log
+  cluster-pool-ipv4-cidr: 10.44.0.0/16
+  cluster-pool-ipv4-mask-size: "24"
+
+# Cilium operators use the control-plane Evas; two replicas preserve failover.
 operator:
-  replicas: 3
+  replicas: 2
+  nodeSelector:
+    node-role.kubernetes.io/control-plane: ""
   updateStrategy:
     type: RollingUpdate
     rollingUpdate:
@@ -81,10 +105,14 @@ hubble:
   enabled: true
   relay:
     enabled: true
+    nodeSelector:
+      homelab.rcrumana.xyz/node-plane: storage
     tolerations:
       - operator: Exists
   ui:
     enabled: true
+    nodeSelector:
+      homelab.rcrumana.xyz/node-plane: storage
     tolerations:
       - operator: Exists
   metrics:
@@ -110,12 +138,9 @@ gatewayAPI:
 # file on restart/upgrade, which removes Linkerd from the chain and causes
 # `linkerd-network-validator` init to fail.
 #
-# In this repo, we apply this setting via the runtime ConfigMap
-# `kube-system/cilium-config` (not via Helm values):
-#
-# - `custom-cni-conf: "true"` (stop rewriting `05-cilium.conflist`)
-# - remove `write-cni-conf-when-ready` (so it never rewrites the conflist)
-# - remove or set `cni-exclusive: "false"` (avoid fighting other chained plugins)
+# cni.customConf=true and cni.exclusive=false declare this in Helm values.
+# NixOS seeds a Cilium conflist only when absent; Linkerd owns adding its chain.
+# Do not replace a working conflist or remove Linkerd during an upgrade.
 
 # Notes for dual-NIC hosts:
 # - Cilium will pick the interface with the default route.
