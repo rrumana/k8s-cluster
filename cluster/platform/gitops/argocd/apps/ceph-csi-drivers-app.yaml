@@ -13,7 +13,7 @@ spec:
   sources:
     - repoURL: harbor.rcrumana.xyz/thirdparty-charts
       # renovate: datasource=helm depName=ceph-csi-drivers versioning=helm registryUrl=https://ceph.github.io/ceph-csi-operator
-      targetRevision: "1.0.4"
+      targetRevision: "1.1.0"
       chart: ceph-csi-drivers
       helm:
         releaseName: ceph-csi-drivers
