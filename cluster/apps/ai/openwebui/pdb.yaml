@@ -3,6 +3,6 @@ kind: PodDisruptionBudget
 metadata:
   name: openwebui
 spec:
-  minAvailable: 2
+  minAvailable: 1
   selector:
     matchLabels: {app: openwebui}
