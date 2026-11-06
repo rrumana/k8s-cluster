@@ -70,10 +70,10 @@ csi:
     repository: harbor.rcrumana.xyz/mirror/sig-storage/csi-snapshotter
     tag: v8.4.0
 
-  # Do not deploy the separate ceph-csi-operator (it installs very large CRDs that
-  # can exceed Kubernetes annotation size limits when applied by some GitOps tools).
-  # Rook can run CSI without it.
-  rookUseCsiOperator: false
+  # Convert legacy CSI settings into Driver and OperatorConfig resources before
+  # the Rook 1.20 upgrade. The Argo application uses server-side apply for the
+  # large CSI CRDs; client-side last-applied annotations exceed the size limit.
+  rookUseCsiOperator: true
 
   enableRbdDriver: true
 
@@ -92,3 +92,20 @@ tolerations:
     operator: Equal
     value: "true"
     effect: NoSchedule
+
+# The CSI operator is required before upgrading Rook beyond 1.19.
+ceph-csi-operator:
+  imagePullSecrets:
+    - name: harbor-pull-creds
+  controllerManager:
+    manager:
+      image:
+        repository: harbor.rcrumana.xyz/mirror/cephcsi/ceph-csi-operator
+        tag: v0.6.0
+      resources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          cpu: "1"
+          memory: 512Mi
