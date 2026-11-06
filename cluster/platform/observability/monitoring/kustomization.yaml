@@ -4,6 +4,8 @@ kind: Kustomization
 namespace: monitoring
 
 resources:
+  - alertmanager-externalsecret.yaml
+  - alertmanager-smtp-egress.yaml
   - grafana-dashboard-linkerd.yaml
   - grafana-dashboard-logging-stack.yaml
   - grafana-dashboard-qdrant.yaml

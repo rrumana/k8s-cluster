@@ -37,5 +37,8 @@ database is `before-production-2154.dump`. Storage snapshots have the
 `maintenance.rcrumana.xyz/recovery=harbor-2154-20261106` label. Those snapshots
 remain on the same Ceph cluster; an independent registry archive is only
 verified when `independent-registry-backup-verified.json` exists on the PC.
+The November 6 archive completed with 153,626,878,421 bytes and 31,006 entries;
+its full readback and SHA-256 check passed. Retain it and the matched database
+backup until permanent independent storage is available.
 Do not downgrade the binary against the migrated database: restore a matched
 database/storage recovery set when a schema rollback is necessary.
