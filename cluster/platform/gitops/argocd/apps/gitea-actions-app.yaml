@@ -25,7 +25,7 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: ci
-  # Intentionally manual. Create a trusted organization-scoped runner token in
+  # Intentionally manual. Create a trusted instance-scoped runner token in
   # Gitea, write it to Vault, then sync this application explicitly.
   syncPolicy:
     syncOptions:

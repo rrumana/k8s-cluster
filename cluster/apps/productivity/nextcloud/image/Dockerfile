@@ -1,4 +1,4 @@
-ARG NEXTCLOUD_IMAGE=harbor.rcrumana.xyz/mirror/library/nextcloud:33.0.10-apache@sha256:1a18e5248b836a2f925ce553bd28d7dd69b0205632372f4c506356342182be8e
+ARG NEXTCLOUD_IMAGE=harbor.rcrumana.xyz/mirror/library/nextcloud:35.0.2-apache@sha256:d88929dc8386420b8963f86cabb667fdaf733eef9dcf8fc98e226801a32c023c
 
 FROM --platform=$BUILDPLATFORM harbor.rcrumana.xyz/mirror/library/alpine:3.24.4@sha256:93b41ef40b1677fce8fcc64ff4af09daddfacf5040afde618bc46c1e2d1cc7d4 AS user-oidc
 ARG USER_OIDC_VERSION=8.13.0

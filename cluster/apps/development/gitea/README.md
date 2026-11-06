@@ -6,13 +6,14 @@ repository source used by Argo CD during the initial migration.
 
 ## Architecture
 
-- Two rootless Gitea 1.27 replicas on separate control-plane nodes.
+- Two rootless Gitea 28.3 replicas on separate control-plane nodes.
 - A retained 100 GiB `ReadWriteMany` PVC on replicated CephFS for Git
   repositories, LFS, packages, attachments, avatars, and Actions artifacts.
 - A dedicated database and non-superuser role on the three-instance
   `pg-platform` CloudNativePG cluster.
 - Three dedicated persistent Valkey nodes. Each pod runs Sentinel; quorum is
-  two and a primary failover does not require Gitea to restart.
+  two and a primary failover does not require Gitea to restart. Gitea 28
+  also uses Sentinel-backed Redis pub/sub for notifications across replicas.
 - OpenSearch-backed issue and repository indexes. The `gitea` OpenSearch user
   can only operate on `gitea_issues*` and `gitea_codes*` plus read cluster
   health. Indexes are rebuildable and are not part of the authoritative data.
@@ -76,7 +77,8 @@ its instance registration token can be created.
 ## Actions runner bootstrap
 
 Generate an instance-scoped runner registration token from the Gitea
-administrator settings. This is appropriate while the instance has one trusted
+administrator settings (the instance settings, not a user profile). The
+Gitea CLI equivalent is `gitea actions generate-runner-token` with no `--scope`. This is appropriate while the instance has one trusted
 repository owner and avoids registering the same runner separately for every
 personal repository. Write only that token to Vault:
 
@@ -89,6 +91,8 @@ before starting the runner. Initially enable Actions only for repositories
 whose workflow changes receive trusted review. Fork pull requests and
 untrusted contributors must require approval before a workflow receives
 repository secrets.
+
+Runner 5.4.1 uses Docker 29.9.3 in the rootless sidecar.
 
 The configured `ubuntu-latest` job image is a digest-pinned Gitea runner image
 mirrored in Harbor. Repository secrets such as Harbor robot credentials belong
