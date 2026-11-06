@@ -1,114 +1,76 @@
-##
-# Rook/Ceph operator Helm values (safe to apply before creating any CephCluster).
-#
-# This installs the Rook operator and CSI components only.
-# It does NOT consume any disks until you apply a CephCluster manifest.
-##
-
+# Rook manages Ceph daemons and the CSI operator/image set. Driver placement,
+# names, resources and rollout policy live in ceph-csi-drivers/values.yaml.
+# Storage device selection remains explicit in the separate CephCluster.
+---
 crds:
   enabled: true
-
 image:
   repository: harbor.rcrumana.xyz/mirror/rook/ceph
-  tag: v1.19.12
-
+  tag: v1.20.10
 imagePullSecrets:
-  - name: harbor-pull-creds
-
+- name: harbor-pull-creds
 monitoring:
   enabled: true
-
 enableDiscoveryDaemon: true
-discoveryDaemonInterval: "60m"
-
+discoveryDaemonInterval: 60m
 discover:
   tolerations:
-    - operator: Exists
-  # Discover only the hosts that can become Ceph storage nodes. In particular,
-  # do not inspect or claim the accelerator nodes' local model/scratch NVMe.
+  - operator: Exists
   nodeAffinity:
     requiredDuringSchedulingIgnoredDuringExecution:
       nodeSelectorTerms:
-        - matchExpressions:
-            - key: homelab.rcrumana.xyz/node-plane
-              operator: In
-              values:
-                - storage
-
+      - matchExpressions:
+        - key: homelab.rcrumana.xyz/node-plane
+          operator: In
+          values:
+          - storage
 nodeSelector:
-  node-role.kubernetes.io/control-plane: ""
-
-# Keep CSI enabled so we can validate provisioning as soon as a CephCluster exists.
+  node-role.kubernetes.io/control-plane: ''
 csi:
-  # CSI node plugins are clients, not Ceph daemons. Run them on every plane
-  # that may mount RBD or CephFS while keeping discovery storage-only above.
-  pluginTolerations:
-    - key: homelab.rcrumana.xyz/storage
-      operator: Equal
-      value: "true"
-      effect: NoSchedule
-    - key: homelab.rcrumana.xyz/accelerator
-      operator: Equal
-      value: nvidia-gb10
-      effect: NoSchedule
   cephcsi:
     repository: harbor.rcrumana.xyz/mirror/cephcsi/cephcsi
-    tag: v3.16.1
+    tag: v3.17.1
   provisioner:
     repository: harbor.rcrumana.xyz/mirror/sig-storage/csi-provisioner
-    tag: v6.0.0
+    tag: v6.2.0
   attacher:
     repository: harbor.rcrumana.xyz/mirror/sig-storage/csi-attacher
-    tag: v4.10.0
+    tag: v4.12.0
   registrar:
     repository: harbor.rcrumana.xyz/mirror/sig-storage/csi-node-driver-registrar
-    tag: v2.15.0
+    tag: v2.17.0
   resizer:
     repository: harbor.rcrumana.xyz/mirror/sig-storage/csi-resizer
-    tag: v2.0.0
+    tag: v2.1.0
   snapshotter:
     repository: harbor.rcrumana.xyz/mirror/sig-storage/csi-snapshotter
-    tag: v8.4.0
-
-  # Convert legacy CSI settings into Driver and OperatorConfig resources before
-  # the Rook 1.20 upgrade. The Argo application uses server-side apply for the
-  # large CSI CRDs; client-side last-applied annotations exceed the size limit.
-  rookUseCsiOperator: true
-
-  enableRbdDriver: true
-
-  # Enable CephFS CSI so RWX classes on the retained cephfs filesystem
-  # (for example, cephfs-bulk and cephfs-replicated) can provision.
-  enableCephfsDriver: true
-
-# The operator is a controller, not a storage data-path workload. Keep it on the
-# control plane, including hybrid storage hosts. Do not tolerate the
-# unschedulable taint: a broad Exists toleration reschedules it onto drained nodes.
+    tag: v8.5.0
+  installCsiOperator: true
+  createCsiOperatorResources: true
 tolerations:
-  - key: node-role.kubernetes.io/control-plane
-    operator: Exists
-    effect: NoSchedule
-  - key: homelab.rcrumana.xyz/storage
-    operator: Equal
-    value: "true"
-    effect: NoSchedule
-
-# The CSI operator is required before upgrading Rook beyond 1.19.
+- key: node-role.kubernetes.io/control-plane
+  operator: Exists
+  effect: NoSchedule
+- key: homelab.rcrumana.xyz/storage
+  operator: Equal
+  value: 'true'
+  effect: NoSchedule
 ceph-csi-operator:
   imagePullSecrets:
-    - name: harbor-pull-creds
+  - name: harbor-pull-creds
   controllerManager:
     manager:
       image:
         repository: harbor.rcrumana.xyz/mirror/cephcsi/ceph-csi-operator
-        tag: v0.6.0
+        tag: v1.0.4
       resources:
         requests:
           cpu: 50m
           memory: 128Mi
         limits:
-          cpu: "1"
+          cpu: '1'
           memory: 512Mi
+    nodeSelector:
+      node-role.kubernetes.io/control-plane: ''
 
-# Quiesce the old operator before Helm replaces its custom CSI image set.
-scaleDownOperator: true
+scaleDownOperator: false

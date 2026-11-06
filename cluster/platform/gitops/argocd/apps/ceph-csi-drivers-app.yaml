@@ -1,0 +1,39 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ceph-csi-drivers
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+
+  sources:
+    - repoURL: harbor.rcrumana.xyz/thirdparty-charts
+      # renovate: datasource=helm depName=ceph-csi-drivers versioning=helm registryUrl=https://ceph.github.io/ceph-csi-operator
+      targetRevision: "1.0.4"
+      chart: ceph-csi-drivers
+      helm:
+        releaseName: ceph-csi-drivers
+        valueFiles:
+          - $values/cluster/platform/base/storage/ceph-csi-drivers/values.yaml
+
+    - repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
+      targetRevision: main
+      ref: values
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: rook-ceph
+
+  syncPolicy:
+    automated:
+      # Enabled after the Rook upgrade has established the matching CSI CRDs.
+      enabled: false
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

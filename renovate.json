@@ -1102,7 +1102,8 @@
       "description": "Coordinate storage, Rook, Ceph, and CSI updates",
       "matchFileNames": [
         "cluster/platform/base/storage/**",
-        "cluster/platform/gitops/argocd/apps/rook-ceph-operator-app.yaml"
+        "cluster/platform/gitops/argocd/apps/rook-ceph-operator-app.yaml",
+        "cluster/platform/gitops/argocd/apps/ceph-csi-drivers-app.yaml"
       ],
       "groupName": "Storage stack updates",
       "groupSlug": "storage-stack",
@@ -1305,6 +1306,20 @@
       "groupName": "VPA stack",
       "groupSlug": "vpa-stack",
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Resolve mirrored Ceph CSI driver chart upstream",
+      "matchDatasources": [
+        "helm"
+      ],
+      "matchPackageNames": [
+        "ceph-csi-drivers",
+        "harbor.rcrumana.xyz/thirdparty-charts/ceph-csi-drivers"
+      ],
+      "overridePackageName": "ceph-csi-drivers",
+      "registryUrls": [
+        "https://ceph.github.io/ceph-csi-operator"
+      ]
     }
   ]
 }

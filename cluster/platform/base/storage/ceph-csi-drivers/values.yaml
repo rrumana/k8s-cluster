@@ -1,0 +1,255 @@
+# Preserve the existing rook-ceph driver identities and six-node coverage.
+# Controller plugins use two distinct control nodes and roll one at a time.
+---
+imagePullSecrets:
+- name: harbor-pull-creds
+operatorConfig:
+  namespace: rook-ceph
+  name: ceph-csi-operator-config
+  driverSpecDefaults:
+    cephFsClientType: kernel
+    clusterName: rook-ceph
+    controllerPlugin:
+      affinity:
+        nodeAffinity: {}
+      deploymentStrategy:
+        type: Recreate
+      hostNetwork: true
+      imagePullPolicy: IfNotPresent
+      priorityClassName: system-cluster-critical
+      replicas: 2
+      resources: {}
+    deployCsiAddons: false
+    enableMetadata: false
+    fsGroupPolicy: File
+    generateOMapInfo: false
+    imageSet:
+      name: rook-csi-operator-image-set-configmap
+    log: {}
+    nodePlugin:
+      affinity:
+        nodeAffinity: {}
+      enableSeLinuxHostMount: false
+      imagePullPolicy: IfNotPresent
+      kubeletDirPath: "/var/lib/kubelet"
+      priorityClassName: system-node-critical
+      resources: {}
+      tolerations:
+      - effect: NoSchedule
+        key: homelab.rcrumana.xyz/storage
+        operator: Equal
+        value: 'true'
+      - effect: NoSchedule
+        key: homelab.rcrumana.xyz/accelerator
+        operator: Equal
+        value: nvidia-gb10
+drivers:
+  cephfs:
+    cephFsClientType: kernel
+    clusterName: rook-ceph
+    controllerPlugin:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: node-role.kubernetes.io/control-plane
+                operator: Exists
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app: rook-ceph.cephfs.csi.ceph.com-ctrlplugin
+      imagePullPolicy: IfNotPresent
+      priorityClassName: system-cluster-critical
+      replicas: 2
+      resources:
+        attacher:
+          limits:
+            memory: 256Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        plugin:
+          limits:
+            memory: 1Gi
+          requests:
+            cpu: 250m
+            memory: 512Mi
+        provisioner:
+          limits:
+            memory: 256Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        resizer:
+          limits:
+            memory: 256Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        snapshotter:
+          limits:
+            memory: 256Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+      deploymentStrategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxSurge: 0
+          maxUnavailable: 1
+    deployCsiAddons: false
+    enableMetadata: false
+    fsGroupPolicy: File
+    generateOMapInfo: false
+    imageSet:
+      name: rook-csi-operator-image-set-configmap
+    log: {}
+    nodePlugin:
+      affinity:
+        nodeAffinity: {}
+      enableSeLinuxHostMount: false
+      imagePullPolicy: IfNotPresent
+      kubeletDirPath: "/var/lib/kubelet"
+      priorityClassName: system-node-critical
+      resources:
+        plugin:
+          limits:
+            memory: 1Gi
+          requests:
+            cpu: 250m
+            memory: 512Mi
+        registrar:
+          limits:
+            memory: 256Mi
+          requests:
+            cpu: 50m
+            memory: 128Mi
+      tolerations:
+      - effect: NoSchedule
+        key: homelab.rcrumana.xyz/storage
+        operator: Equal
+        value: 'true'
+      - effect: NoSchedule
+        key: homelab.rcrumana.xyz/accelerator
+        operator: Equal
+        value: nvidia-gb10
+      updateStrategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxUnavailable: 1
+    snapshotPolicy: volumeGroupSnapshot
+    enabled: true
+    name: rook-ceph.cephfs.csi.ceph.com
+  rbd:
+    cephFsClientType: kernel
+    clusterName: rook-ceph
+    controllerPlugin:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: node-role.kubernetes.io/control-plane
+                operator: Exists
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app: rook-ceph.rbd.csi.ceph.com-ctrlplugin
+      imagePullPolicy: IfNotPresent
+      priorityClassName: system-cluster-critical
+      replicas: 2
+      resources:
+        attacher:
+          limits:
+            memory: 256Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        omapGenerator:
+          limits:
+            memory: 1Gi
+          requests:
+            cpu: 250m
+            memory: 512Mi
+        plugin:
+          limits:
+            memory: 1Gi
+          requests:
+            memory: 512Mi
+        provisioner:
+          limits:
+            memory: 256Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        resizer:
+          limits:
+            memory: 256Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        snapshotter:
+          limits:
+            memory: 256Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+      deploymentStrategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxSurge: 0
+          maxUnavailable: 1
+    deployCsiAddons: false
+    enableMetadata: false
+    fsGroupPolicy: File
+    generateOMapInfo: false
+    imageSet:
+      name: rook-csi-operator-image-set-configmap
+    log: {}
+    nodePlugin:
+      affinity:
+        nodeAffinity: {}
+      enableSeLinuxHostMount: false
+      imagePullPolicy: IfNotPresent
+      kubeletDirPath: "/var/lib/kubelet"
+      priorityClassName: system-node-critical
+      resources:
+        plugin:
+          limits:
+            memory: 1Gi
+          requests:
+            cpu: 250m
+            memory: 512Mi
+        registrar:
+          limits:
+            memory: 256Mi
+          requests:
+            cpu: 50m
+            memory: 128Mi
+      tolerations:
+      - effect: NoSchedule
+        key: homelab.rcrumana.xyz/storage
+        operator: Equal
+        value: 'true'
+      - effect: NoSchedule
+        key: homelab.rcrumana.xyz/accelerator
+        operator: Equal
+        value: nvidia-gb10
+      updateStrategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxUnavailable: 1
+    enabled: true
+    name: rook-ceph.rbd.csi.ceph.com
+    snapshotPolicy: volumeGroupSnapshot
+  nfs:
+    enabled: false
+    name: rook-ceph.nfs.csi.ceph.com
+  nvmeof:
+    enabled: false
+    name: rook-ceph.nvmeof.csi.ceph.com

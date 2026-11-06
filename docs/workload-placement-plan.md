@@ -234,8 +234,8 @@ that toleration. It remains necessary on Eva 4.
 | `metallb-system/metallb-speaker` | all nodes | one per node | L2/BGP speaker role is node-local. |
 | `monitoring/kube-prometheus-stack-prometheus-node-exporter` | all nodes | one per node | Node metrics must cover both control and storage nodes. |
 | `search/fluent-bit` | all nodes | one per node | Log collection must cover both control and storage nodes. |
-| `rook-ceph/csi-rbdplugin` | all nodes | one per node | Any node that can run an RBD-backed pod needs the node plugin. |
-| `rook-ceph/csi-cephfsplugin` | all nodes | one per node | Any node that can run a CephFS-backed pod needs the node plugin. |
+| `rook-ceph/rook-ceph.rbd.csi.ceph.com-nodeplugin` | all nodes | one per node | Any node that can run an RBD-backed pod needs the node plugin. |
+| `rook-ceph/rook-ceph.cephfs.csi.ceph.com-nodeplugin` | all nodes | one per node | Any node that can run a CephFS-backed pod needs the node plugin. |
 | `kube-system/amdgpu-device-plugin-daemonset` | AMD control nodes | one per AMD GPU-capable node | AMD device discovery remains isolated from the ARM64/NVIDIA plane. |
 | `gpu-operator/nvidia-device-plugin-daemonset` | accelerator | one per Spark | Advertises three time-sliced `nvidia.com/gpu` claims per physical GB10. This permits the planned vLLM, Immich ML, and Jellyfin overlap but provides no GPU-memory or fault isolation. |
 | `gpu-operator/gpu-feature-discovery` | accelerator | one per Spark | Publishes NVIDIA scheduling labels without changing the host driver. |
@@ -313,8 +313,8 @@ that toleration. It remains necessary on Eva 4.
 | `rook-ceph/rook-ceph-crashcollector-*` | storage | one per Eva | Follows Ceph daemons and local crash/log paths. |
 | `rook-ceph/rook-ceph-tools` | storage | single replica, any Eva | Operational toolbox should have direct storage-plane placement. |
 | `rook-ceph/rook-ceph-operator` | control | single replica, control preferred | Operator is not on the IO path. Running it on control keeps Eva reserved for Ceph daemons. It may tolerate storage taints for emergency flexibility, but should prefer control. |
-| `rook-ceph/csi-rbdplugin-provisioner` | control | two replicas across control nodes | Provisioner is a controller, not node-local IO. |
-| `rook-ceph/csi-cephfsplugin-provisioner` | control | two replicas across control nodes | Provisioner is a controller, not node-local IO. |
+| `rook-ceph/rook-ceph.rbd.csi.ceph.com-ctrlplugin` | control | two replicas across control nodes | Provisioner is a controller, not node-local IO. |
+| `rook-ceph/rook-ceph.cephfs.csi.ceph.com-ctrlplugin` | control | two replicas across control nodes | Provisioner is a controller, not node-local IO. |
 
 ### Databases
 

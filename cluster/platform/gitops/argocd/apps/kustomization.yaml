@@ -65,6 +65,7 @@ resources:
   - vaultwarden-app.yaml
   - whiteboard-app.yaml
   - rook-ceph-operator-app.yaml
+  - ceph-csi-drivers-app.yaml
   - rook-ceph-cluster-app.yaml
   - snapshot-controller-app.yaml
   - volsync-app.yaml

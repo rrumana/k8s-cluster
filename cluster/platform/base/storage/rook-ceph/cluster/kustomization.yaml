@@ -4,6 +4,7 @@ kind: Kustomization
 namespace: rook-ceph
 
 resources:
+  - csi-controller-pdb.yaml
   - ceph-cluster.yaml
   - prometheus-rule.yaml
   - ceph-block-pool.yaml
