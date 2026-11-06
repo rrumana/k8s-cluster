@@ -67,6 +67,9 @@ controller:
     image:
       registry: harbor.rcrumana.xyz
       repository: mirror/crisu1710/kube-syslog-sidecar
+      # Upstream reused the 0.2.0 tag. Pin the reviewed current artifact;
+      # promotion preserves the prior Harbor tag for rollback.
+      tag: "0.2.0@sha256:0770add7623d8da846bf35c5a821e01f0d3d9beffc831e2d8c0e49edc5df4d71"
 
 defaultBackend:
   enabled: false
