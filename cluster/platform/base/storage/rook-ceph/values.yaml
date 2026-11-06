@@ -109,3 +109,6 @@ ceph-csi-operator:
         limits:
           cpu: "1"
           memory: 512Mi
+
+# Quiesce the old operator before Helm replaces its custom CSI image set.
+scaleDownOperator: true
