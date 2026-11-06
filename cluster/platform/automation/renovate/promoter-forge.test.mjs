@@ -21,6 +21,13 @@ replies.push({ body: Array.from({ length: 50 }, (_, i) => ({ filename: `file-${i
 assert.equal((await client.listChangedFiles(4)).length, 51);
 replies.push({ body: { statuses: [{ context: 'other', status: 'failure' }, { context: 'renovate/artifacts-promoted', status: 'success' }] } });
 assert.equal(await client.getPromotionStatus('abcdef'), 'success');
+// A new Gitea PR has no checks yet; its combined-status endpoint returns null.
+for (const body of [{ statuses: null }, { statuses: [] }, {}]) {
+  replies.push({ body });
+  assert.equal(await client.getPromotionStatus('new-commit'), null);
+}
+replies.push({ body: { statuses: { context: 'unexpected-shape' } } });
+await assert.rejects(client.getPromotionStatus('bad-response'), /Unexpected commit status response/);
 replies.push({ body: { type: 'file', encoding: 'base64', content: Buffer.from('image: example:v2\n').toString('base64'), raw_url: 'https://untrusted.invalid/never-fetch' } });
 assert.equal(await client.getFile('folder/a b.yaml', 'renovate/update'), 'image: example:v2\n');
 assert.match(calls.at(-1).url, /folder\/a%20b.yaml\?ref=renovate%2Fupdate$/);

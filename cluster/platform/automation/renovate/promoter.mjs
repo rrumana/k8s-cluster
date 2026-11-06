@@ -260,7 +260,10 @@ export class ForgeClient {
 
   async getPromotionStatus(sha) {
     const result = await this.request(`/repos/${this.repository}/commits/${sha}/status`);
-    const status = result.statuses.find((item) => item.context === 'renovate/artifacts-promoted');
+    // Gitea returns statuses: null until a commit receives its first check.
+    const statuses = result.statuses ?? [];
+    if (!Array.isArray(statuses)) throw new Error('Unexpected commit status response');
+    const status = statuses.find((item) => item.context === 'renovate/artifacts-promoted');
     return (this.platform === 'gitea' ? status?.status : status?.state) ?? null;
   }
 
