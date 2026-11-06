@@ -2,19 +2,22 @@
 # Official v3.3.6-cuda is amd64-only. Never install CPU and GPU ORT together.
 FROM ghcr.io/immich-app/immich-machine-learning:v3.3.6@sha256:14367bfb374b8576ddf49abd67c5ca0190a4c7fcf6303cdad65d7f7bf1a50bc2 AS upstream
 FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
+# Bookworm's Python uses OpenSSL 3.0, matching the CUDA Ubuntu 24.04 runtime.
+# The upstream app's newer distribution requires a different OpenSSL ABI.
+FROM python:3.13.16-slim-bookworm@sha256:73aa5faee130c60da030e105ec971ccf57473fbd22ce73bd6fc9ba99a40b838d AS python-runtime
 FROM nvidia/cuda:13.0.3-cudnn-runtime-ubuntu24.04@sha256:14f6d08d1cd4a96effbfe3101d0b56326f552c199d05e4979ee0bd616df5811b
 RUN find /etc/apt -maxdepth 2 -type f \( -name '*.list' -o -name '*.sources' \) \
       -exec sed -i 's|http://ports.ubuntu.com|https://ports.ubuntu.com|g' {} + \
     && apt-get update && apt-get install -y --no-install-recommends \
       tini libgl1 libglib2.0-0 libgomp1 libmimalloc2.0 libssl3t64 tzdata ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=upstream /usr/local /usr/local
+COPY --from=python-runtime /usr/local /usr/local
 COPY --from=upstream /opt/venv /opt/venv
 COPY --from=upstream /usr/src /usr/src
 COPY --from=uv /uv /usr/local/bin/uv
 RUN ldconfig && uv pip uninstall --python /opt/venv/bin/python onnxruntime \
     && uv pip install --no-cache --python /opt/venv/bin/python 'onnxruntime-gpu==1.30.0' \
-    && /opt/venv/bin/python -c "import onnxruntime as ort; assert 'CUDAExecutionProvider' in ort.get_available_providers(), ort.get_available_providers()"
+    && PYTHONPATH=/usr/src /opt/venv/bin/python -c "import ssl; import onnxruntime as ort; from immich_ml.config import settings; from immich_ml.main import app; assert 'CUDAExecutionProvider' in ort.get_available_providers(), ort.get_available_providers()"
 ENV PATH="/opt/venv/bin:$PATH" \
     VIRTUAL_ENV=/opt/venv PYTHONPATH=/usr/src \
     PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \

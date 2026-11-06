@@ -42,7 +42,7 @@ spec:
         - name: immich-machine-learning
           # Native ARM64 CUDA 13/ORT build; upstream -cuda is amd64-only.
           # Rebuild with the matching app version when upgrading Immich.
-          image: harbor.rcrumana.xyz/apps-private/immich-machine-learning:v3.3.6-cuda13.0.3-ort1.30.0-20261106@sha256:dd7561e8f188331822f419410c7dd40eaa357e65b3d64db758824f1a81d1165b
+          image: harbor.rcrumana.xyz/apps-private/immich-machine-learning:v3.3.6-cuda13.0.3-ort1.30.0-20261106-r2@sha256:8acf91fdffc8eb02e7cf3d1fb2793e664b08333d3cca5def59f78ad24656ab96
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3003
