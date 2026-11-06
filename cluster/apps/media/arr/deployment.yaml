@@ -134,7 +134,7 @@ spec:
             - { name: temp,        mountPath: /temp }
             - { name: jellyseerr-config, mountPath: /seerr-config }
         - name: configure-seerr-identity
-          image: harbor.rcrumana.xyz/proxy-ghcr/seerr-team/seerr:v3.4.1@sha256:f4768de5f616248d723e05891f3345a1402123775d03bf0890dbfedc0831bda1
+          image: harbor.rcrumana.xyz/proxy-ghcr/seerr-team/seerr:v3.5.1@sha256:d8fab675b55ad293ded98fd71efcfd46054cbad9746534ae1cc4794a88c0b3be
           imagePullPolicy: IfNotPresent
           securityContext:
             runAsNonRoot: true
@@ -169,10 +169,10 @@ spec:
           volumeMounts:
             - { name: jellyseerr-config, mountPath: /app/config }
         - name: patch-seerr-login
-          # Seerr 3.4.1 has no Quick Connect-only UI mode: disabling media
+          # Seerr 3.5.1 has no Quick Connect-only UI mode: disabling media
           # server login rejects password authentication but leaves the form
           # visible. Patch and cache-bust the pinned client assets separately.
-          image: harbor.rcrumana.xyz/proxy-ghcr/seerr-team/seerr:v3.4.1@sha256:f4768de5f616248d723e05891f3345a1402123775d03bf0890dbfedc0831bda1
+          image: harbor.rcrumana.xyz/proxy-ghcr/seerr-team/seerr:v3.5.1@sha256:d8fab675b55ad293ded98fd71efcfd46054cbad9746534ae1cc4794a88c0b3be
           imagePullPolicy: IfNotPresent
           securityContext:
             runAsNonRoot: false
@@ -238,7 +238,7 @@ spec:
             - name: patched-seerr-next
               mountPath: /patched-next
         - name: install-vuetorrent
-          image: harbor.rcrumana.xyz/mirror/linuxserver/qbittorrent:5.2.3_v2.0.13-ls469
+          image: harbor.rcrumana.xyz/mirror/linuxserver/qbittorrent:5.3.0_v2.1.2-ls486@sha256:05c1454f9a32967affc1f34f67f8cc0cc57dd805dca45489fe797095a6286556
           securityContext:
             runAsUser: 0
             runAsGroup: 0
@@ -247,8 +247,8 @@ spec:
             - -c
             - |
               set -eu
-              version="v2.31.0"
-              expected_sha256="ad213f4479a232ae27b410b082b622ac2d06661cab063c2d240fbd255083ddab"
+              version="v2.36.1"
+              expected_sha256="70b67531f0f3bc36c8bd05d82cc7ba1ee37c71c17f0b6c45f522200e35e66f37"
               target="/config/vuetorrent-${version}"
 
               if [ -f "${target}/public/index.html" ]; then
@@ -320,7 +320,7 @@ spec:
             - { name: QB_SEND_BUFFER_WATERMARK, value: "128" }
             - { name: QB_SEND_BUFFER_WATERMARK_FACTOR, value: "250" }
             - { name: QB_ALTERNATIVE_WEBUI_ENABLED, value: "true" }
-            - { name: QB_ALTERNATIVE_WEBUI_PATH, value: "/config/vuetorrent-v2.31.0" }
+            - { name: QB_ALTERNATIVE_WEBUI_PATH, value: "/config/vuetorrent-v2.36.1" }
             - { name: QB_USERNAME, valueFrom: { secretKeyRef: { name: qb-webui-creds, key: username } } }
             - { name: QB_PASSWORD, valueFrom: { secretKeyRef: { name: qb-webui-creds, key: password } } }
           volumeMounts:
@@ -331,7 +331,7 @@ spec:
             limits:   { cpu: "25m", memory: "64Mi" }
 
         - name: qbittorrent
-          image: harbor.rcrumana.xyz/mirror/linuxserver/qbittorrent:5.2.3_v2.0.13-ls469
+          image: harbor.rcrumana.xyz/mirror/linuxserver/qbittorrent:5.3.0_v2.1.2-ls486@sha256:05c1454f9a32967affc1f34f67f8cc0cc57dd805dca45489fe797095a6286556
           env:
             - { name: PUID, value: "1000" }
             - { name: PGID, value: "1000" }
@@ -356,7 +356,7 @@ spec:
             limits:   { cpu: "2", memory: "8Gi" }
 
         - name: sonarr
-          image: harbor.rcrumana.xyz/mirror/linuxserver/sonarr:4.0.19.2979-ls320
+          image: harbor.rcrumana.xyz/mirror/linuxserver/sonarr:4.0.20.3014-ls2@sha256:386c962ee6e260e3a5656b25df2ed056bcc9b6410e197d075f9547fd14c23bca
           env:
             - { name: PUID, value: "1000" }
             - { name: PGID, value: "1000" }
@@ -372,7 +372,7 @@ spec:
             limits:   { cpu: "2", memory: "2Gi" }
 
         - name: radarr
-          image: harbor.rcrumana.xyz/mirror/linuxserver/radarr:6.3.0.10514-ls313
+          image: harbor.rcrumana.xyz/mirror/linuxserver/radarr:6.4.4.10685-ls325@sha256:ade5937813c6ae415b29db729386e53fea3ecf067a019849bafbe2d2a6ec02ba
           env:
             - { name: PUID, value: "1000" }
             - { name: PGID, value: "1000" }
@@ -388,7 +388,7 @@ spec:
             limits:   { cpu: "2", memory: "2Gi" }
 
         - name: lidarr
-          image: harbor.rcrumana.xyz/mirror/linuxserver/lidarr:3.1.0.4875-ls38
+          image: harbor.rcrumana.xyz/mirror/linuxserver/lidarr:3.1.6.5079-ls47@sha256:d5707cfe084da21a3864c7ef0edd9c0543b5e26c79c551f84dad5ef8683af8c7
           env:
             - { name: PUID, value: "1000" }
             - { name: PGID, value: "1000" }
@@ -404,7 +404,7 @@ spec:
             limits:   { cpu: "2", memory: "2Gi" }
 
         - name: prowlarr
-          image: harbor.rcrumana.xyz/mirror/linuxserver/prowlarr:2.5.2.5491-ls156
+          image: harbor.rcrumana.xyz/mirror/linuxserver/prowlarr:2.7.0.5723-ls167@sha256:431d7efebcef466e56adaa40a7a2fa2b0e85159a037b8bf465eaadbf0cf5bedf
           env:
             - { name: PUID, value: "1000" }
             - { name: PGID, value: "1000" }
@@ -420,7 +420,7 @@ spec:
             limits:   { cpu: "2", memory: "2Gi" }
 
         - name: jellyseerr
-          image: harbor.rcrumana.xyz/proxy-ghcr/seerr-team/seerr:v3.4.1@sha256:f4768de5f616248d723e05891f3345a1402123775d03bf0890dbfedc0831bda1
+          image: harbor.rcrumana.xyz/proxy-ghcr/seerr-team/seerr:v3.5.1@sha256:d8fab675b55ad293ded98fd71efcfd46054cbad9746534ae1cc4794a88c0b3be
           env:
             - { name: TZ,   value: "America/Los_Angeles" }
             - { name: DB_TYPE, value: "postgres" }
@@ -459,7 +459,7 @@ spec:
             limits:   { cpu: "2", memory: "2Gi" }
 
         - name: flaresolverr
-          image: harbor.rcrumana.xyz/proxy-ghcr/flaresolverr/flaresolverr:v3.5.0
+          image: harbor.rcrumana.xyz/proxy-ghcr/flaresolverr/flaresolverr:v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767
           env:
             - { name: LOG_LEVEL, value: "info" }
             - { name: LOG_HTML,  value: "false" }
