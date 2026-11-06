@@ -8,7 +8,7 @@ metadata:
     app: immich
     component: machine-learning
 spec:
-  replicas: 1
+  replicas: 0
   progressDeadlineSeconds: 1800
   strategy:
     type: Recreate
