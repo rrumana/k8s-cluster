@@ -24,7 +24,7 @@ spec:
             - name: harbor-pull-creds
           containers:
             - name: promoter
-              image: harbor.rcrumana.xyz/proxy-ghcr/renovatebot/renovate:43.288.0
+              image: harbor.rcrumana.xyz/proxy-ghcr/renovatebot/renovate:44.221.6@sha256:52454eae0bdcb51ddfecc39035e0fc2d97172751124049144e89d44343f6ae81
               imagePullPolicy: IfNotPresent
               command:
                 - /bin/bash
@@ -32,10 +32,11 @@ spec:
               args:
                 - |-
                   # renovate: datasource=github-releases depName=google/go-containerregistry versioning=semver-coerced
-                  CRANE_VERSION="0.20.6"
-                  CRANE_SHA256="c1d593d01551f2c9a3df5ca0a0be4385a839bd9b86d4a76e18d7b17d16559127"
+                  CRANE_VERSION="0.22.1"
+                  CRANE_SHA256="0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0"
                   # renovate: datasource=github-releases depName=helm/helm versioning=semver-coerced
-                  HELM_VERSION="3.18.6"
+                  HELM_VERSION="4.3.1"
+                  HELM_SHA256="0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b"
                   TOOLS_DIR=$(mktemp -d /tmp/renovate-promoter-tools.XXXXXX)
 
                   curl --fail --location --show-error --silent --retry 3 \
@@ -45,7 +46,13 @@ spec:
                   tar --extract --gzip --file "${TOOLS_DIR}/crane.tgz" --directory "${TOOLS_DIR}" crane
                   chmod 0755 "${TOOLS_DIR}/crane"
 
-                  install-tool helm "${HELM_VERSION}"
+                  curl --fail --location --show-error --silent --retry 3 \
+                    --output "${TOOLS_DIR}/helm.tgz" \
+                    "https://get.helm.sh/helm-v${HELM_VERSION}-linux-amd64.tar.gz"
+                  echo "${HELM_SHA256}  ${TOOLS_DIR}/helm.tgz" | sha256sum --check
+                  tar --extract --gzip --file "${TOOLS_DIR}/helm.tgz" --directory "${TOOLS_DIR}" linux-amd64/helm
+                  mv "${TOOLS_DIR}/linux-amd64/helm" "${TOOLS_DIR}/helm"
+                  chmod 0755 "${TOOLS_DIR}/helm"
                   export PATH="${TOOLS_DIR}:${PATH}"
                   exec node /etc/renovate-promoter/promoter.mjs
               env:

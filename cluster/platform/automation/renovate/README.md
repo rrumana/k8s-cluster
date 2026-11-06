@@ -73,8 +73,10 @@ publication access to `mirror` and `thirdparty-charts`, plus reads from
 Split publication and workload pull identities during credential maintenance.
 Promoter pods have no Kubernetes service-account token or RBAC.
 
-Crane updates must change the release archive checksum with the version;
-`CRANE_SHA256` is verified before executing the downloaded tool. Manual tracks
+Crane and Helm updates must change their release archive checksums with the
+versions. `CRANE_SHA256` and `HELM_SHA256` are verified before executing either
+downloaded tool. The current promoter uses Helm 4, matching Argo CD's renderer.
+Manual tracks
 report drift without claiming that a rebuilt private image or regenerated
 manifest is ready. Never merge a manual-track-only version bump as a completed
 upgrade.
@@ -94,10 +96,19 @@ upgrade.
    node scripts/check-renovate-coverage.mjs
    node cluster/platform/automation/renovate/promoter.test.mjs
    docker run --rm -v "$PWD:/repo" -w /repo \
-     ghcr.io/renovatebot/renovate:43.288.0 \
+     ghcr.io/renovatebot/renovate:44.221.6 \
      renovate-config-validator renovate.json
    docker run --rm -v "$PWD:/repo" -w /repo \
-     --entrypoint /bin/bash ghcr.io/renovatebot/renovate:43.288.0 \
-     -ec 'install-tool helm 3.18.6 >/dev/null; node scripts/check-chart-artifact-coverage.mjs'
+     --entrypoint /bin/bash ghcr.io/renovatebot/renovate:44.221.6 \
+     -ec 'install-tool helm 4.3.1 >/dev/null; node scripts/check-chart-artifact-coverage.mjs'
    kubectl kustomize cluster/platform/automation/renovate >/dev/null
    ```
+
+Gitea's chart appends `-rootless` to its ordinary image tag. Its explicit
+`image.fullOverride` keeps that suffix and digest together for registry lookups;
+a dedicated regex manager updates both the version label and complete image
+reference. The generic Helm values manager is disabled only for that file to
+avoid selecting the rootful image's digest. qBittorrent uses Docker Hub tag
+discovery because its lscr.io tag listing fails; promotion still verifies the
+actual lscr.io artifact. Shorthand nonrelease tags are excluded for Gitea,
+runner and Lidarr, and descheduler remains aligned with Kubernetes 1.36.

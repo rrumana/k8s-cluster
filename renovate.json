@@ -77,6 +77,19 @@
       ],
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Track the exact rootless Gitea artifact used by the Helm fullOverride",
+      "managerFilePatterns": [
+        "/^cluster\\/apps\\/development\\/gitea\\/values\\.yaml$/"
+      ],
+      "matchStrings": [
+        "tag:\\s*(?<metadataVersion>\\d+\\.\\d+\\.\\d+)\\s+fullOverride:\\s*(?<depName>harbor\\.rcrumana\\.xyz/mirror/gitea/gitea):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker",
+      "autoReplaceStringTemplate": "tag: {{replace '-rootless' '' newValue}}\n  fullOverride: {{{depName}}}:{{newValue}}@{{newDigest}}"
     }
   ],
   "packageRules": [
@@ -1320,6 +1333,63 @@
       "registryUrls": [
         "https://ceph.github.io/ceph-csi-operator"
       ]
+    },
+    {
+      "description": "The Gitea chart appends rootless to image.tag; track its explicit fullOverride instead",
+      "matchManagers": [
+        "helm-values"
+      ],
+      "matchFileNames": [
+        "cluster/apps/development/gitea/values.yaml"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Use Docker Hub tag discovery for qBittorrent; artifact promotion still verifies lscr.io content",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "harbor.rcrumana.xyz/mirror/linuxserver/qbittorrent"
+      ],
+      "overridePackageName": "docker.io/linuxserver/qbittorrent",
+      "registryUrls": [
+        "https://index.docker.io"
+      ],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)_v(?<compatibility>2)\\.\\d+\\.\\d+-ls(?<revision>\\d+)$"
+    },
+    {
+      "description": "Exclude nonrelease shorthand tags from Gitea and runner image updates",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "docker.gitea.com/gitea",
+        "docker.gitea.com/runner",
+        "harbor.rcrumana.xyz/mirror/gitea/gitea",
+        "harbor.rcrumana.xyz/mirror/gitea/runner"
+      ],
+      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+(?:-rootless)?$/"
+    },
+    {
+      "description": "Only stable numbered LinuxServer Lidarr builds are deployment candidates",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "harbor.rcrumana.xyz/mirror/linuxserver/lidarr"
+      ],
+      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+\\.\\d+-ls\\d+$/"
+    },
+    {
+      "description": "Descheduler follows the active Kubernetes minor; review this together with a future control-plane upgrade",
+      "matchPackageNames": [
+        "descheduler",
+        "harbor.rcrumana.xyz/thirdparty-charts/descheduler",
+        "harbor.rcrumana.xyz/mirror/descheduler/descheduler",
+        "registry.k8s.io/descheduler/descheduler"
+      ],
+      "allowedVersions": "/^v?0\\.36\\.\\d+$/"
     }
   ]
 }
