@@ -10,7 +10,7 @@ deploymentAnnotations:
 image:
   registry: harbor.rcrumana.xyz
   repository: apps-private/nextcloud
-  tag: "33.0.0-user_oidc-8.10.1@sha256:ff71a5b9d74d8d9db95e5679de069b7b0d7a46ab502789320c914648adab65f4"
+  tag: "33.0.10-user_oidc-8.13.0@sha256:584cf5176cdbff88a84e0f41a2d0a8a17c8b118e4356dc67c135c945b0e3eee6"
 
 nextcloud:
   extraEnv:
@@ -56,10 +56,56 @@ nextcloud:
           key: whiteboard-jwt-secret
 
   hooks:
+    pre-upgrade: |-
+      #!/bin/sh
+      set -eu
+      # The upstream image preserves custom_apps during a core upgrade.
+      # Install the pinned, signed OIDC package before upgrading its schema.
+      rsync -rlD --delete /usr/src/nextcloud/custom_apps/user_oidc/ /var/www/html/custom_apps/user_oidc/
+      nextcloud_major=$(php -r 'include "/var/www/html/version.php"; echo $OC_Version[0];')
+      if [ "$nextcloud_major" -ge 34 ]; then
+        # 34 reads this setting as a typed boolean. Its previous value was
+        # the equivalent legacy string "yes"; explicitly confirm the type change.
+        printf 'yes\n' | php /var/www/html/occ config:app:set core \
+          shareapi_allow_resharing --type=boolean --value=true
+      fi
+
+    post-upgrade: |-
+      #!/bin/sh
+      set -eu
+      # Core upgrades can disable the previous major's plugin packages.
+      # Refresh only App Store releases compatible with the installed core,
+      # then restore the integrations deployed by this installation.
+      # The platform-filtered official API avoids downloading the complete
+      # historical catalog during startup. Restore the usual URL afterward.
+      umask 077
+      php -r 'require "/var/www/html/lib/base.php"; include "/var/www/html/version.php"; $c=\OCP\Server::get(\OCP\IConfig::class); file_put_contents("/tmp/nextcloud-upgrade-appstore.json", json_encode($c->getSystemValue("appstoreurl", null))); $c->setSystemValue("appstoreurl", "https://apps.nextcloud.com/api/v1/platform/".$OC_VersionString);'
+      trap 'php -r '\''require "/var/www/html/lib/base.php"; $c=\OCP\Server::get(\OCP\IConfig::class); $v=json_decode(file_get_contents("/tmp/nextcloud-upgrade-appstore.json"), true); if ($v===null) { $c->deleteSystemValue("appstoreurl"); } else { $c->setSystemValue("appstoreurl", $v); } unlink("/tmp/nextcloud-upgrade-appstore.json");'\''' EXIT
+      php -r 'require "/var/www/html/lib/base.php"; foreach (["apps.json", "future-apps.json"] as $name) { try { \OCP\Server::get(\OC\Files\AppData\Factory::class)->get("appstore")->getFolder("/")->getFile($name)->delete(); } catch (\OCP\Files\NotFoundException $e) {} }'
+      php /var/www/html/occ config:app:delete settings appstore-fetcher-lastFailure
+      for app in fulltextsearch fulltextsearch_elasticsearch files_fulltextsearch calendar calendar_resource_management integration_github richdocuments whiteboard welcome; do
+        # Avoid unrelated, disabled legacy plugins whose final releases do
+        # not support this core version (for example the old OCR plugin).
+        php /var/www/html/occ app:update "$app"
+        php /var/www/html/occ app:enable "$app"
+      done
+
     before-starting: |-
       #!/bin/sh
       set -eu
 
+      # OIDC-only image rebuilds do not trigger the image's core upgrade path.
+      # Avoid silently rolling an installed app schema back to an older image.
+      desired_oidc_version=$(php -r 'echo (string)simplexml_load_file("/usr/src/nextcloud/custom_apps/user_oidc/appinfo/info.xml")->version;')
+      installed_oidc_version=$(php /var/www/html/occ config:app:get user_oidc installed_version --default-value="0.0.0")
+      if php -r 'exit(version_compare($argv[1], $argv[2], ">") ? 0 : 1);' "$installed_oidc_version" "$desired_oidc_version"; then
+        echo "The installed OIDC app is newer than the pinned image; rebuild the image before restarting" >&2
+        exit 1
+      fi
+      if [ "$installed_oidc_version" != "$desired_oidc_version" ]; then
+        rsync -rlD --delete /usr/src/nextcloud/custom_apps/user_oidc/ /var/www/html/custom_apps/user_oidc/
+        php /var/www/html/occ upgrade --no-interaction
+      fi
       php /var/www/html/occ app:enable user_oidc
       php /var/www/html/occ user_oidc:provider authentik \
         --clientid="${NEXTCLOUD_OIDC_CLIENT_ID}" \
@@ -87,8 +133,14 @@ nextcloud:
         shareapi_allow_links --type=string --value=yes
       php /var/www/html/occ config:app:set core \
         shareapi_allow_public_upload --type=string --value=yes
-      php /var/www/html/occ config:app:set core \
-        shareapi_allow_resharing --type=string --value=yes
+      nextcloud_major=$(php -r 'include "/var/www/html/version.php"; echo $OC_Version[0];')
+      if [ "$nextcloud_major" -ge 34 ]; then
+        php /var/www/html/occ config:app:set core \
+          shareapi_allow_resharing --type=boolean --value=true
+      else
+        php /var/www/html/occ config:app:set core \
+          shareapi_allow_resharing --type=string --value=yes
+      fi
       php /var/www/html/occ config:app:set core \
         shareapi_allow_federation_on_public_shares --type=boolean --value=true
       php /var/www/html/occ config:app:set core \

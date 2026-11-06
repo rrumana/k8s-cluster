@@ -123,7 +123,7 @@ dnsConfig:
 image:
   registry: harbor.rcrumana.xyz
   repository: mirror/library/nextcloud
-  tag: "33.0.0-apache"
+  tag: "33.0.10-apache"
   pullSecrets:
     - harbor-pull-creds
 
