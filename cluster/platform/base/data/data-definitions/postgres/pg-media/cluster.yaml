@@ -12,11 +12,12 @@ metadata:
 spec:
   description: "Shared PostgreSQL cluster for media apps."
 
-  imageName: harbor.rcrumana.xyz/mirror/tensorchord/cloudnative-vectorchord:18.2
+  imageName: harbor.rcrumana.xyz/mirror/tensorchord/cloudnative-vectorchord:18.6
   imagePullSecrets:
     - name: harbor-pull-creds
   instances: 3
   primaryUpdateStrategy: unsupervised
+  primaryUpdateMethod: switchover
   affinity:
     enablePodAntiAffinity: true
     podAntiAffinityType: required
