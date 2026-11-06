@@ -208,3 +208,11 @@ externalRedis:
     enabled: true
     secretName: nextcloud-redis-shared
     passwordKey: password
+
+# Startup runs several occ hooks against persistent storage. Keep readiness
+# false while they run, and start liveness enforcement only once HTTP serves.
+startupProbe:
+  enabled: true
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 60
