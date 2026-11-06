@@ -200,7 +200,7 @@ data:
             app: uptime-kuma
 
     - Nodes:
-        - melchior-1:
+        - balthasar-2:
             icon: mdi-server
             description: Control plane
             widget:
@@ -240,43 +240,6 @@ data:
                     - level: warn
                       when: gte
                       value: 80
-              metrics:
-                - label: Ready
-                  query: 'kube_node_status_condition{node="melchior-1",condition="Ready",status="true"}'
-                  format:
-                    type: percent
-                    scale: 100
-                    options:
-                      maximumFractionDigits: 0
-                - label: CPU
-                  query: 'rate(node_cpu_usage_seconds_total{node="melchior-1"}[2m]) / on(node) kube_node_status_capacity{node="melchior-1",resource="cpu",unit="core"}'
-                  format:
-                    type: percent
-                    scale: 100
-                    options:
-                      maximumFractionDigits: 0
-                - label: RAM
-                  query: 'node_memory_working_set_bytes{node="melchior-1"} / on(node) kube_node_status_capacity{node="melchior-1",resource="memory",unit="byte"}'
-                  format:
-                    type: percent
-                    scale: 100
-                    options:
-                      maximumFractionDigits: 0
-                - label: Temp
-                  query: 'max(node_hwmon_temp_celsius{instance="192.168.1.13:9100",chip=~"pci.*18_3"})'
-                  format:
-                    type: number
-                    suffix: " °C"
-                    options:
-                      maximumFractionDigits: 0
-        - balthasar-2:
-            icon: mdi-server
-            description: Control plane
-            widget:
-              type: prometheusmetric
-              url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
-              refreshInterval: 15000
-              highlight: *node_health_highlights
               metrics:
                 - label: Ready
                   query: 'kube_node_status_condition{node="balthasar-2",condition="Ready",status="true"}'
@@ -345,7 +308,7 @@ data:
                       maximumFractionDigits: 0
         - eva-1:
             icon: mdi-server
-            description: Storage plane
+            description: Control plane and storage
             widget:
               type: prometheusmetric
               url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090

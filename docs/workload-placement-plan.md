@@ -1,6 +1,9 @@
 # Workload Placement Plan
 
-Current as of 2026-09-10, after deploying the primary GB10 AI serving path.
+Placement baseline from 2026-09-10, updated for the first converged-node
+migration on 2026-11-05. Melchior is retired. Eva 1 now hosts control-plane
+services alongside its existing Ceph OSDs; Balthasar and Casper remain control
+nodes until later migration steps.
 
 This document is the placement contract for steady-state scheduling. It is not a
 record of where pods happen to be today. It states where workloads should land
@@ -15,9 +18,12 @@ tracked in [`gb10-accelerator-plan.md`](gb10-accelerator-plan.md).
 
 Nodes:
 
-- `melchior-1`
 - `balthasar-2`
 - `casper-3`
+
+Hybrid member: `eva-1`, using the storage hardware described below and retaining
+its storage-plane label. Control placement selects the independent standard
+`node-role.kubernetes.io/control-plane` label.
 
 Hardware posture:
 
@@ -49,7 +55,8 @@ Hardware posture:
 - 64 GiB RAM.
 - Final Ceph OSD hosts.
 - 10 Gb storage backbone target.
-- Currently tainted with `homelab.rcrumana.xyz/storage=true:NoSchedule`.
+- Eva 2 and Eva 3 retain `homelab.rcrumana.xyz/storage=true:NoSchedule`.
+  Eva 1 is untainted so control workloads can run alongside storage.
 
 Primary job:
 
@@ -211,10 +218,10 @@ homelab.rcrumana.xyz/storage-tier=nvme
 homelab.rcrumana.xyz/media-accel=amd-vaapi
 ```
 
-Recommended explicit control label:
+Control workload selector, shared by dedicated and hybrid control nodes:
 
 ```text
-homelab.rcrumana.xyz/node-plane=control
+node-role.kubernetes.io/control-plane=
 ```
 
 Accelerator labels and taint:
@@ -226,8 +233,9 @@ homelab.rcrumana.xyz/accelerator=nvidia-gb10
 homelab.rcrumana.xyz/accelerator=nvidia-gb10:NoSchedule
 ```
 
-The control label should be added to `melchior-1`, `balthasar-2`, and
-`casper-3` before GitOps selectors are converted away from implicit scheduling.
+The control role is present on `balthasar-2`, `casper-3`, and `eva-1`.
+Eva 1 keeps `homelab.rcrumana.xyz/node-plane=storage` for Ceph placement;
+control and storage membership now overlap.
 
 Storage toleration:
 
@@ -240,16 +248,16 @@ tolerations:
 ```
 
 Only workloads listed in this document as `storage` or `all nodes` should get
-that toleration.
+that toleration. It remains necessary on Eva 2 and Eva 3.
 
 ## Target Placement Summary
 
 | Placement | Nodes | Workload shape |
 | --- | --- | --- |
-| `control` | `melchior-1`, `balthasar-2`, `casper-3` | Default for apps, controllers, AI front ends/gateways, web, service mesh control plane, security, and low-IO stateful services |
+| `control` | `balthasar-2`, `casper-3`, `eva-1` | Default for apps, controllers, AI front ends/gateways, web, service mesh control plane, security, and low-IO stateful services |
 | `storage` | `eva-1`, `eva-2`, `eva-3` | Ceph daemons, Ceph gateways, high-throughput media, IO-heavy database/search/registry workloads |
 | `accelerator` | `spark-1`, `spark-2` | vLLM, NVIDIA-accelerated canaries, and explicitly admitted batch jobs |
-| `all nodes` | all eight nodes | Network, CNI, CSI node plugins, logging agents, and node metrics |
+| `all nodes` | all seven active nodes | Network, CNI, CSI node plugins, logging agents, and node metrics |
 | `external` | not scheduled | Services backed by external endpoints |
 
 ## Exact Workload Decisions
@@ -261,7 +269,7 @@ that toleration.
 | `kube-apiserver-*` | control | one per control node | Static control-plane component. No storage-locality benefit. |
 | `kube-controller-manager-*` | control | one per control node | Static control-plane component. No storage-locality benefit. |
 | `kube-scheduler-*` | control | one per control node | Static control-plane component. No storage-locality benefit. |
-| `etcd-*` | control | one per control node | Etcd should stay with the Kubernetes control plane. Moving it to Eva would couple Kubernetes availability to the storage plane without a storage throughput benefit. |
+| `etcd-*` | control | one per control node | Balthasar, Casper, and Eva 1 are voting members. The converged design intentionally shares Eva 1 with storage. |
 | `kube-vip-*` | control | one per control node | API VIP follows the control plane. |
 
 ### Node Agents
@@ -512,12 +520,12 @@ it on control.
 
 ## Implementation Order
 
-1. Add the explicit control-plane label:
+1. Ensure the standard control-plane role label is present:
 
    ```bash
-   kubectl label node melchior-1 homelab.rcrumana.xyz/node-plane=control
-   kubectl label node balthasar-2 homelab.rcrumana.xyz/node-plane=control
-   kubectl label node casper-3 homelab.rcrumana.xyz/node-plane=control
+   kubectl label node balthasar-2 node-role.kubernetes.io/control-plane= --overwrite
+   kubectl label node casper-3 node-role.kubernetes.io/control-plane= --overwrite
+   kubectl label node eva-1 node-role.kubernetes.io/control-plane= --overwrite
    ```
 
 2. Add shared Kustomize patches or local workload snippets for:
@@ -526,7 +534,7 @@ it on control.
 
      ```yaml
      nodeSelector:
-       homelab.rcrumana.xyz/node-plane: control
+       node-role.kubernetes.io/control-plane: ""
      ```
 
    - storage selector and toleration:

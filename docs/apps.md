@@ -6,7 +6,7 @@ snapshot.
 
 ## Scope and assumptions
 
-- 3-node control-plane cluster: `melchior-1`, `balthasar-2`, `casper-3`
+- 3-node control-plane cluster: `balthasar-2`, `casper-3`, `eva-1` (hybrid control/storage); `melchior-1` retired on 2026-11-05.
 - GitOps model: Argo CD root app syncs `cluster/platform/gitops/argocd`, which fans out into platform and workload `Application` objects
 - This guide focuses on active or intended state and ignores removed migration artifacts
 

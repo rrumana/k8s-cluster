@@ -677,10 +677,10 @@ data:
                   format:
                     type: bytes
     - Nodes:
-        - melchior-1:
+        - balthasar-2:
             icon: mdi-server
-            href: https://grafana.rcrumana.xyz/d/fac67cfbe174d3ef53eb473d73d9212f/node-exporter-use-method-node?orgId=1&var-datasource=prometheus&var-cluster=&var-instance=192.168.1.13%3A9100
-            siteMonitor: http://192.168.1.13:9100/metrics
+            href: https://grafana.rcrumana.xyz/d/fac67cfbe174d3ef53eb473d73d9212f/node-exporter-use-method-node?orgId=1&var-datasource=prometheus&var-cluster=&var-instance=192.168.1.14%3A9100
+            siteMonitor: http://192.168.1.14:9100/metrics
             description: Control plane
             widgets:
               - type: prometheusmetric
@@ -711,44 +711,6 @@ data:
                       - level: warn
                         when: gte
                         value: 80
-                metrics:
-                  - label: CPU
-                    query: 'rate(node_cpu_usage_seconds_total{node="melchior-1"}[2m]) / on(node) kube_node_status_capacity{node="melchior-1",resource="cpu",unit="core"}'
-                    format:
-                      type: percent
-                      scale: 100
-                      options:
-                        maximumFractionDigits: 0
-                  - label: RAM
-                    query: 'node_memory_working_set_bytes{node="melchior-1"} / on(node) kube_node_status_capacity{node="melchior-1",resource="memory",unit="byte"}'
-                    format:
-                      type: percent
-                      scale: 100
-                      options:
-                        maximumFractionDigits: 0
-                  - label: Temp
-                    query: 'max(node_hwmon_temp_celsius{instance="192.168.1.13:9100",chip=~"pci.*18_3"})'
-                    format:
-                      type: number
-                      suffix: " °C"
-                      options:
-                        maximumFractionDigits: 0
-                  - label: Up
-                    query: 'rate(node_network_transmit_bytes_total{instance="192.168.1.13:9100",device="enp195s0"}[5m])'
-                    format:
-                      type: bibyterate
-                      options:
-                        maximumFractionDigits: 1
-        - balthasar-2:
-            icon: mdi-server
-            href: https://grafana.rcrumana.xyz/d/fac67cfbe174d3ef53eb473d73d9212f/node-exporter-use-method-node?orgId=1&var-datasource=prometheus&var-cluster=&var-instance=192.168.1.14%3A9100
-            siteMonitor: http://192.168.1.14:9100/metrics
-            description: Control plane
-            widgets:
-              - type: prometheusmetric
-                url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
-                refreshInterval: 15000
-                highlight: *node_health_highlights
                 metrics:
                   - label: CPU
                     query: 'rate(node_cpu_usage_seconds_total{node="balthasar-2"}[2m]) / on(node) kube_node_status_capacity{node="balthasar-2",resource="cpu",unit="core"}'
@@ -819,7 +781,7 @@ data:
             icon: mdi-server
             href: https://grafana.rcrumana.xyz/d/fac67cfbe174d3ef53eb473d73d9212f/node-exporter-use-method-node?orgId=1&var-datasource=prometheus&var-cluster=&var-instance=192.168.1.16%3A9100
             siteMonitor: http://192.168.1.16:9100/metrics
-            description: Storage plane
+            description: Control plane and storage
             widgets:
               - type: prometheusmetric
                 url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
