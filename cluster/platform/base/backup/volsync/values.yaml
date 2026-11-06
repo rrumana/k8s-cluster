@@ -4,3 +4,18 @@ imagePullSecrets:
   - name: harbor-pull-creds
 
 replicaCount: 1
+
+# Metrics retain TLS and admit only Prometheus through the NetworkPolicy below.
+metrics:
+  disableAuth: true
+
+rclone:
+  repository: harbor.rcrumana.xyz/mirror/backube/volsync
+restic:
+  repository: harbor.rcrumana.xyz/mirror/backube/volsync
+rsync:
+  repository: harbor.rcrumana.xyz/mirror/backube/volsync
+rsync-tls:
+  repository: harbor.rcrumana.xyz/mirror/backube/volsync
+syncthing:
+  repository: harbor.rcrumana.xyz/mirror/backube/volsync

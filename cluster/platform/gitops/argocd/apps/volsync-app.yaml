@@ -13,7 +13,7 @@ spec:
     - repoURL: harbor.rcrumana.xyz/thirdparty-charts
       chart: volsync
       # renovate: datasource=helm depName=volsync versioning=helm registryUrl=https://backube.github.io/helm-charts/
-      targetRevision: "0.16.0"
+      targetRevision: "0.17.0"
       helm:
         releaseName: volsync
         valueFiles:
@@ -21,6 +21,9 @@ spec:
     - repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
       targetRevision: main
       ref: values
+    - repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
+      targetRevision: main
+      path: cluster/platform/base/backup/volsync
 
   destination:
     server: https://kubernetes.default.svc
