@@ -2,14 +2,14 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
-  - cnpg-1.28.4.yaml
+  - cnpg-1.29.3.yaml
   - harbor-pull-creds.yaml
   - pdb.yaml
 
 images:
   - name: ghcr.io/cloudnative-pg/cloudnative-pg
     newName: harbor.rcrumana.xyz/mirror/cloudnative-pg/cloudnative-pg
-    newTag: 1.28.4
+    newTag: 1.29.3
 
 patches:
   - target:
@@ -42,7 +42,7 @@ patches:
               - name: manager
                 env:
                   - name: OPERATOR_IMAGE_NAME
-                    value: harbor.rcrumana.xyz/mirror/cloudnative-pg/cloudnative-pg:1.28.4
+                    value: harbor.rcrumana.xyz/mirror/cloudnative-pg/cloudnative-pg:1.29.3
                   # Keep PostgreSQL running while its PID 1 manager is replaced.
                   - name: ENABLE_INSTANCE_MANAGER_INPLACE_UPDATES
                     value: "true"

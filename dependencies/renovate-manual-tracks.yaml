@@ -4,9 +4,9 @@
 # compatibility work; merging only this file does not deploy anything.
 dependencies:
   cloudnativePg:
-    deployedArtifact: cluster/platform/base/data/data-operators/postgres-operator/cnpg-1.28.4.yaml
+    deployedArtifact: cluster/platform/base/data/data-operators/postgres-operator/cnpg-1.29.3.yaml
     # renovate: datasource=github-releases depName=cloudnative-pg/cloudnative-pg versioning=loose
-    currentVersion: v1.28.4
+    currentVersion: v1.29.3
     action: Replace the complete upstream manifest, CRDs, controller image, and kustomization references together.
 
   snapshotController:
