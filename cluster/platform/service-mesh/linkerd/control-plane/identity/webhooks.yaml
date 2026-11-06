@@ -18,8 +18,12 @@ metadata:
 spec:
   isCA: true
   secretName: linkerd-webhook-ca
+  duration: 87600h
+  renewBefore: 8760h
   commonName: linkerd-webhook-ca.service-mesh
   privateKey:
+    # Preserve trust while renewing the root; rotate leaf keys normally.
+    rotationPolicy: Never
     algorithm: RSA
     size: 2048
     encoding: PKCS1
