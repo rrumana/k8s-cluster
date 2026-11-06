@@ -20,6 +20,13 @@ controller:
       enabled: true
 
 speaker:
+  nodeSelector:
+    homelab.rcrumana.xyz/node-plane: storage
+  tolerations:
+    - key: homelab.rcrumana.xyz/storage
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
   image:
     repository: harbor.rcrumana.xyz/mirror/metallb/speaker
     tag: v0.15.3
