@@ -5,7 +5,7 @@ minReadySeconds: 10
 
 image:
   repository: harbor.rcrumana.xyz/mirror/qdrant/qdrant
-  tag: v1.19.2
+  tag: v1.20.0
   pullPolicy: IfNotPresent
   useUnprivilegedImage: true
 

@@ -11,7 +11,7 @@ spec:
     - repoURL: harbor.rcrumana.xyz/thirdparty-charts
       chart: qdrant
       # renovate: datasource=helm depName=qdrant versioning=helm registryUrl=https://qdrant.github.io/qdrant-helm
-      targetRevision: "1.19.2"
+      targetRevision: "1.20.0"
       helm:
         releaseName: qdrant
         skipTests: true
