@@ -65,7 +65,7 @@ helm push "${work_dir}/actions-${ACTIONS_CHART_VERSION}.tgz" "$HARBOR_CHARTS_REP
 source_images=(
   "docker.gitea.com/gitea:1.27.0-rootless@sha256:caa57d932c7b78eb19b638dc38fd7c2f5512d4f90d8369c680a73bebf1b1de28"
   "docker.gitea.com/runner:2.0.1@sha256:3acd61cdcfe5dc05dda0a66029af457ac2ff803b8ae95ab13701f22b1136903e"
-  "docker.gitea.com/runner-images:ubuntu-latest@sha256:cd31050dc1563b8aef5ea7b8d6704301ef92d908faed98c97ec0f2d82f559041"
+  "docker.gitea.com/runner-images:ubuntu-latest@sha256:26ae250a43998ac3cd9b9ced06ec8d0e9cbeba234170149461435a07b79e52bf"
   "docker.io/library/docker:29.5.2-dind-rootless@sha256:dc9035ef22486e1acddcc01602d5b6302dfd73b1c353df7f724bd0537ad0df63"
   "docker.io/library/busybox:1.38.0@sha256:1cfa4e2b09e127b9c4ed43578d3f3c18e7d44ea47b9ea98475c0cbe9086525f8"
   "docker.io/bitnami/valkey:latest@sha256:8ec3a39c0d650d76164688d6b0463e1760d4c0a7f09473587828c49b928a06a6"
