@@ -7,7 +7,17 @@ spec:
   dataDirHostPath: /var/lib/rook
 
   cephVersion:
-    image: quay.io/ceph/ceph:v20.2.2
+    image: quay.io/ceph/ceph:v20.2.5
+
+  # Rotate core daemon/admin keys with the engine security update. Existing
+  # mounted PVC clients keep their keys until the CSI driver migration is done.
+  security:
+    cephx:
+      daemon:
+        keyRotationPolicy: KeyGeneration
+        keyGeneration: 2
+      csi:
+        keyType: aes
 
   # Four NVMe OSDs run on each 64 GiB Eva node. The hard limit prevents each
   # BlueStore cache from sizing itself against the entire node, while the
