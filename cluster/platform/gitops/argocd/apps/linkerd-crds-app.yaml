@@ -13,7 +13,7 @@ spec:
     repoURL: harbor.rcrumana.xyz/thirdparty-charts
     chart: linkerd-crds
     # renovate: datasource=helm depName=linkerd-crds versioning=helm registryUrl=https://helm.linkerd.io/edge
-    targetRevision: "2026.3.3"
+    targetRevision: "2026.11.1"
     helm:
       releaseName: linkerd-crds
       values: |
@@ -30,6 +30,7 @@ spec:
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
+      - ServerSideApply=true
 
   # Some clusters default `spec.preserveUnknownFields: false` on CRDs, which can
   # cause perpetual (and harmless) drift.
