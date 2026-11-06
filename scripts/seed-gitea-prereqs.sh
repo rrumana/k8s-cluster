@@ -63,7 +63,7 @@ helm push "${work_dir}/gitea-${GITEA_CHART_VERSION}.tgz" "$HARBOR_CHARTS_REPO"
 helm push "${work_dir}/actions-${ACTIONS_CHART_VERSION}.tgz" "$HARBOR_CHARTS_REPO"
 
 source_images=(
-  "docker.gitea.com/gitea:1.27.3-rootless@sha256:1c17ecaead42eb3b5391553d8708103a4beb0e86edf5b9ebc1eb269c318845f2"
+  "docker.gitea.com/gitea:28.3.0-rootless@sha256:40c5a68a0463c0940e1ae32626c8300dd0572f3558e390073ad8379ca67c0e1d"
   "docker.gitea.com/runner:2.0.1@sha256:3acd61cdcfe5dc05dda0a66029af457ac2ff803b8ae95ab13701f22b1136903e"
   "docker.gitea.com/runner-images:ubuntu-latest@sha256:26ae250a43998ac3cd9b9ced06ec8d0e9cbeba234170149461435a07b79e52bf"
   "docker.io/library/docker:29.5.2-dind-rootless@sha256:dc9035ef22486e1acddcc01602d5b6302dfd73b1c353df7f724bd0537ad0df63"
@@ -74,7 +74,7 @@ source_images=(
 )
 
 destination_images=(
-  "${HARBOR_HOST}/mirror/gitea/gitea:1.27.3-rootless"
+  "${HARBOR_HOST}/mirror/gitea/gitea:28.3.0-rootless"
   "${HARBOR_HOST}/mirror/gitea/runner:2.0.1"
   "${HARBOR_HOST}/mirror/gitea/runner-images:ubuntu-latest"
   "${HARBOR_HOST}/mirror/library/docker:29.5.2-dind-rootless"
