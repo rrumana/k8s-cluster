@@ -284,6 +284,9 @@ spec:
             - secretRef: { name: gluetun-env }
           env:
             - { name: FIREWALL_INPUT_PORTS, value: "8020,8989,7878,9696,8686,8191,5055" }
+            # Controlled diagnostic: same pinned image and credentials, using
+            # userspace WireGuard to isolate the updated kernel path.
+            - { name: WIREGUARD_IMPLEMENTATION, value: "userspace" }
             # Use Gluetun's default external health targets, not its local listener.
             - { name: VPN_PORT_FORWARDING_STATUS_FILE, value: "/pf/state/forwarded_port" }
             # Record disconnects even if the same port returns between sidecar polls.
