@@ -27,7 +27,7 @@ spec:
       serviceAccountName: headscale
       containers:
         - name: headscale
-          image: harbor.rcrumana.xyz/mirror/headscale/headscale:v0.29.3
+          image: harbor.rcrumana.xyz/mirror/headscale/headscale:v0.29.7@sha256:11f81665e842809db9fe3006a38c56a66e968baa5abd4bac498e86445572b970
           imagePullPolicy: IfNotPresent
           command: ["headscale"]
           args: ["serve", "--config", "/etc/headscale/config.yaml"]

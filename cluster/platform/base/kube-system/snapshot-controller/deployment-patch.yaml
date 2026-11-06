@@ -23,4 +23,4 @@ spec:
         - name: harbor-pull-creds
       containers:
         - name: snapshot-controller
-          image: harbor.rcrumana.xyz/mirror/sig-storage/snapshot-controller:v8.6.0
+          image: harbor.rcrumana.xyz/mirror/sig-storage/snapshot-controller:v8.7.0

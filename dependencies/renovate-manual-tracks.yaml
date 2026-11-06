@@ -12,7 +12,7 @@ dependencies:
   snapshotController:
     deployedArtifact: cluster/platform/base/kube-system/snapshot-controller/upstream
     # renovate: datasource=github-releases depName=kubernetes-csi/external-snapshotter versioning=loose
-    currentVersion: v8.6.0
+    currentVersion: v8.7.0
     action: Replace the complete upstream RBAC, CRDs, controller manifest, and Harbor image patch together.
 
   nextcloudBase:
