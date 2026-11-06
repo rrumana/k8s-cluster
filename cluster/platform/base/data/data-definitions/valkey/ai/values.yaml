@@ -40,10 +40,14 @@ primary:
     enabled: false
 
 replica:
+  # Stage placement for the control-plane migration without restarting data pods.
+  # Restore RollingUpdate after the migration is complete.
+  updateStrategy:
+    type: OnDelete
   replicaCount: 3
   automountServiceAccountToken: false
   nodeSelector:
-    homelab.rcrumana.xyz/node-plane: control
+    node-role.kubernetes.io/control-plane: ""
   affinity:
     podAntiAffinity:
       requiredDuringSchedulingIgnoredDuringExecution:

@@ -42,6 +42,28 @@ kubectl -n kube-system get lease plndr-cp-lock -o wide
 curl -k https://192.168.1.11:6443/readyz
 ```
 
+## Eva 1 hybrid control plane
+
+Eva 1 uses `eva-1.yaml`, with LAN interface `enp5s0f1np1`, instead of the
+generic manifest above. Its kube-vip kubeconfig uses the same local API endpoint
+and `kubernetes` host alias. Install the node-specific manifest only after the
+local API server is ready.
+
+The bootstrap inventory is `../nodes/eva-1.yaml`. Eva 1 retains
+`homelab.rcrumana.xyz/node-plane=storage` for Ceph placement and also has the
+standard `node-role.kubernetes.io/control-plane` label. Application placement
+uses that independent control-plane label. Eva 1 is untainted, matching the
+existing control nodes, so general applications and Vault can schedule there.
+
+Until the original NixOS flake is recovered, the firewall bridge consists of
+`scripts/eva-control-plane-firewall.sh` in `/root/eva1-promotion-20261105/` and
+`../nodes/eva-1-nftables-override.conf` installed under
+`/etc/systemd/system.control/nftables.service.d/90-control-plane.conf`.
+The systemd control directory is writable while NixOS's normal unit directory
+is a read-only store symlink. The bridge reapplies scoped API/etcd rules after
+firewall start and reload. Import `../nixos/hybrid-control-plane-firewall.nix`
+into the recovered host configuration before removing that bridge.
+
 `k8s-api.lab.home` must resolve to `192.168.1.11`. Do not use
 `https://192.168.1.11:6443` in kubeconfigs unless the apiserver certificate is
 regenerated with `IP:192.168.1.11` in its SAN list.

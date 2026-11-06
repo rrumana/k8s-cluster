@@ -15,7 +15,7 @@ statefulset:
   timezone: America/Los_Angeles
   serviceAccountName: gitea-runner
   nodeSelector:
-    homelab.rcrumana.xyz/node-plane: control
+    node-role.kubernetes.io/control-plane: ""
   securityContext:
     runAsNonRoot: true
     runAsUser: 1000

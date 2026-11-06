@@ -20,7 +20,7 @@ operator:
   imagePullSecrets:
     - harbor-pull-creds
   nodeSelector:
-    homelab.rcrumana.xyz/node-plane: control
+    node-role.kubernetes.io/control-plane: ""
 
 validator:
   repository: harbor.rcrumana.xyz/mirror/nvidia
@@ -110,10 +110,10 @@ node-feature-discovery:
     - name: harbor-pull-creds
   master:
     nodeSelector:
-      homelab.rcrumana.xyz/node-plane: control
+      node-role.kubernetes.io/control-plane: ""
   gc:
     nodeSelector:
-      homelab.rcrumana.xyz/node-plane: control
+      node-role.kubernetes.io/control-plane: ""
   worker:
     nodeSelector:
       homelab.rcrumana.xyz/node-plane: accelerator

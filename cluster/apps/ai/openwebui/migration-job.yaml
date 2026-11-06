@@ -20,7 +20,7 @@ spec:
       restartPolicy: Never
       serviceAccountName: openwebui
       nodeSelector:
-        homelab.rcrumana.xyz/node-plane: control
+        node-role.kubernetes.io/control-plane: ""
       containers:
         - name: migrate
           image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.11.3

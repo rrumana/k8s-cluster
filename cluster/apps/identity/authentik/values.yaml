@@ -11,17 +11,15 @@ global:
     - name: harbor-pull-creds
 
   nodeSelector:
-    homelab.rcrumana.xyz/node-plane: control
+    node-role.kubernetes.io/control-plane: ""
 
   affinity:
     podAntiAffinity: hard
     nodeAffinity:
       type: hard
       matchExpressions:
-        - key: homelab.rcrumana.xyz/node-plane
-          operator: In
-          values:
-            - control
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
 
   topologySpreadConstraints:
     - maxSkew: 1

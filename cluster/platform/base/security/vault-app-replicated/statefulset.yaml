@@ -29,6 +29,8 @@ spec:
         component: server
         vault.rcrumana.xyz/generation: app-replicated
     spec:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
       affinity:
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:

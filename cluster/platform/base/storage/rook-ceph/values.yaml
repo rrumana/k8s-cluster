@@ -36,7 +36,7 @@ discover:
                 - storage
 
 nodeSelector:
-  homelab.rcrumana.xyz/node-plane: control
+  node-role.kubernetes.io/control-plane: ""
 
 # Keep CSI enabled so we can validate provisioning as soon as a CephCluster exists.
 csi:
