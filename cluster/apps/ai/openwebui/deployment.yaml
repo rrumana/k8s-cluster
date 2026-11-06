@@ -5,8 +5,9 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "10"
 spec:
-  # Stop all application replicas before the 0.13 schema migration.
-  replicas: 0
+  # Schema upgrades require all replicas to stop before the migration hook.
+  # See docs/updates/2026Q4.md; ordinary config changes can roll normally.
+  replicas: 2
   revisionHistoryLimit: 2
   strategy:
     type: RollingUpdate
