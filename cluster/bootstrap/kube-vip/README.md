@@ -64,6 +64,13 @@ is a read-only store symlink. The bridge reapplies scoped API/etcd rules after
 firewall start and reload. Import `../nixos/hybrid-control-plane-firewall.nix`
 into the recovered host configuration before removing that bridge.
 
+Linkerd CNI also needs `nsenter` in containerd's `PATH`. The temporary service
+override is `../nodes/eva-1-containerd-override.conf`, installed under
+`/etc/systemd/system.control/containerd.service.d/90-cni-path.conf`. Its generated
+environment file appends the kubelet closure's `nsenter` directory to the
+existing runtime path. Import `../nixos/cni-helper-tools.nix` into the recovered
+configuration and remove this override when switching to that declaration.
+
 `k8s-api.lab.home` must resolve to `192.168.1.11`. Do not use
 `https://192.168.1.11:6443` in kubeconfigs unless the apiserver certificate is
 regenerated with `IP:192.168.1.11` in its SAN list.
