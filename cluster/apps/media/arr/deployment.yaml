@@ -13,7 +13,7 @@ spec:
   template:
     metadata:
       annotations:
-        media.rcrumana.xyz/gluetun-credentials-version: "15"
+        media.rcrumana.xyz/gluetun-credentials-version: "16"
         media.rcrumana.xyz/pf-sync-config-version: "4"
         media.rcrumana.xyz/seerr-identity-revision: "2026-08-14-quick-connect-only"
       labels:
@@ -284,6 +284,19 @@ spec:
             - secretRef: { name: gluetun-env }
           env:
             - { name: FIREWALL_INPUT_PORTS, value: "8020,8989,7878,9696,8686,8191,5055" }
+            # The built-in provider selects another P2P server after a failed
+            # connection; a custom profile pins every retry to one endpoint.
+            - { name: SERVER_COUNTRIES, value: "United States" }
+            - { name: SERVER_CITIES, value: "Los Angeles" }
+            - { name: PORT_FORWARD_ONLY, value: "on" }
+            # These four P2P hosts match the maintainer's 2026-11-01 catalog.
+            # Their IPv4 addresses and public keys match the bundled catalog.
+            # Exclude its retired fifth LA entry without copying server keys.
+            - name: SERVER_HOSTNAMES
+              value: "node-us-434.protonvpn.net,node-us-171.protonvpn.net,node-us-212.protonvpn.net,node-us-430.protonvpn.net"
+            # Keep Go's soft memory budget below the container ceiling. The
+            # previous 512Mi ceiling caused an OOM kill during VPN failures.
+            - { name: GOMEMLIMIT, value: "384MiB" }
             # Use Gluetun's default external health targets, not its local listener.
             - { name: VPN_PORT_FORWARDING_STATUS_FILE, value: "/pf/state/forwarded_port" }
             # Record disconnects even if the same port returns between sidecar polls.
@@ -297,9 +310,18 @@ spec:
             - { name: dev-net-tun, mountPath: /dev/net/tun }
             - { name: gluetun, mountPath: /gluetun }
             - { name: pf-state, mountPath: /pf/state }
+          # Report a broken VPN without restarting the whole stack. UI
+          # Services publish unready addresses to preserve local diagnostics.
+          readinessProbe:
+            exec:
+              command: ["wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:9999/"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
           resources:
             requests: { cpu: "200m", memory: "256Mi" }
-            limits:   { cpu: "1", memory: "512Mi" }
+            limits:   { cpu: "1", memory: "1Gi" }
 
         - name: pf-sync
           image: harbor.rcrumana.xyz/proxy-dockerhub/curlimages/curl:8.21.0
