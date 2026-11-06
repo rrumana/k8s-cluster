@@ -14,6 +14,14 @@
 # - No Cilium ingress/gateway; HAProxy Gateway + MetalLB handle north/south
 ##
 
+upgradeCompatibility: "1.18"
+
+# Keep the existing policy/authentication semantics across minor upgrades.
+clustermesh:
+  policyDefaultLocalCluster: false
+authentication:
+  enabled: true
+
 cluster:
   name: k8s-homelab
   id: 1
