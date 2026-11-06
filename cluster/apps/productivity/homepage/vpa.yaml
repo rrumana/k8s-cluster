@@ -13,6 +13,8 @@ spec:
     containerPolicies:
     - containerName: '*'
       mode: 'Off'
+    - containerName: linkerd-proxy
+      mode: 'Off'
     - containerName: homepage
       mode: Auto
       controlledResources:

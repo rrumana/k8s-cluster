@@ -8,10 +8,22 @@ spec:
     kind: StatefulSet
     name: qdrant
   updatePolicy:
-    updateMode: "Off"
+    updateMode: InPlace
   resourcePolicy:
     containerPolicies:
+      - containerName: '*'
+        mode: 'Off'
       - containerName: qdrant
+        mode: Auto
+        controlledValues: RequestsOnly
         controlledResources:
           - cpu
           - memory
+        # Seven-day working-set peaks were below 455Mi per replica. Preserve
+        # the 8Gi hard limit while reserving at least twice that observed peak.
+        minAllowed:
+          cpu: 100m
+          memory: 1Gi
+        maxAllowed:
+          cpu: '2'
+          memory: 4Gi

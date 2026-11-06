@@ -18,4 +18,5 @@ apiVersion: kubelet.config.k8s.io/v1beta1
 kind: KubeletConfiguration
 failSwapOn: false
 memorySwap:
-  swapBehavior: LimitedSwap
+  # Host zram remains available; pod swap prevents in-place VPA memory resize.
+  swapBehavior: NoSwap
