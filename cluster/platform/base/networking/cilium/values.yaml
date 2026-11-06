@@ -114,6 +114,15 @@ prometheus:
 # Hubble observability.
 hubble:
   enabled: true
+  tls:
+    auto:
+      enabled: true
+      method: certmanager
+      certValidityDuration: 90
+      certManagerIssuerRef:
+        name: hubble-ca
+        kind: Issuer
+        group: cert-manager.io
   relay:
     enabled: true
     nodeSelector:

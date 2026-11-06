@@ -40,3 +40,26 @@ the administrator PC. Verify all six agents and Envoy pods, both operators,
 service traffic, CNI chain hashes, and application health after each step.
 Never remove kube-proxy replacement or apply an old generic bootstrap command
 to an existing cluster during an upgrade.
+
+## Hubble certificate renewal
+
+After bootstrap, `hubble-certificates` in Argo CD manages a dedicated local
+cert-manager CA and Issuers in `kube-system`. Cilium's Helm release manages the
+leaf Certificate resources using `hubble.tls.auto.method=certmanager`; both
+client and server keys rotate automatically on a 90-day certificate lifetime.
+Agents and relay consume projected certificate files and reload them.
+
+The root is renewed one year before its ten-year lifetime ends, retaining its
+ECDSA key to preserve trust during renewal. An intentional root key change
+requires coordinated reissuance of both leaves and verification of all six
+relay peers. Alert on Certificate readiness and expiry. Leaf renewal and CA
+renewal still depend on healthy cert-manager controllers and Kubernetes.
+
+A fresh cluster needs Cilium before cert-manager can run. During day-0 setup,
+override `hubble.tls.auto.method=helm`, or disable Hubble until cert-manager and
+the `hubble-ca` Issuer are Ready. Then apply the canonical values above. Do not
+set the steady-state release to depend on a missing Issuer during bootstrap.
+
+Keep Helm release exports and Secret backups private. Avoid client-side apply
+of Secrets: its last-applied annotation duplicates private keys in metadata.
+Inspect only explicitly selected annotations and public certificate fields.

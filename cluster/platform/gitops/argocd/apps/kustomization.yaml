@@ -30,6 +30,7 @@ resources:
   - descheduler-app.yaml
   - metrics-server-app.yaml
   - vpa-app.yaml
+  - hubble-certificates-app.yaml
   - linkerd-crds-app.yaml
   - linkerd2-cni-app.yaml
   - linkerd-identity-app.yaml
