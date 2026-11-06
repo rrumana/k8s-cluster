@@ -5,6 +5,8 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "20"
+    # Temporary maintenance hold: migration/deployment is verified before resuming GitOps.
+    argocd.argoproj.io/skip-reconcile: "true"
 spec:
   project: default
   sources:
