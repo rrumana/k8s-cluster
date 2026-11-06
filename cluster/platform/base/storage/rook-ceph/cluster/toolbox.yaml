@@ -32,27 +32,33 @@ spec:
           effect: NoSchedule
       containers:
         - name: rook-ceph-tools
-          image: harbor.rcrumana.xyz/mirror/rook/ceph:v1.19.12
+          image: quay.io/ceph/ceph:v20.2.5
           command:
             - /bin/bash
             - -c
           args:
             - |
-              set -e
-              MON_HOST=$(echo "${ROOK_CEPH_MON_ENDPOINTS}" | sed -e 's/[a-z]=//g')
-              cat > /etc/ceph/ceph.conf <<EOF
+              set -euo pipefail
+              # Mount complete projected directories so Kubernetes can refresh
+              # both the admin key and monitor endpoints without a pod restart.
+              while true; do
+                MON_HOST=$(sed 's/[a-z0-9_-]\+=//g' /etc/rook-mon/data)
+                cat > /etc/ceph/ceph.conf.next <<EOF
               [global]
                 fsid = ${ROOK_CEPH_FSID}
                 mon_host = ${MON_HOST}
               EOF
-              cp /etc/ceph-admin/keyring /etc/ceph/ceph.client.admin.keyring
-              sleep infinity
+                if ! cmp -s /etc/ceph/ceph.conf.next /etc/ceph/ceph.conf; then
+                  mv /etc/ceph/ceph.conf.next /etc/ceph/ceph.conf
+                fi
+                if ! cmp -s /etc/ceph-admin/keyring /etc/ceph/ceph.client.admin.keyring; then
+                  cp /etc/ceph-admin/keyring /etc/ceph/ceph.client.admin.keyring.next
+                  chmod 600 /etc/ceph/ceph.client.admin.keyring.next
+                  mv /etc/ceph/ceph.client.admin.keyring.next /etc/ceph/ceph.client.admin.keyring
+                fi
+                sleep 10
+              done
           env:
-            - name: ROOK_CEPH_MON_ENDPOINTS
-              valueFrom:
-                configMapKeyRef:
-                  name: rook-ceph-mon-endpoints
-                  key: data
             - name: ROOK_CEPH_FSID
               valueFrom:
                 secretKeyRef:
@@ -71,11 +77,17 @@ spec:
             - name: ceph-config
               mountPath: /etc/ceph
             - name: ceph-admin-keyring
-              mountPath: /etc/ceph-admin/keyring
-              subPath: keyring
+              mountPath: /etc/ceph-admin
+              readOnly: true
+            - name: mon-endpoints
+              mountPath: /etc/rook-mon
+              readOnly: true
       volumes:
         - name: ceph-config
           emptyDir: {}
         - name: ceph-admin-keyring
           secret:
             secretName: rook-ceph-admin-keyring
+        - name: mon-endpoints
+          configMap:
+            name: rook-ceph-mon-endpoints
