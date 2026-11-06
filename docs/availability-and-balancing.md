@@ -27,9 +27,14 @@ unchanged. This removes six application pods without removing quorum voters.
 
 ## Resource sizing
 
-All 21 existing VPAs were `Off` and only the recommender was installed. Changing
-the VPA mode alone cannot supply the missing updater or admission controller.
-Deploy a complete, version-matched VPA stack before enabling automatic updates.
+At the start of maintenance, all 21 VPAs were `Off` and only the recommender
+was installed. The complete 1.8.1 stack is now deployed, with two admission
+replicas and automatic certificate rotation. Both homepages, production and
+staging portfolio, and Qdrant use bounded in-place request updates. Homepage
+and all three Qdrant replicas passed live updates without new pod/container
+identities or restarts; admission mutation also passed a server dry run.
+Qdrant reservations fell from 4Gi to 1Gi per replica, retaining 8Gi hard limits.
+Eva kubelets now use NoSwap for pods while retaining host zram.
 Use bounded `RequestsOnly` policies, explicit application containers, and
 `InPlace` for initial adopters so the updater cannot evict pods. Keep proxy
 resources managed by Linkerd separately. Inspect recommendation history and
@@ -55,11 +60,22 @@ used CPU/memory thresholds of 0 and targets of 100; logs confirmed no under-
 or over-utilized nodes and no balancing. This needs a reviewed policy rather
 than simply a more frequent schedule.
 
-Use an Eva-only CLI node selector, real utilization metrics, hysteresis, a
-minimum pod age, and small eviction budgets. Retain nodeFit and PDB checks.
-Begin with opted-in replicated stateless applications; protect PVC-backed,
-node-local, critical and singleton workloads. First run the exact policy in
-dry-run mode and inspect its candidates. Descheduler evicts; Kubernetes then
+The reviewed policy runs every 15 minutes, uses Kubernetes Metrics, and
+requires a node above 55% memory and another below 35% before utilization
+balancing. It allows at most one eviction per node/namespace and two per run.
+Only the replicated homepage/portfolio application labels in productivity/web
+are eligible, with age at least 30 minutes, at least two replicas, a PDB and
+no PVC. Node-local and critical pods retain their default protections.
+
+The policy-level nodeSelector selects the three control-plane Evas, matching
+the current general-application placement rules; Eva 4 retains its storage/data
+reservation. Sparks are excluded from both metrics and evictions. In 0.36,
+the source code applies this selector to the node informer and strategy input;
+the README table describing it as only a pre-eviction filter is stale. There
+is no --node-selector CLI flag in this version. A read-only dry run verified
+exactly Eva 1–3 were sampled and all application pod UIDs remained intact.
+Expand placement and the policy pool together if Eva 4 is later opened to
+general applications. Do not make an ineligible empty node drive evictions. Descheduler evicts; Kubernetes then
 schedules a replacement. It does not move memory or guarantee a destination.
 
 Resource resizing and relocation solve different problems. VPA corrects the
@@ -73,7 +89,7 @@ not exact equality or constant eviction to chase small differences.
 1. Confirm independent Vault recovery and verified data/etcd snapshots.
 2. Upgrade networking before booting a kernel it must support. The Linux 7.3
    canary exposed Cilium 1.18.4's upstream BPF-probe bug; it was rolled back.
-3. Check Node Ready **and** Cilium, Envoy, CSI, Linkerd CNI and a PVC-backed
+3. Check Node Ready **and** Cilium, Envoy, CSI driver registration, Linkerd CNI and a PVC-backed
    application before moving to the next host.
 4. Maintain one storage/control host at a time; wait for Ceph clean PGs, Vault
    quorum, PostgreSQL replicas and application health between nodes.
@@ -86,3 +102,9 @@ not exact equality or constant eviction to chase small differences.
 The two-rank Spark inference workload and deliberate singletons currently have
 maintenance interruptions. The goal is routine, recoverable maintenance with
 low operator involvement; extra replicas alone cannot promise zero outages.
+
+PostgreSQL reconciliation now has two controllers on separate control-plane
+hosts, with a minimum-one PDB and a rollout that replaces one at a time.
+IfNotPresent avoids requiring Harbor authentication for a cached controller
+restart while the PostgreSQL primary behind Harbor is switching. Pre-pull
+new operator images to every eligible host before changing versions.

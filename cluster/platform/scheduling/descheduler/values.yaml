@@ -1,15 +1,11 @@
 kind: CronJob
-
 image:
   repository: harbor.rcrumana.xyz/mirror/descheduler/descheduler
-
 imagePullSecrets:
   - name: harbor-pull-creds
-
-schedule: "0 * * * *"
+schedule: "*/15 * * * *"
 successfulJobsHistoryLimit: 1
 failedJobsHistoryLimit: 3
-
 resources:
   requests:
     cpu: 100m
@@ -17,77 +13,64 @@ resources:
   limits:
     cpu: 200m
     memory: 256Mi
-
+# The policy selector filters the node informer and the utilization sample.
+# Eva 4 retains its storage reservation pending a general-placement decision.
+nodeSelector:
+  node-role.kubernetes.io/control-plane: ""
 cmdOptions:
   v: 3
   dry-run: false
-
 tolerations:
   - key: node-role.kubernetes.io/control-plane
     operator: Exists
     effect: NoSchedule
-  - key: node-role.kubernetes.io/master
-    operator: Exists
-    effect: NoSchedule
-
 deschedulerPolicy:
+  nodeSelector: node-role.kubernetes.io/control-plane
   maxNoOfPodsToEvictPerNode: 1
   maxNoOfPodsToEvictPerNamespace: 1
-  maxNoOfPodsToEvictTotal: 5
-  gracePeriodSeconds: 60
+  maxNoOfPodsToEvictTotal: 2
+  metricsProviders:
+    - source: KubernetesMetrics
   profiles:
-    - name: default
+    - name: eva-stateless-applications
       pluginConfig:
         - name: DefaultEvictor
           args:
             nodeFit: true
+            minReplicas: 2
+            minPodAge: 30m
+            noEvictionPolicy: Mandatory
+            podProtections:
+              extraEnabled:
+                - PodsWithPVC
+                - PodsWithoutPDB
+            namespaceLabelSelector:
+              matchExpressions:
+                - key: kubernetes.io/metadata.name
+                  operator: In
+                  values: [productivity, web]
+            labelSelector:
+              matchExpressions:
+                - key: app
+                  operator: In
+                  values: [homepage, homepage-client, portfolio]
         - name: RemoveDuplicates
-          args:
-            namespaces:
-              exclude: &infraNamespaces
-                - kube-system
-                - kube-public
-                - kube-node-lease
-                - default
-                - argocd
-                - cert-manager
-                - metallb-system
-                - ingress-haproxy
-                - rook-ceph
-                - monitoring
-                - security
-                - networking
-                - ingress
-                - backup
-                - databases
-                - scheduling
-                - service-mesh
-        - name: RemovePodsViolatingNodeAffinity
-          args:
-            nodeAffinityType:
-              - requiredDuringSchedulingIgnoredDuringExecution
-            namespaces:
-              exclude: *infraNamespaces
-        - name: RemovePodsViolatingNodeTaints
-          args:
-            namespaces:
-              exclude: *infraNamespaces
         - name: LowNodeUtilization
           args:
+            metricsUtilization:
+              source: KubernetesMetrics
             thresholds:
-              cpu: 0
-              memory: 0
+              cpu: 100
+              memory: 35
+              pods: 100
             targetThresholds:
               cpu: 100
-              memory: 100
-            evictableNamespaces:
-              exclude: *infraNamespaces
+              memory: 55
+              pods: 100
+            evictionLimits:
+              node: 1
       plugins:
         balance:
           enabled:
             - RemoveDuplicates
             - LowNodeUtilization
-        deschedule:
-          enabled:
-            - RemovePodsViolatingNodeTaints
-            - RemovePodsViolatingNodeAffinity

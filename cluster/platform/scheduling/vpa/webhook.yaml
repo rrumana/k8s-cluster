@@ -20,6 +20,7 @@ webhooks:
       - homepage
       - homepage-client
       - portfolio
+      - portfolio-staging
       - qdrant
   clientConfig:
     service:
