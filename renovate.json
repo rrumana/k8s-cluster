@@ -174,7 +174,7 @@
       ]
     },
     {
-      "description": "Pin Uptime Kuma's mutable rootless channel to an immutable digest",
+      "description": "Keep Uptime Kuma's versioned rootless releases pinned to immutable digests",
       "matchDatasources": [
         "docker"
       ],

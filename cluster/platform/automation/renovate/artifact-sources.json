@@ -89,10 +89,6 @@
   ],
   "mutableTagExceptions": [
     {
-      "reference": "harbor.rcrumana.xyz/proxy-dockerhub/louislam/uptime-kuma:2-rootless",
-      "reason": "Temporary compatibility channel; Renovate tracks digest changes and conversion to an immutable release remains manual."
-    },
-    {
       "reference": "harbor.rcrumana.xyz/apps-private/portfolio:latest",
       "reason": "First-party deployment is managed by its private build workflow and is outside third-party promotion."
     }
