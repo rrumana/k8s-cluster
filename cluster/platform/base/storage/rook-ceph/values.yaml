@@ -82,6 +82,13 @@ csi:
   enableCephfsDriver: true
 
 # The operator is a controller, not a storage data-path workload. Keep it on the
-# control plane while still tolerating taints for emergency scheduling.
+# control plane, including hybrid storage hosts. Do not tolerate the
+# unschedulable taint: a broad Exists toleration reschedules it onto drained nodes.
 tolerations:
-  - operator: Exists
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
+  - key: homelab.rcrumana.xyz/storage
+    operator: Equal
+    value: "true"
+    effect: NoSchedule
