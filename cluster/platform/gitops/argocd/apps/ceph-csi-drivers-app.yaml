@@ -30,8 +30,7 @@ spec:
 
   syncPolicy:
     automated:
-      # Enabled after the Rook upgrade has established the matching CSI CRDs.
-      enabled: false
+      enabled: true
       prune: true
       selfHeal: true
     syncOptions:
