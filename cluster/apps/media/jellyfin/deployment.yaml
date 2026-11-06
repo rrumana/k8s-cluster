@@ -31,7 +31,7 @@ spec:
           effect: NoSchedule
       initContainers:
         - name: configure-nvenc
-          image: harbor.rcrumana.xyz/mirror/linuxserver/jellyfin:10.11.11ubu2404-ls42
+          image: harbor.rcrumana.xyz/mirror/linuxserver/jellyfin:12.4ubu2604-ls58@sha256:b7eabe1f098f4e850bfd63d6721369117195410a471db1a41748ab768b81a639
           imagePullPolicy: IfNotPresent
           command: [sh, /bootstrap/configure-transcoding.sh]
           securityContext:
@@ -45,7 +45,7 @@ spec:
             - {name: transcoding-bootstrap, mountPath: /bootstrap, readOnly: true}
         - name: install-sso-plugin
           # Reuse the verified multi-arch image (includes curl/unzip).
-          image: harbor.rcrumana.xyz/mirror/linuxserver/jellyfin:10.11.11ubu2404-ls42
+          image: harbor.rcrumana.xyz/mirror/linuxserver/jellyfin:12.4ubu2604-ls58@sha256:b7eabe1f098f4e850bfd63d6721369117195410a471db1a41748ab768b81a639
           imagePullPolicy: IfNotPresent
           securityContext:
             runAsUser: 1000
@@ -88,7 +88,7 @@ spec:
               mountPath: /config
       containers:
         - name: jellyfin
-          image: harbor.rcrumana.xyz/mirror/linuxserver/jellyfin:10.11.11ubu2404-ls42
+          image: harbor.rcrumana.xyz/mirror/linuxserver/jellyfin:12.4ubu2604-ls58@sha256:b7eabe1f098f4e850bfd63d6721369117195410a471db1a41748ab768b81a639
           env:
             - name: PUID
               value: "1000"
@@ -139,11 +139,13 @@ spec:
               nvidia.com/gpu: "1"
               ephemeral-storage: "24Gi"
           startupProbe:
-            httpGet: {path: /health, port: http}
+            # The temporary startup listener can report degraded health with
+            # HTTP 200 before migrations finish. Wait for the real API instead.
+            httpGet: {path: /System/Info/Public, port: http}
             periodSeconds: 10
             failureThreshold: 60
           readinessProbe:
-            httpGet: {path: /health, port: http}
+            httpGet: {path: /System/Info/Public, port: http}
             periodSeconds: 10
       volumes:
         - name: transcoding-bootstrap

@@ -219,7 +219,7 @@
         "harbor.rcrumana.xyz/mirror/linuxserver/jellyfin",
         "lscr.io/linuxserver/jellyfin"
       ],
-      "versioning": "regex:^v?(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(?<compatibility>ubu\\d+)-ls(?<revision>\\d+)$"
+      "versioning": "regex:^v?(?<major>\\d+)\\.(?<minor>\\d+)(?:\\.(?<patch>\\d+))?(?<compatibility>ubu\\d+)-ls(?<revision>\\d+)$"
     },
     {
       "description": "Upstream mapping: harbor.rcrumana.xyz/mirror/tensorchord/ -> ghcr.io/tensorchord/",

@@ -51,7 +51,7 @@ spec:
               provider_config=""
 
               until provider_config=$(curl -fsS \
-                -H "X-Emby-Token: ${JELLYFIN_API_KEY}" \
+                -H "Authorization: MediaBrowser Token=\"${JELLYFIN_API_KEY}\"" \
                 "${base_url}/sso/OID/Get"); do
                 attempts=$((attempts + 1))
                 if [ "$attempts" -ge 60 ]; then
@@ -100,7 +100,7 @@ spec:
                   sed "s/__OIDC_SECRET__/${OIDC_CLIENT_SECRET}/")
                 curl -fsS -X POST \
                   -H "Content-Type: application/json" \
-                  -H "X-Emby-Token: ${JELLYFIN_API_KEY}" \
+                  -H "Authorization: MediaBrowser Token=\"${JELLYFIN_API_KEY}\"" \
                   --data-binary "$provider_payload" \
                   "${base_url}/sso/OID/Add/authentik"
                 unset provider_payload
@@ -115,7 +115,7 @@ spec:
               }'
               curl -fsS -X POST \
                 -H "Content-Type: application/json" \
-                -H "X-Emby-Token: ${JELLYFIN_API_KEY}" \
+                -H "Authorization: MediaBrowser Token=\"${JELLYFIN_API_KEY}\"" \
                 --data-binary "$branding_payload" \
                 "${base_url}/System/Configuration/Branding"
               echo "Jellyfin Authentik and Quick Connect-only login configured"
@@ -148,7 +148,7 @@ spec:
               base_url = "http://jellyfin.media.svc.cluster.local:8096"
               headers = {
                   "Content-Type": "application/json",
-                  "X-Emby-Token": os.environ["JELLYFIN_API_KEY"],
+                  "Authorization": 'MediaBrowser Token="' + os.environ["JELLYFIN_API_KEY"] + '"',
               }
 
               def api(path, payload=None):
