@@ -5,6 +5,8 @@ metadata:
   labels: { app: arr-stack }
 spec:
   type: ClusterIP
+  # Keep UI/API access available when the VPN readiness check fails.
+  publishNotReadyAddresses: true
   selector: { app: arr-stack }
   ports:
     - name: http
@@ -19,6 +21,8 @@ metadata:
   labels: { app: arr-stack }
 spec:
   type: ClusterIP
+  # Keep UI/API access available when the VPN readiness check fails.
+  publishNotReadyAddresses: true
   selector: { app: arr-stack }
   ports:
     - name: http
@@ -33,6 +37,8 @@ metadata:
   labels: { app: arr-stack }
 spec:
   type: ClusterIP
+  # Keep UI/API access available when the VPN readiness check fails.
+  publishNotReadyAddresses: true
   selector: { app: arr-stack }
   ports:
     - name: http
@@ -47,6 +53,8 @@ metadata:
   labels: { app: arr-stack }
 spec:
   type: ClusterIP
+  # Keep UI/API access available when the VPN readiness check fails.
+  publishNotReadyAddresses: true
   selector: { app: arr-stack }
   ports:
     - name: http
@@ -61,6 +69,8 @@ metadata:
   labels: { app: arr-stack }
 spec:
   type: ClusterIP
+  # Keep UI/API access available when the VPN readiness check fails.
+  publishNotReadyAddresses: true
   selector: { app: arr-stack }
   ports:
     - name: http
@@ -75,6 +85,8 @@ metadata:
   labels: { app: arr-stack }
 spec:
   type: ClusterIP
+  # Keep UI/API access available when the VPN readiness check fails.
+  publishNotReadyAddresses: true
   selector: { app: arr-stack }
   ports:
     - name: http
@@ -89,6 +101,8 @@ metadata:
   labels: { app: arr-stack }
 spec:
   type: ClusterIP
+  # Keep UI/API access available when the VPN readiness check fails.
+  publishNotReadyAddresses: true
   selector: { app: arr-stack }
   ports:
     - name: http
