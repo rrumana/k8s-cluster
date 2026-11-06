@@ -216,20 +216,24 @@ function sha256(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
-class GitHubClient {
-  constructor(token, repository, apiUrl) {
+export class ForgeClient {
+  constructor(token, repository, apiUrl, { platform = 'github', fetchImpl = fetch } = {}) {
     this.token = token;
     this.repository = repository;
     this.apiUrl = apiUrl.replace(/\/$/, '');
+    if (!['github', 'gitea'].includes(platform)) throw new Error('Unsupported forge platform');
+    this.platform = platform;
+    this.fetchImpl = fetchImpl;
   }
 
   async request(endpoint, options = {}) {
-    const response = await fetch(`${this.apiUrl}${endpoint}`, {
+    const response = await this.fetchImpl(`${this.apiUrl}${endpoint}`, {
       method: options.method ?? 'GET',
       headers: {
-        Accept: options.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
-        Authorization: `Bearer ${this.token}`,
-        'X-GitHub-Api-Version': '2022-11-28',
+        Accept: this.platform === 'gitea' ? 'application/json' : (options.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json'),
+        Authorization: `${this.platform === 'gitea' ? 'token' : 'Bearer'} ${this.token}`,
+        'Content-Type': 'application/json',
+        ...(this.platform === 'github' ? { 'X-GitHub-Api-Version': '2022-11-28' } : {}),
         'User-Agent': 'renovate-harbor-promoter',
         ...(options.headers ?? {}),
       },
@@ -238,40 +242,51 @@ class GitHubClient {
     if (options.allowNotFound && response.status === 404) return null;
     if (!response.ok) {
       const detail = await response.text();
-      throw new Error(`GitHub ${response.status} for ${endpoint}: ${detail.slice(0, 500)}`);
+      throw new Error(`${this.platform} ${response.status} for ${endpoint}: ${detail.slice(0, 500)}`);
     }
     return options.raw ? response.text() : response.json();
   }
 
   async listPullRequests(state) {
-    return this.request(
-      `/repos/${this.repository}/pulls?state=${encodeURIComponent(state)}&sort=updated&direction=desc&per_page=100`,
-    );
+    const files = [];
+    for (let page = 1; ; page += 1) {
+      const batch = await this.request(
+        `/repos/${this.repository}/pulls?state=${encodeURIComponent(state)}&sort=updated&direction=desc&per_page=50&limit=50&page=${page}`,
+      );
+      files.push(...batch);
+      if (batch.length < 50) return files;
+    }
   }
 
   async getPromotionStatus(sha) {
     const result = await this.request(`/repos/${this.repository}/commits/${sha}/status`);
-    return result.statuses.find((status) => status.context === 'renovate/artifacts-promoted')?.state ?? null;
+    const status = result.statuses.find((item) => item.context === 'renovate/artifacts-promoted');
+    return (this.platform === 'gitea' ? status?.status : status?.state) ?? null;
   }
 
   async listChangedFiles(number) {
     const files = [];
     for (let page = 1; ; page += 1) {
       const batch = await this.request(
-        `/repos/${this.repository}/pulls/${number}/files?per_page=100&page=${page}`,
+        `/repos/${this.repository}/pulls/${number}/files?per_page=50&limit=50&page=${page}`,
       );
       files.push(...batch);
-      if (batch.length < 100) break;
+      if (batch.length < 50) break;
     }
     return files;
   }
 
   async getFile(file, revision) {
     const encodedPath = file.split('/').map(encodeURIComponent).join('/');
-    return this.request(
-      `/repos/${this.repository}/contents/${encodedPath}?ref=${encodeURIComponent(revision)}`,
-      { raw: true, allowNotFound: true },
-    );
+    const endpoint = `/repos/${this.repository}/contents/${encodedPath}?ref=${encodeURIComponent(revision)}`;
+    if (this.platform === 'github') return this.request(endpoint, { raw: true, allowNotFound: true });
+    const fileResult = await this.request(endpoint, { allowNotFound: true });
+    if (fileResult === null) return null;
+    if (fileResult.type !== 'file' || fileResult.encoding !== 'base64' || typeof fileResult.content !== 'string') {
+      throw new Error(`Gitea did not return base64 file content for ${file}`);
+    }
+    // Do not fetch raw_url: only send credentials to our configured forge API.
+    return Buffer.from(fileResult.content, 'base64').toString('utf8');
   }
 
   async setStatus(sha, state, description) {
@@ -534,9 +549,10 @@ class Promoter {
 }
 
 async function main() {
+  const forgeToken = process.env.FORGE_TOKEN ?? process.env.GITHUB_TOKEN;
+  const repository = process.env.FORGE_REPOSITORY ?? process.env.GITHUB_REPOSITORY;
+  if (!forgeToken || !repository) throw new Error('Missing forge token or repository');
   for (const required of [
-    'GITHUB_TOKEN',
-    'GITHUB_REPOSITORY',
     'HARBOR_DOCKER_CONFIG',
     'ARTIFACT_CATALOG',
   ]) {
@@ -544,10 +560,10 @@ async function main() {
   }
 
   const catalog = JSON.parse(fs.readFileSync(process.env.ARTIFACT_CATALOG, 'utf8'));
-  const github = new GitHubClient(
-    process.env.GITHUB_TOKEN,
-    process.env.GITHUB_REPOSITORY,
-    process.env.GITHUB_API_URL ?? 'https://api.github.com',
+  const github = new ForgeClient(
+    forgeToken, repository,
+    process.env.FORGE_API_URL ?? process.env.GITHUB_API_URL ?? 'https://api.github.com',
+    { platform: process.env.FORGE_PLATFORM ?? 'github' },
   );
   const harborCredentials = extractRegistryCredentials(
     fs.readFileSync(process.env.HARBOR_DOCKER_CONFIG, 'utf8'),
@@ -556,14 +572,14 @@ async function main() {
   const promoter = new Promoter(catalog, github, harborCredentials);
   promoter.authenticate();
 
-  const allowedAuthor = process.env.GITHUB_ALLOWED_AUTHOR ?? 'rrumana';
+  const allowedAuthor = process.env.FORGE_ALLOWED_AUTHOR ?? process.env.GITHUB_ALLOWED_AUTHOR ?? 'rrumana';
   const recoveryHours = Number.parseInt(process.env.MERGED_PR_RECOVERY_HOURS ?? '24', 10);
   if (!Number.isInteger(recoveryHours) || recoveryHours < 0) {
     throw new Error('MERGED_PR_RECOVERY_HOURS must be a non-negative integer');
   }
   const options = {
     allowedAuthor,
-    repository: process.env.GITHUB_REPOSITORY,
+    repository,
     recoveryCutoff: Date.now() - recoveryHours * 60 * 60 * 1000,
   };
   const openPullRequests = await github.listPullRequests('open');

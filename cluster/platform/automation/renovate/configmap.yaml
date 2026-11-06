@@ -7,9 +7,10 @@ metadata:
 data:
   config.js: |
     module.exports = {
-      platform: 'github',
-      endpoint: 'https://api.github.com/',
-      repositories: ['rrumana/k8s-cluster'],
+      platform: 'gitea',
+      endpoint: 'https://git.rcrumana.xyz/api/v1/',
+      repositories: ['rcrumana/k8s-cluster'],
+      gitAuthor: 'Renovate Bot <renovate-bot@lab.home>',
       onboarding: false,
       requireConfig: 'required',
       dependencyDashboard: true,

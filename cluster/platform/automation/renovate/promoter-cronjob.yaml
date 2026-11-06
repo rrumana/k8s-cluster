@@ -49,19 +49,23 @@ spec:
                   export PATH="${TOOLS_DIR}:${PATH}"
                   exec node /etc/renovate-promoter/promoter.mjs
               env:
-                - name: GITHUB_REPOSITORY
-                  value: rrumana/k8s-cluster
-                - name: GITHUB_ALLOWED_AUTHOR
-                  value: rrumana
+                - name: FORGE_PLATFORM
+                  value: gitea
+                - name: FORGE_API_URL
+                  value: https://git.rcrumana.xyz/api/v1
+                - name: FORGE_REPOSITORY
+                  value: rcrumana/k8s-cluster
+                - name: FORGE_ALLOWED_AUTHOR
+                  value: renovate-bot
                 - name: MERGED_PR_RECOVERY_HOURS
                   value: "24"
                 - name: ARTIFACT_CATALOG
                   value: /etc/renovate-promoter/artifact-sources.json
-                - name: GITHUB_TOKEN
+                - name: FORGE_TOKEN
                   valueFrom:
                     secretKeyRef:
                       name: renovate-secrets
-                      key: RENOVATE_TOKEN
+                      key: GITEA_TOKEN
                 - name: HARBOR_DOCKER_CONFIG
                   value: /etc/harbor-auth/config.json
               resources:

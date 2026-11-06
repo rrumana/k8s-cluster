@@ -1,33 +1,51 @@
-# Renovate and Harbor artifact promotion
+# Dependency updates and Harbor promotion
 
-Renovate discovers releases from upstream registries and chart repositories even
-though cluster workloads continue to pull from Harbor. The source-of-truth mapping
-is `artifact-sources.json`; `scripts/check-renovate-coverage.mjs` verifies that the
-matching Renovate rules and every checked-in Harbor mirror reference remain covered.
+Gitea `rcrumana/k8s-cluster` is the authoritative deployment repository. Both
+Renovate and its artifact promoter target this repository through Gitea's API.
+The old GitHub copy is not an input to Argo CD; opening updates against it does
+not update the running cluster.
 
-During backlog draining, Renovate runs every 15 minutes in America/Los_Angeles and
-limits the repository to five concurrent Renovate pull requests. Low-risk
-application updates can open pull requests immediately. Major and coordinated
-platform updates stay visible in the Dependency Dashboard until explicitly
-approved. Automerge is disabled. Return the CronJob to a daily cadence after the
-accumulated drift is cleared.
+The restricted, passwordless `renovate-bot` service account has repository write
+access to this repository, without Gitea administrator privileges. Its PAT has
+`read:user`, `read:organization`, `write:repository` and `write:issue` scopes.
+Vault `kv/apps/automation/renovate:GITEA_TOKEN` supplies it through ESO. The
+existing `RENOVATE_TOKEN` property remains the GitHub upstream lookup token,
+exposed as `GITHUB_COM_TOKEN` to Renovate. Credentials never belong in this
+ConfigMap, repository, job arguments or logs.
 
-## Promoter behavior
+The promoter accepts only bot-owned `renovate/` branches from this same
+repository targeting `main`. It retrieves files through the configured API,
+never an arbitrary raw URL. It verifies image architectures/digests and chart
+artifacts before posting `renovate/artifacts-promoted` to the exact PR head.
+A new head requires another promotion check. Recently merged PR recovery is
+bounded by `MERGED_PR_RECOVERY_HOURS`; it does not treat unmerged closed PRs as
+approved work.
 
-During backlog draining, `renovate-promoter` runs every five minutes. It processes
-open pull requests and also retries Renovate pull requests merged within the last
-24 hours when their head commit does not have a successful promotion status. This
-recovery window prevents an early merge from permanently skipping artifact copying.
-Eligible pull requests must:
+Gitea and GitHub API support share the artifact verification logic. Gitea file
+responses are decoded from base64, commit statuses use its `status` property,
+and list requests paginate with both API limit parameters. Tests cover these
+contracts, credential routing, pagination and untrusted PR rejection:
 
-- belong to `rrumana/k8s-cluster` and target `main`;
-- have a same-repository branch beginning with `renovate/`; and
-- are authored by the configured `GITHUB_ALLOWED_AUTHOR` account.
+```sh
+node cluster/platform/automation/renovate/promoter.test.mjs
+node cluster/platform/automation/renovate/promoter-forge.test.mjs
+node scripts/check-renovate-coverage.mjs
+```
 
-Successful PR heads are skipped on later runs. Failed or missing promotion statuses
-are retried while the PR remains open or inside the merged-PR recovery window.
+Renovate still opens reviewable changes; existing major/platform approval gates
+and `automerge: false` are retained. A successful artifact check confirms
+availability and identity, not application compatibility, schema migration
+safety, backup recoverability or post-deployment service health. Manual tracks
+identify custom builds, vendored charts and ordered upgrades that require a
+separate procedure.
 
-It reads changed files through the GitHub API and never checks out or executes pull
+Inspect `automation/renovate` and `automation/renovate-promoter` jobs after a
+credential or platform change. Validate a Gitea dry run before the first live
+run, then verify a real PR and its status refer to the current Gitea tree.
+
+## Artifact verification and safety
+
+It reads changed files through the configured forge API and never checks out or executes pull
 request code. Images are copied by digest and verified after upload. Existing tags
 with different content are never overwritten. A legacy single-platform Harbor image
 is accepted as equivalent to an upstream multi-platform tag only when its immutable
@@ -40,24 +58,20 @@ policies are enforced again by the promoter as a merge-safety backstop.
 The promoter publishes the commit status `renovate/artifacts-promoted`. Configure
 that status as a required check before merging Renovate pull requests.
 
-## Credentials
 
-For initial testing, the promoter reuses the existing `harbor-pull-creds` Docker
-configuration for Harbor authentication and the `RENOVATE_TOKEN` in
-`renovate-secrets` for GitHub access. Despite its current name, `harbor-pull-creds`
-must allow the promoter to publish to `mirror` and `thirdparty-charts` and read from
-`apps-private`. These shared credentials should be renamed and split into
-least-privilege responsibilities in a later change.
+The shared `harbor-pull-creds` Docker configuration currently supplies Harbor
+publication access to `mirror` and `thirdparty-charts`, plus reads from
+`apps-private`. Despite its name, this is broader than a pull-only credential.
+Split publication and workload pull identities during credential maintenance.
+Promoter pods have no Kubernetes service-account token or RBAC.
 
-The GitHub token must have repository read and commit-status write permission. The
-promoter pod has no service-account token and no Kubernetes RBAC.
+Crane updates must change the release archive checksum with the version;
+`CRANE_SHA256` is verified before executing the downloaded tool. Manual tracks
+report drift without claiming that a rebuilt private image or regenerated
+manifest is ready. Never merge a manual-track-only version bump as a completed
+upgrade.
 
-Promoter tool updates are dashboard-gated. When approving a
-`google/go-containerregistry` update, also replace `CRANE_SHA256` with the SHA-256
-of the named upstream release archive; the pod refuses to execute an archive whose
-checksum does not match.
-
-## Adding a dependency
+## Adding dependencies
 
 1. Add the exact Harbor-to-upstream prefix to `artifact-sources.json` when it is a
    new image namespace, and add the matching lookup rule to the root `renovate.json`.
@@ -79,8 +93,3 @@ checksum does not match.
      -ec 'install-tool helm 3.18.6 >/dev/null; node scripts/check-chart-artifact-coverage.mjs'
    kubectl kustomize cluster/platform/automation/renovate >/dev/null
    ```
-
-Dependencies in `dependencies/renovate-manual-tracks.yaml` intentionally report drift without
-claiming that a compatible private image or regenerated installation manifest exists.
-Their Renovate pull requests must be amended with the documented rebuild or upgrade
-work before merge.

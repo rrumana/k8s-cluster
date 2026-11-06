@@ -32,6 +32,11 @@ spec:
                   valueFrom:
                     secretKeyRef:
                       name: renovate-secrets
+                      key: GITEA_TOKEN
+                - name: GITHUB_COM_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: renovate-secrets
                       key: RENOVATE_TOKEN
                 - name: HARBOR_USERNAME
                   valueFrom:
