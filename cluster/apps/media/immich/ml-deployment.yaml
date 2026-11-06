@@ -8,7 +8,7 @@ metadata:
     app: immich
     component: machine-learning
 spec:
-  replicas: 0
+  replicas: 1
   progressDeadlineSeconds: 1800
   strategy:
     type: Recreate
@@ -20,10 +20,9 @@ spec:
     metadata:
       annotations:
         linkerd.io/inject: enabled
-        # The generic mirror currently contains an amd64-only proxy. Keep mTLS
-        # using the upstream ARM64 artifact through Harbor's GHCR pull-through.
+        # Pin the verified multi-architecture proxy index for this ARM64 node.
         config.linkerd.io/proxy-image: harbor.rcrumana.xyz/proxy-ghcr/linkerd/proxy
-        config.linkerd.io/proxy-version: edge-26.3.3@sha256:80c3c48ad9348df34c7c8d18da0af925a50d2d288f62e1b6c0fb1461ce7fdaa7
+        config.linkerd.io/proxy-version: edge-26.11.1@sha256:1334bb108f2dfb54389e6147b48cb6cd6f99789e9b759a71252d53caf11d016e
       labels:
         app: immich
         component: machine-learning
@@ -43,7 +42,7 @@ spec:
         - name: immich-machine-learning
           # Native ARM64 CUDA 13/ORT build; upstream -cuda is amd64-only.
           # Rebuild with the matching app version when upgrading Immich.
-          image: harbor.rcrumana.xyz/apps-private/immich-machine-learning:v3.1.0-cuda13-ort1.30.0@sha256:34368a798b47fcd40e5ec0be97732f1aaecddefd538c875b6cfe1ee321e5e820
+          image: harbor.rcrumana.xyz/apps-private/immich-machine-learning:v3.3.6-cuda13.0.3-ort1.30.0-20261106@sha256:dd7561e8f188331822f419410c7dd40eaa357e65b3d64db758824f1a81d1165b
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3003
