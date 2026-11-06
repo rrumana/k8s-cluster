@@ -1,15 +1,15 @@
 # k8s-cluster
 
-A live, eight-node bare-metal Kubernetes homelab run with GitOps and real workloads for family and friends.
+A live, six-node bare-metal Kubernetes homelab run with GitOps and real workloads for family and friends.
 
 
 > This is a production-adjacent cluster. Kubernetes changes belong in Git and are reconciled by Argo CD; direct `kubectl apply`, `edit`, `patch`, `delete`, `scale`, and `rollout` operations are not part of the normal operating model.
 
 ## Cluster At A Glance
 
-- Kubernetes `v1.36.2`, bootstrapped with kubeadm and running on containerd
-- Three control/compute nodes, three tainted storage/IO nodes, and two tainted
-  NVIDIA GB10 accelerator workers
+- Kubernetes `v1.36.6`, bootstrapped with kubeadm and running on containerd
+- Four converged Eva nodes for general applications, with control-plane duties
+  on Eva 1–3, plus two dedicated NVIDIA GB10 accelerator workers
 - Kube-proxy-free Cilium datapath with native routing and Hubble
 - NVIDIA GPU Operator with three time-sliced claims per physical GB10
 - HA API endpoint provided by kube-vip at `192.168.1.11`
@@ -19,19 +19,17 @@ A live, eight-node bare-metal Kubernetes homelab run with GitOps and real worklo
 - Authentik-backed identity, Vault-backed runtime secrets, and Harbor-backed
   runtime artifacts
 - Five three-instance CloudNativePG clusters, shared Valkey tiers, and a
-  three-peer Qdrant test cluster
+  three-peer Qdrant cluster
 - Prometheus/Grafana metrics and Fluent Bit/Data Prepper/OpenSearch logs
 
 ### Nodes
 
 | Node | Plane | Internal IP | OS |
 |---|---|---:|---|
-| `melchior-1` | control/compute | `192.168.1.13` | Arch Linux |
-| `balthasar-2` | control/compute | `192.168.1.14` | Arch Linux |
-| `casper-3` | control/compute | `192.168.1.15` | Arch Linux |
-| `eva-1` | storage/IO | `192.168.1.16` | NixOS |
-| `eva-2` | storage/IO | `192.168.1.17` | NixOS |
-| `eva-3` | storage/IO | `192.168.1.18` | NixOS |
+| `eva-1` | control/storage/general applications | `192.168.1.16` | NixOS 26.05 |
+| `eva-2` | control/storage/general applications | `192.168.1.17` | NixOS 26.05 |
+| `eva-3` | control/storage/general applications | `192.168.1.18` | NixOS 26.05 |
+| `eva-4` | worker/general applications; OSDs pending | `192.168.1.21` | NixOS 26.05 |
 | `spark-1` | accelerator | `192.168.1.19` | DGX OS / Ubuntu 24.04 |
 | `spark-2` | accelerator | `192.168.1.20` | DGX OS / Ubuntu 24.04 |
 
@@ -40,15 +38,21 @@ A live, eight-node bare-metal Kubernetes homelab run with GitOps and real worklo
 
 | Plane | Hardware per node | Primary responsibility |
 |---|---|---|
-| control/compute | Ryzen 9 AI HX 370, Radeon 890M, 96 GiB physical RAM with an intended 48 GiB system / 48 GiB GPU split, 2.5 Gb LAN | Kubernetes control plane, ordinary application compute, AI front ends and gateways, and low-IO services |
-| storage/IO | Ryzen 7 7745HX, Radeon 610-class iGPU, 64 GiB RAM, four dedicated NVMe OSDs, 10 Gb LAN | Ceph, storage gateways, PostgreSQL, and selected high-throughput storage-adjacent workloads |
+| Eva pool | Matching x86-64 hosts, 64 GB RAM each, 10 Gb LAN; four NVMe OSDs each on Eva 1–3, with Eva 4 awaiting its OSD drives | General applications, storage clients and PostgreSQL across all four; control plane and current OSDs on Eva 1–3 |
 | accelerator | NVIDIA GB10 Grace Blackwell, 20 ARM64 CPU cores, 128 GB unified memory, local NVMe, 10 Gb LAN, private 200 Gb interconnect | vLLM, explicitly selected GPU workloads, and interruptible accelerator work |
 
-The `eva-*` nodes carry `homelab.rcrumana.xyz/storage=true:NoSchedule`. The
-`spark-*` nodes carry the `node-role.kubernetes.io/gpu-accelerator` role label
-and `homelab.rcrumana.xyz/accelerator=nvidia-gb10:NoSchedule`. Workloads default to
-the control/compute plane and require explicit placement and toleration to use
-either specialized plane.
+The four Evas have no scheduling taints and share the general application pool.
+Their historical `homelab.rcrumana.xyz/node-plane=storage` label now identifies
+that converged pool. Eva 4 is a worker, without control-plane components.
+The `spark-*` nodes retain `homelab.rcrumana.xyz/accelerator=nvidia-gb10:NoSchedule`
+for explicitly selected accelerator workloads. See the
+[placement policy](docs/workload-placement-plan.md).
+
+Melchior, Balthasar and Casper are retired. Node configuration lives in the
+private [cluster-node repository](https://git.rcrumana.xyz/rcrumana/cluster-node).
+The administration PC at `192.168.1.10` holds independent recovery copies;
+Vault recovery no longer depends on a retired host. See the
+[local unseal and recovery guide](docs/vault-operations.md).
 
 ## Architecture
 
@@ -170,21 +174,25 @@ independent of Authentik.
 | Snapshots | CSI Snapshot Controller | Default `ceph-block-snap` plus CephFS snapshots |
 | SQL | CloudNativePG | Five three-instance clusters on storage nodes |
 | Cache / queue | Valkey | Replicated ephemeral cache and replicated AOF-backed queue |
-| Vector database | Qdrant | Internal three-peer test cluster with native TLS and API authentication |
+| Vector database | Qdrant | Internal three-peer cluster with native TLS and API authentication |
 | Metrics | kube-prometheus-stack | Persistent Prometheus, Alertmanager, Grafana, and node monitoring |
 | Logs | Fluent Bit + Data Prepper + OpenSearch | Node collection into normalized daily OpenSearch indices |
 | Registry / charts | Harbor | Private registry, proxy cache, and OCI mirror |
 | Updates | Renovate + artifact promoter | Upstream discovery with pre-merge Harbor promotion |
-| Scheduling | metrics-server + VPA + descheduler | Metrics, recommendation-mode right-sizing, and rebalancing |
+| Scheduling | metrics-server + VPA + descheduler | Four-Eva pool; bounded in-place requests on five allowlisted workloads, recommendations elsewhere, and restricted stateless relocation |
 | Bulk egress | `egress-qos` DaemonSet | Shapes pods labeled `traffic-tier=bulk-seed` |
 | Backups | VolSync + CNPG definitions | Retained but fail-closed pending a replacement object store |
 
 ## Storage And Data Durability
 
-The three `eva-*` nodes host four explicitly enumerated NVMe OSDs each:
+Eva 1–3 host four explicitly enumerated NVMe OSDs each:
 approximately `12 TB` raw per node and `36 TB` raw cluster-wide. Usable
 capacity depends on the selected durability profile; there is no single
 "effective capacity" figure.
+
+Eva 4 can already run applications using this storage over the LAN. Its four
+planned OSD drives will bring the cluster to 16 OSDs and approximately 48 TB
+raw once installed and provisioned; those drives are not counted as live yet.
 
 | StorageClass | Layout | Intended use |
 |---|---|---|

@@ -35,7 +35,7 @@ SSO configuration and canonical account links, identity Secret UID and contents,
 server identity, and the original PVC/PV were preserved. The identity hook
 completed with no additional policy changes. LAN and the existing Cloudflare
 Tunnel route returned the live version over verified HTTPS. The tunnel check
-used the previously verified Cloudflare edge; public DNS deliberately follows
+used the previously verified Cloudflare edge; public DNS follows
 `direct.rcrumana.xyz`, and its separate direct-WAN path was not verified from
 outside the LAN. The HTTPS OIDC authorization redirect passed; an interactive
 user sign-in was not performed. A normal library scan was requested after

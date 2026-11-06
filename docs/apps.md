@@ -6,7 +6,7 @@ snapshot.
 
 ## Scope and assumptions
 
-- 3-node control plane: `eva-1`, `eva-2`, `eva-3` (hybrid control/storage); `eva-4` is storage-only. Melchior, Casper, and Balthasar are retired.
+- Three control-plane nodes: `eva-1`, `eva-2`, `eva-3`, also hosting storage and applications. `eva-4` remains a worker and accepts general applications; its OSD drives are pending. Melchior, Casper, and Balthasar are retired.
 - GitOps model: Argo CD root app syncs `cluster/platform/gitops/argocd`, which fans out into platform and workload `Application` objects
 - This guide focuses on active or intended state and ignores removed migration artifacts
 

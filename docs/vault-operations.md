@@ -1,7 +1,8 @@
 # Vault operations and local recovery
 
 Eva 1–3 run the control plane and each hold a TPM-bound automatic unseal
-credential. Eva 4 remains a storage worker. Balthasar, Casper and Melchior
+credential. Eva 4 remains a worker accepting general applications, without
+control-plane components or an unseal credential. Balthasar, Casper and Melchior
 have been retired; recovery must not depend on their disks or addresses.
 
 Vault runs as `security/vault-app-replicated-0`, `-1` and `-2`, with three

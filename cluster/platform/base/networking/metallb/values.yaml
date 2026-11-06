@@ -1,10 +1,11 @@
+# Use the chart appVersion for both binaries. Keeping independent image tags
+# allows new values to reach an old chart during a multi-source Argo update.
 imagePullSecrets:
   - name: harbor-pull-creds
 
 controller:
   image:
     repository: harbor.rcrumana.xyz/mirror/metallb/controller
-    tag: v0.16.2
   resources:
     requests: {cpu: 100m, memory: 64Mi}
     limits: {cpu: 500m, memory: 256Mi}
@@ -19,7 +20,6 @@ speaker:
       effect: NoSchedule
   image:
     repository: harbor.rcrumana.xyz/mirror/metallb/speaker
-    tag: v0.16.2
   updateStrategy:
     type: RollingUpdate
     rollingUpdate:

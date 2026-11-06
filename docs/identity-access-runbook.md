@@ -64,8 +64,12 @@ usernames and passwords come from the dedicated credentials created in
 Mailgun. The Authentik and application copy of each OIDC client secret must
 match.
 
+The administration PC is `rcrumana@192.168.1.10`; its protected
+`~/vault-init.json` is available outside the cluster. Do not depend on the retired
+Balthasar host. See [Vault recovery](vault-operations.md).
+
 Copy `scripts/seed-identity-prereqs.sh` and a complete current Immich
-configuration export to the Balthasar directory containing `vault-init.json`.
+configuration export to the administration PC directory containing `vault-init.json`.
 Run the script from that directory; it is self-contained and does not require a
 repository checkout. It prompts for the Mailgun credentials, generates the
 internal values, merges the Immich identity configuration, and creates these
@@ -79,7 +83,7 @@ system configuration. Merge the OIDC and SMTP values into that export. The
 ExternalSecret enforces disabled password login when it renders the runtime
 configuration; do not replace the Vault value with a partial example.
 
-For Vaultwarden, copy `scripts/seed-vaultwarden-access.sh` to the Balthasar
+For Vaultwarden, copy `scripts/seed-vaultwarden-access.sh` to the administration PC
 directory containing `vault-init.json` and run it from that directory. It
 prompts for the dedicated Mailgun credential and an administrator password,
 stores only an Argon2id hash of the administrator password, and creates
@@ -98,12 +102,12 @@ variables and can otherwise make the live configuration diverge from this repo.
 
 The Jellyfin integration uses the same pattern. Copy
 `scripts/seed-jellyfin-identity-secret.sh` beside `vault-init.json` on
-Balthasar and run it there. The deployment reuses the existing Homepage
+the administration PC and run it there. The deployment reuses the existing Homepage
 Jellyfin API key only for its declarative plugin and login-button bootstrap; it
 does not create another Jellyfin service account.
 
 Seerr remains on a stable upstream release rather than the experimental OIDC
-preview. Stable `v3.4.1` supports Jellyfin Quick Connect, so users authenticate
+preview. The installed stable `v3.5.1` supports Jellyfin Quick Connect, so users authenticate
 to Jellyfin through Authentik and authorize the Seerr login code from their
 Jellyfin session. Local Seerr and direct Jellyfin credential sign-in are
 disabled. This preserves Seerr's existing Jellyfin user IDs and request
@@ -265,7 +269,7 @@ and HAProxy workloads; Linkerd separately authenticates Nextcloud's meshed
 traffic and HAProxy's cluster-network connection.
 
 Before enabling the Whiteboard deployment, run
-`scripts/seed-nextcloud-collaboration-secret.sh` from the Balthasar directory
+`scripts/seed-nextcloud-collaboration-secret.sh` from the administration PC directory
 containing `vault-init.json`. The script adds the shared JWT property without
 printing it or rotating the existing OIDC client secret. Both Nextcloud and the
 official Whiteboard server consume independent Kubernetes Secrets synchronized
