@@ -29,7 +29,7 @@ spec:
               topologyKey: kubernetes.io/hostname
       containers:
         - name: litellm
-          image: harbor.rcrumana.xyz/proxy-ghcr/berriai/litellm:v1.81.14-stable.gpt-5.4-patch7
+          image: harbor.rcrumana.xyz/proxy-ghcr/berriai/litellm:v1.108.1@sha256:562251f032a0075a5e5a775b8f44aa9f9f1e93d16562892565f29bfa23fbf2f6
           imagePullPolicy: IfNotPresent
           command:
             - litellm
@@ -45,6 +45,9 @@ spec:
           envFrom:
             - secretRef: {name: ai-inference}
           env:
+            # Use the catalog bundled with this release during Internet outages.
+            - name: LITELLM_LOCAL_MODEL_COST_MAP
+              value: "True"
             - name: LITELLM_MASTER_KEY
               valueFrom:
                 secretKeyRef:
@@ -64,15 +67,23 @@ spec:
               # The inherited 2Gi ceiling OOM-killed a worker during qualification.
               memory: "6Gi"
           readinessProbe:
-            tcpSocket:
+            tcpSocket: null
+            httpGet:
+              path: /health/readiness
               port: http
-            initialDelaySeconds: 5
             periodSeconds: 10
           livenessProbe:
-            tcpSocket:
+            tcpSocket: null
+            httpGet:
+              path: /health/liveliness
               port: http
-            initialDelaySeconds: 15
             periodSeconds: 20
+          startupProbe:
+            httpGet:
+              path: /health/liveliness
+              port: http
+            periodSeconds: 5
+            failureThreshold: 72
       volumes:
         - name: gateway-config
           configMap:
