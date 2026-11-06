@@ -4,7 +4,7 @@ global:
 
   image:
     repository: harbor.rcrumana.xyz/mirror/goauthentik/server
-    tag: "2026.5.8@sha256:0ab5658f7f4963f2964cffe0963fa1ef2fa84c21a259489d6fdded789d82492e"
+    tag: "2026.8.5@sha256:602227a86455d6772e3d16b7d852713c4f864f40df5df894abd1285bb53979a5"
     pullPolicy: IfNotPresent
 
   imagePullSecrets:
@@ -101,7 +101,8 @@ blueprints:
     - authentik-blueprints
 
 server:
-  replicas: 2
+  # Maintenance: stop old binaries before the rehearsed database migration.
+  replicas: 0
   serviceAccountName: authentik
   automountServiceAccountToken: false
 
@@ -156,7 +157,7 @@ server:
           - auth.rcrumana.xyz
 
 worker:
-  replicas: 2
+  replicas: 0
   # Mounted ConfigMap updates can race discovery across workers. Roll workers
   # through GitOps after updating blueprints so startup discovery reads the
   # current files; keep the serving tier running.
