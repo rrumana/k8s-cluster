@@ -20,11 +20,10 @@ speaker:
   image:
     repository: harbor.rcrumana.xyz/mirror/metallb/speaker
     tag: v0.16.2
-  # Temporary for the gossip-key boundary: replace the speaker cohort together.
-  # Return to RollingUpdate after all four new speakers are verified.
   updateStrategy:
-    type: OnDelete
-    rollingUpdate: null
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
   resources:
     requests: {cpu: 50m, memory: 64Mi}
     limits: {cpu: 500m, memory: 256Mi}
