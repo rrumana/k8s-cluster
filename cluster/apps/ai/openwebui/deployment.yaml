@@ -45,7 +45,7 @@ spec:
         # writable replacement from the image before mounting it over the
         # root-owned image directory in the non-root application container.
         - name: static-assets
-          image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.11.3
+          image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.13.0@sha256:2272b0fb7c8783a016bcc179abb467cfa34590c99c5e6560fe0e9155b4820a09
           command: [python, -c]
           args:
             - |
@@ -59,7 +59,7 @@ spec:
           volumeMounts:
             - {name: static, mountPath: /writable-static}
         - name: trust-bundle
-          image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.11.3
+          image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.13.0@sha256:2272b0fb7c8783a016bcc179abb467cfa34590c99c5e6560fe0e9155b4820a09
           command: [python, -c]
           args:
             - |
@@ -75,7 +75,7 @@ spec:
             - {name: data-ca, mountPath: /data-ca, readOnly: true}
       containers:
         - name: openwebui
-          image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.11.3
+          image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.13.0@sha256:2272b0fb7c8783a016bcc179abb467cfa34590c99c5e6560fe0e9155b4820a09
           ports:
             - {name: http, containerPort: 8080}
           envFrom:
