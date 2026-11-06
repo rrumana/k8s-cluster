@@ -39,6 +39,14 @@ safety, backup recoverability or post-deployment service health. Manual tracks
 identify custom builds, vendored charts and ordered upgrades that require a
 separate procedure.
 
+Renovate keeps only its dependency cache on the 5 GiB `renovate-cache` claim;
+repository working directories remain ephemeral. The cache reduces repeated
+registry lookups between scheduled runs. It does not bypass upstream anonymous
+pull quotas, and a completed Kubernetes Job alone is not evidence of a complete
+dependency scan: inspect Renovate's repository result for external-host errors.
+Jobs have a 30-minute deadline and no Kubernetes API token. Return the temporary
+15-minute backlog schedule to daily after the backlog is resolved.
+
 Inspect `automation/renovate` and `automation/renovate-promoter` jobs after a
 credential or platform change. Validate a Gitea dry run before the first live
 run, then verify a real PR and its status refer to the current Gitea tree.

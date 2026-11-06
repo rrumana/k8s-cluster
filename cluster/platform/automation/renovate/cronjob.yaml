@@ -11,11 +11,15 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
+      activeDeadlineSeconds: 1800
       template:
         metadata:
           annotations:
             linkerd.io/inject: disabled
         spec:
+          automountServiceAccountToken: false
+          securityContext:
+            fsGroup: 1337
           restartPolicy: Never
           imagePullSecrets:
             - name: harbor-pull-creds
@@ -26,6 +30,8 @@ spec:
               env:
                 - name: LOG_LEVEL
                   value: info
+                - name: RENOVATE_CACHE_DIR
+                  value: /var/cache/renovate
                 - name: RENOVATE_CONFIG_FILE
                   value: /etc/renovate/config.js
                 - name: RENOVATE_TOKEN
@@ -56,10 +62,15 @@ spec:
                   cpu: "1"
                   memory: 1Gi
               volumeMounts:
+                - name: renovate-cache
+                  mountPath: /var/cache/renovate
                 - name: renovate-config
                   mountPath: /etc/renovate
                   readOnly: true
           volumes:
+            - name: renovate-cache
+              persistentVolumeClaim:
+                claimName: renovate-cache
             - name: renovate-config
               configMap:
                 name: renovate-config
