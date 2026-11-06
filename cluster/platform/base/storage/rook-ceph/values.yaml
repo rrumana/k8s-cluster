@@ -6,7 +6,7 @@ crds:
   enabled: true
 image:
   repository: harbor.rcrumana.xyz/mirror/rook/ceph
-  tag: v1.20.10
+  tag: v1.21.2
 imagePullSecrets:
 - name: harbor-pull-creds
 monitoring:
@@ -29,24 +29,23 @@ nodeSelector:
 csi:
   cephcsi:
     repository: harbor.rcrumana.xyz/mirror/cephcsi/cephcsi
-    tag: v3.17.1
+    tag: v3.18.1
   provisioner:
     repository: harbor.rcrumana.xyz/mirror/sig-storage/csi-provisioner
-    tag: v6.2.0
+    tag: v6.3.0
   attacher:
     repository: harbor.rcrumana.xyz/mirror/sig-storage/csi-attacher
-    tag: v4.12.0
+    tag: v4.13.0
   registrar:
     repository: harbor.rcrumana.xyz/mirror/sig-storage/csi-node-driver-registrar
-    tag: v2.17.0
+    tag: v2.18.0
   resizer:
     repository: harbor.rcrumana.xyz/mirror/sig-storage/csi-resizer
-    tag: v2.1.0
+    tag: v2.2.1
   snapshotter:
     repository: harbor.rcrumana.xyz/mirror/sig-storage/csi-snapshotter
-    tag: v8.5.0
+    tag: v8.6.0
   installCsiOperator: true
-  createCsiOperatorResources: true
 tolerations:
 - key: node-role.kubernetes.io/control-plane
   operator: Exists
@@ -62,7 +61,7 @@ ceph-csi-operator:
     manager:
       image:
         repository: harbor.rcrumana.xyz/mirror/cephcsi/ceph-csi-operator
-        tag: v1.0.4
+        tag: v1.1.0
       resources:
         requests:
           cpu: 50m
@@ -73,4 +72,4 @@ ceph-csi-operator:
     nodeSelector:
       node-role.kubernetes.io/control-plane: ''
 
-scaleDownOperator: true
+scaleDownOperator: false
