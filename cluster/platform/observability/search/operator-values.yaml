@@ -1,15 +1,17 @@
+# Keep the binary paired with the selected chart appVersion.
 manager:
   image:
     repository: harbor.rcrumana.xyz/mirror/opensearchproject/opensearch-operator
-    tag: "2.8.0"
     pullPolicy: IfNotPresent
   imagePullSecrets:
     - name: harbor-pull-creds
+  # Native authenticated HTTPS metrics match the chart Service target.
+  metricsBindAddress: ":8443"
   loglevel: info
   watchNamespace:
     - search
 
-kubeRbacProxy:
-  image:
-    repository: harbor.rcrumana.xyz/mirror/brancz/kube-rbac-proxy
-    tag: "v0.15.0"
+# Legacy resources must remain served until their new API counterparts are
+# adopted. Disabling this also prunes the legacy CRDs and their resources.
+legacyAPI:
+  enabled: true

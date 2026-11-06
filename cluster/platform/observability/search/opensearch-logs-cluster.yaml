@@ -13,7 +13,9 @@ spec:
     vendor: Opensearch
     serviceAccount: opensearch-logs
     setVMMaxMapCount: true
-    drainDataNodes: true
+    # Data lives on retained PVCs. Restart one replica at a time and recover
+    # its local shards instead of evacuating and refilling the full node.
+    drainDataNodes: false
     # Temporary native backup path before the operator/API and engine migration.
     # Remove this PC client and startup plugin when the new operator provides
     # the shared filesystem repository; retain the independent PC backup.
@@ -70,6 +72,13 @@ spec:
                 matchLabels:
                   opster.io/opensearch-cluster: opensearch-logs
                   opster.io/opensearch-nodepool: logs-app-replicated
+              topologyKey: kubernetes.io/hostname
+            # During the operator 3 API migration, old and new pod labels can
+            # coexist. Both terms enforce one search replica per host.
+            - labelSelector:
+                matchLabels:
+                  opensearch.org/opensearch-cluster: opensearch-logs
+                  opensearch.org/opensearch-nodepool: logs-app-replicated
               topologyKey: kubernetes.io/hostname
       topologySpreadConstraints:
         - maxSkew: 1

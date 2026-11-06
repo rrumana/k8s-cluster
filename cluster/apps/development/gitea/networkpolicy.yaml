@@ -108,6 +108,13 @@ spec:
           podSelector:
             matchLabels:
               opster.io/opensearch-cluster: opensearch-logs
+        # Operator 3 migrates pod labels to the upstream API group.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: search
+          podSelector:
+            matchLabels:
+              opensearch.org/opensearch-cluster: opensearch-logs
       ports:
         - protocol: TCP
           port: 9200

@@ -901,7 +901,7 @@
       ]
     },
     {
-      "description": "Resolve mirrored OpenSearch operator chart upstream while retaining the last chart compatible with the stable 2.8.0 operator image",
+      "description": "Resolve mirrored stable OpenSearch operator 3 charts upstream; exclude early alpha packaging",
       "matchDatasources": [
         "helm"
       ],
@@ -913,7 +913,7 @@
       "registryUrls": [
         "https://opensearch-project.github.io/opensearch-k8s-operator"
       ],
-      "allowedVersions": "/^2\\.8\\.0$/"
+      "allowedVersions": ">=3.0.14 <4.0.0"
     },
     {
       "description": "Resolve mirrored Qdrant chart upstream",
