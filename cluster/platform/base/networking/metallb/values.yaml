@@ -4,20 +4,10 @@ imagePullSecrets:
 controller:
   image:
     repository: harbor.rcrumana.xyz/mirror/metallb/controller
-    tag: v0.15.3
+    tag: v0.16.2
   resources:
-    requests:
-      cpu: 50m
-      memory: 50Mi
-    limits:
-      cpu: 100m
-      memory: 100Mi
-  
-  # Enable Prometheus metrics
-  metrics:
-    enabled: true
-    serviceMonitor:
-      enabled: true
+    requests: {cpu: 100m, memory: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi}
 
 speaker:
   nodeSelector:
@@ -29,28 +19,35 @@ speaker:
       effect: NoSchedule
   image:
     repository: harbor.rcrumana.xyz/mirror/metallb/speaker
-    tag: v0.15.3
-  frr:
-    image:
-      repository: harbor.rcrumana.xyz/mirror/frrouting/frr
-      tag: 10.4.1
+    tag: v0.16.2
+  # Temporary for the gossip-key boundary: replace the speaker cohort together.
+  # Return to RollingUpdate after all four new speakers are verified.
+  updateStrategy:
+    type: OnDelete
+    rollingUpdate: null
   resources:
-    requests:
-      cpu: 50m
-      memory: 50Mi
-    limits:
-      cpu: 100m
-      memory: 100Mi
-  
-  # Enable Prometheus metrics
-  metrics:
-    enabled: true
-    serviceMonitor:
-      enabled: true
-  
-  tolerateMaster: true
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+  # This cluster advertises only L2 addresses; no BGP peers are configured.
+  frr:
+    enabled: false
 
-# CRDs are included in the chart
+frrk8s:
+  enabled: false
+
+prometheus:
+  serviceAccount: kube-prometheus-stack-prometheus
+  namespace: monitoring
+  serviceMonitor:
+    enabled: true
+    controller:
+      additionalLabels: {release: kube-prometheus-stack}
+    speaker:
+      additionalLabels: {release: kube-prometheus-stack}
+  prometheusRule:
+    enabled: true
+    additionalLabels: {release: kube-prometheus-stack}
+
 crds:
   enabled: true
   validationFailurePolicy: Fail
