@@ -12,7 +12,7 @@ architecture: replication
 image:
   repository: bitnami/valkey
   tag: latest
-  digest: sha256:8ec3a39c0d650d76164688d6b0463e1760d4c0a7f09473587828c49b928a06a6
+  digest: sha256:3b340a0ca883e7305756cd0ed29fc4a52099343920e022a459a4a0e0cf975ce0
   pullPolicy: IfNotPresent
 
 auth:
@@ -43,7 +43,7 @@ replica:
   replicaCount: 3
   automountServiceAccountToken: false
   nodeSelector:
-    node-role.kubernetes.io/control-plane: ""
+    homelab.rcrumana.xyz/node-plane: storage
   affinity:
     podAntiAffinity:
       requiredDuringSchedulingIgnoredDuringExecution:
@@ -103,7 +103,7 @@ sentinel:
   image:
     repository: bitnami/valkey-sentinel
     tag: latest
-    digest: sha256:e28132b5d4e6507c40afe6b0b6ec43bdf64870e0bb51a5ab938ef3757518c4cf
+    digest: sha256:4fc3aaf5cbd2e85107a440f8edadd11148f021a54a15c8d560484ddfa0d56d20
     pullPolicy: IfNotPresent
   resources:
     requests:
@@ -125,7 +125,7 @@ metrics:
   image:
     repository: bitnami/redis-exporter
     tag: latest
-    digest: sha256:5b10891636c5c53f475e8989130e5128a9d46aebf528bdea6e43b9409d538041
+    digest: sha256:ebc136d23ca030b6456e2daf6eb59fd864fa74bef688befafaa45168e20d23ed
     pullPolicy: IfNotPresent
   resources:
     requests:
