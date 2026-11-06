@@ -95,7 +95,7 @@ portal:
       memory: 1Gi
 
 core:
-  replicas: 2
+  replicas: 0
   resources:
     requests:
       cpu: 250m
@@ -105,7 +105,7 @@ core:
       memory: 2Gi
 
 jobservice:
-  replicas: 1
+  replicas: 0
   nodeSelector: *storageNodeSelector
   tolerations: *storageTolerations
   resources:
@@ -117,7 +117,7 @@ jobservice:
       memory: 1Gi
 
 registry:
-  replicas: 1
+  replicas: 0
   nodeSelector: *storageNodeSelector
   tolerations: *storageTolerations
   registry:
@@ -159,7 +159,7 @@ redis:
         memory: 1Gi
 
 exporter:
-  replicas: 1
+  replicas: 0
   resources:
     requests:
       cpu: 50m
