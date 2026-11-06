@@ -66,5 +66,5 @@ dependencies:
   ciliumBootstrapChart:
     deployedArtifact: cluster/bootstrap/cilium/README.md
     # renovate: datasource=helm depName=cilium versioning=helm registryUrl=https://helm.cilium.io
-    currentVersion: 1.18.4
+    currentVersion: 1.20.4
     action: Review Kubernetes compatibility and regenerate the bootstrap procedure before a control-plane upgrade.

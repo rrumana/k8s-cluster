@@ -8,8 +8,8 @@ and Cilium/Linkerd CNI integration. The old Helm release metadata did not record
 those imperative settings; do not reuse empty historical release values.
 
 Stage upgrades one supported minor at a time, starting with the latest patch
-in the existing minor. The first maintenance step is 1.18.4 → 1.18.16; then
-1.19.10 → 1.20.4. Check upstream upgrade notes and exact supported versions at
+in the existing minor. The completed 2026-11-06 upgrade was 1.18.4 → 1.18.16 →
+1.19.10 → 1.20.4. All six agents, Envoy pods and both operators passed. Check upstream upgrade notes and exact supported versions at
 each step rather than skipping minor versions.
 
 Before Linux 7.2+ is booted, Cilium must include the BPF helper-probe fix for
@@ -26,7 +26,7 @@ Then run from an independent administrator workstation:
 
 ```sh
 helm upgrade cilium cilium --repo https://helm.cilium.io \
-  --namespace kube-system --version 1.18.16 --reset-values \
+  --namespace kube-system --version 1.20.4 --reset-values \
   -f cluster/platform/base/networking/cilium/values.yaml \
   --timeout 15m
 kubectl -n kube-system rollout status ds/cilium --timeout=15m

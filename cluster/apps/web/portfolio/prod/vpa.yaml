@@ -8,10 +8,20 @@ spec:
     kind: Deployment
     name: portfolio
   updatePolicy:
-    updateMode: "Off"
+    updateMode: InPlace
   resourcePolicy:
     containerPolicies:
-      - containerName: "*"
-        controlledResources:
-          - cpu
-          - memory
+    - containerName: '*'
+      mode: 'Off'
+    - containerName: linkerd-proxy
+      mode: 'Off'
+    - containerName: portfolio
+      mode: Auto
+      controlledValues: RequestsOnly
+      controlledResources: [cpu, memory]
+      minAllowed:
+        cpu: 25m
+        memory: 64Mi
+      maxAllowed:
+        cpu: 500m
+        memory: 256Mi
