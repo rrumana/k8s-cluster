@@ -32,7 +32,7 @@ spec:
           effect: NoSchedule
       containers:
         - name: rook-ceph-tools
-          image: harbor.rcrumana.xyz/mirror/rook/ceph:v1.19.3
+          image: harbor.rcrumana.xyz/mirror/rook/ceph:v1.19.12
           command:
             - /bin/bash
             - -c

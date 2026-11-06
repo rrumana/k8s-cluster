@@ -10,7 +10,7 @@ crds:
 
 image:
   repository: harbor.rcrumana.xyz/mirror/rook/ceph
-  tag: v1.19.3
+  tag: v1.19.12
 
 imagePullSecrets:
   - name: harbor-pull-creds
