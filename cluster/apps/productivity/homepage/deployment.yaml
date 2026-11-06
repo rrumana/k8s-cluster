@@ -18,7 +18,7 @@ spec:
   template:
     metadata:
       annotations:
-        homepage.rcrumana.xyz/config-revision: "2026-11-05-melchior-retired"
+        homepage.rcrumana.xyz/config-revision: "2026-11-06-converged-evas"
         linkerd.io/inject: enabled
       labels:
         app: homepage

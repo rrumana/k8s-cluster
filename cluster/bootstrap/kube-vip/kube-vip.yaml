@@ -17,7 +17,7 @@ spec:
             fieldRef:
               fieldPath: spec.nodeName
         - name: vip_interface
-          value: enp196s0
+          value: enp5s0f1np1
         - name: vip_subnet
           value: "32"
         - name: dns_mode

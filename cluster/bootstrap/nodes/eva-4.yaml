@@ -1,0 +1,14 @@
+# Storage-only worker; OSD devices must be explicitly inventoried in Rook.
+apiVersion: v1
+kind: Node
+metadata:
+  name: eva-4
+  labels:
+    homelab.rcrumana.xyz/node-plane: storage
+    homelab.rcrumana.xyz/storage-tier: nvme
+    node-role.kubernetes.io/storage: ""
+spec:
+  taints:
+    - key: homelab.rcrumana.xyz/storage
+      value: "true"
+      effect: NoSchedule

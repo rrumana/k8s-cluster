@@ -38,10 +38,8 @@ primary:
     enabled: false
 
 replica:
-  # Stage placement for the control-plane migration without restarting data pods.
-  # Restore RollingUpdate after the migration is complete.
   updateStrategy:
-    type: OnDelete
+    type: RollingUpdate
   replicaCount: 3
   automountServiceAccountToken: false
   nodeSelector:

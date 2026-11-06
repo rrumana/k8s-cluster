@@ -1,0 +1,14 @@
+# Bootstrap inventory; apply only to the existing, promoted Eva 3 node.
+# Keep the storage plane for Ceph and use the independent Kubernetes control role.
+# Untainted, matching the existing converged/control workload scheduling policy.
+apiVersion: v1
+kind: Node
+metadata:
+  name: eva-3
+  labels:
+    homelab.rcrumana.xyz/node-plane: storage
+    homelab.rcrumana.xyz/storage-tier: nvme
+    node-role.kubernetes.io/storage: ""
+    node-role.kubernetes.io/control-plane: ""
+spec:
+  taints: []

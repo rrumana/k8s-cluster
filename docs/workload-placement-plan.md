@@ -1,9 +1,9 @@
 # Workload Placement Plan
 
-Placement baseline from 2026-09-10, updated for the first converged-node
-migration on 2026-11-05. Melchior is retired. Eva 1 now hosts control-plane
-services alongside its existing Ceph OSDs; Balthasar and Casper remain control
-nodes until later migration steps.
+Placement baseline from 2026-09-10, updated for the converged-node migration
+on 2026-11-06. Eva 1–3 host control-plane services alongside Ceph. Eva 4 is a
+storage-only worker. Melchior, Casper, and Balthasar are retired. The six active
+nodes are four Evas and two Sparks.
 
 This document is the placement contract for steady-state scheduling. It is not a
 record of where pods happen to be today. It states where workloads should land
@@ -14,56 +14,24 @@ tracked in [`gb10-accelerator-plan.md`](gb10-accelerator-plan.md).
 
 ## Hardware Model
 
-### Control/compute plane
+### Converged control/compute and storage planes
 
-Nodes:
+- Eva 1–3: hybrid control plane and storage, untainted, 64 GiB RAM each.
+- Eva 4: storage-only worker, 64 GiB RAM, storage NoSchedule taint.
+- All four: Minisforum MS-A2, Ryzen 7 7745HX, Radeon 610 iGPU, 10 Gb LAN.
+- Ceph currently has 12 OSDs on Eva 1–3. Eva 4's data drives are pending;
+  its boot disk must never be selected as an OSD.
 
-- `balthasar-2`
-- `casper-3`
+Control placement selects the standard control-plane label. Storage placement
+selects `homelab.rcrumana.xyz/node-plane=storage`, allowing eligible workloads
+on all four Evas without changing their role. Ceph devices remain explicitly
+inventoried in Rook; adding a worker does not authorize automatic disk claims.
 
-Hybrid member: `eva-1`, using the storage hardware described below and retaining
-its storage-plane label. Control placement selects the independent standard
-`node-role.kubernetes.io/control-plane` label.
-
-Hardware posture:
-
-- Ryzen 9 AI HX370.
-- Radeon 890M iGPU.
-- 96 GiB RAM, with the intended split of 48 GiB system RAM and 48 GiB GPU RAM.
-- 2.5 Gb cluster/LAN networking.
-- No final Ceph OSD role.
-
-Primary job:
-
-- Kubernetes control plane.
-- General application compute.
-- AI front ends, gateways, and supporting application services.
-- Stateless and low-IO stateful services.
-
-### Storage plane
-
-Nodes:
-
-- `eva-1`
-- `eva-2`
-- `eva-3`
-
-Hardware posture:
-
-- Ryzen 7 7745HX.
-- Radeon 610 iGPU.
-- 64 GiB RAM.
-- Final Ceph OSD hosts.
-- 10 Gb storage backbone target.
-- Eva 2 and Eva 3 retain `homelab.rcrumana.xyz/storage=true:NoSchedule`.
-  Eva 1 is untainted so control workloads can run alongside storage.
-
-Primary job:
-
-- Ceph data path.
-- Ceph management daemons that need to follow the storage quorum.
-- High-throughput storage-adjacent workloads where the control-node 2.5 Gb link
-  or extra Ceph network hop is a material bottleneck.
+Eva 4 provides capacity for storage workloads even before its OSD disks arrive:
+its CSI clients use the existing Ceph cluster over 10 Gb. During retirement,
+a Qdrant replica moved there under its existing disruption budget to release
+reserved memory on Eva 3. Kubernetes schedules against requests and does not
+automatically redistribute healthy running pods after a node is added.
 
 ### Accelerator plane
 
@@ -93,27 +61,11 @@ Primary job:
 
 The default placement for every workload is the control/compute plane.
 
-Reasons:
-
-- The Eva nodes should remain storage-biased and protected by a taint.
-- Non-PVC workloads do not get faster by running on the storage nodes.
-- Most request/response apps benefit more from CPU/GPU/RAM headroom on the
-  HX370 nodes than from storage locality.
-- The control nodes are the cluster's normal compute pool and should absorb
-  ordinary scheduling pressure.
-
-### Storage Nodes Need A Specific Reason
-
-A workload should be placed on the Eva nodes only if at least one of these is
-true:
-
-- It is a Ceph daemon or storage gateway.
-- It is on the storage data path and can saturate, or materially suffer from,
-  the control nodes' 2.5 Gb link.
-- It performs high-volume RBD/CephFS reads or writes where moving the pod to the
-  storage backbone removes a meaningful hop.
-- It needs to be near the CephFS media namespace for sustained streaming,
-  seeding, scanning, or hardlink-heavy media workflows.
+General services select the three control-plane Evas. Eva 4 remains protected
+by its storage taint; workloads need an explicit storage reason and toleration
+to run there. Storage workloads may use any of the four Evas with hostname
+spread or anti-affinity. Requests must leave room for the OS, control plane,
+and Ceph; actual low usage alone does not create scheduler capacity.
 
 ### Accelerator Nodes Are Opt-In
 
@@ -233,8 +185,8 @@ homelab.rcrumana.xyz/accelerator=nvidia-gb10
 homelab.rcrumana.xyz/accelerator=nvidia-gb10:NoSchedule
 ```
 
-The control role is present on `balthasar-2`, `casper-3`, and `eva-1`.
-Eva 1 keeps `homelab.rcrumana.xyz/node-plane=storage` for Ceph placement;
+The control role is present on `eva-1`, `eva-2`, and `eva-3`.
+All three keep `homelab.rcrumana.xyz/node-plane=storage` for Ceph placement;
 control and storage membership now overlap.
 
 Storage toleration:
@@ -248,16 +200,16 @@ tolerations:
 ```
 
 Only workloads listed in this document as `storage` or `all nodes` should get
-that toleration. It remains necessary on Eva 2 and Eva 3.
+that toleration. It remains necessary on Eva 4.
 
 ## Target Placement Summary
 
 | Placement | Nodes | Workload shape |
 | --- | --- | --- |
-| `control` | `balthasar-2`, `casper-3`, `eva-1` | Default for apps, controllers, AI front ends/gateways, web, service mesh control plane, security, and low-IO stateful services |
-| `storage` | `eva-1`, `eva-2`, `eva-3` | Ceph daemons, Ceph gateways, high-throughput media, IO-heavy database/search/registry workloads |
+| `control` | `eva-1`, `eva-2`, `eva-3` | Default for apps, controllers, AI front ends/gateways, web, service mesh control plane, security, and low-IO stateful services |
+| `storage` | `eva-1`, `eva-2`, `eva-3`, `eva-4` | Ceph daemons, Ceph gateways, high-throughput media, IO-heavy database/search/registry workloads |
 | `accelerator` | `spark-1`, `spark-2` | vLLM, NVIDIA-accelerated canaries, and explicitly admitted batch jobs |
-| `all nodes` | all seven active nodes | Network, CNI, CSI node plugins, logging agents, and node metrics |
+| `all nodes` | all six active nodes | Network, CNI, CSI node plugins, logging agents, and node metrics |
 | `external` | not scheduled | Services backed by external endpoints |
 
 ## Exact Workload Decisions
@@ -269,7 +221,7 @@ that toleration. It remains necessary on Eva 2 and Eva 3.
 | `kube-apiserver-*` | control | one per control node | Static control-plane component. No storage-locality benefit. |
 | `kube-controller-manager-*` | control | one per control node | Static control-plane component. No storage-locality benefit. |
 | `kube-scheduler-*` | control | one per control node | Static control-plane component. No storage-locality benefit. |
-| `etcd-*` | control | one per control node | Balthasar, Casper, and Eva 1 are voting members. The converged design intentionally shares Eva 1 with storage. |
+| `etcd-*` | control | one per control node | Eva 1–3 are voting members and also host storage workloads. |
 | `kube-vip-*` | control | one per control node | API VIP follows the control plane. |
 
 ### Node Agents
@@ -368,11 +320,11 @@ that toleration. It remains necessary on Eva 2 and Eva 3.
 
 | Workload | Target | Spread | Justification |
 | --- | --- | --- | --- |
-| `databases/pg-ai` | storage | three instances, one per Eva | PostgreSQL is latency and write-path sensitive. On control nodes, every RBD write crosses the 2.5 Gb link to Ceph. On Eva, the database uses the storage backbone and removes a material bottleneck. Client query traffic is usually smaller than the storage write/read path. |
-| `databases/pg-media` | storage | three instances, one per Eva | Media apps are now storage-backed and database IO can be write-heavy during scans/imports. Place near Ceph. |
-| `databases/pg-other` | storage | three instances, one per Eva | Same CNPG/RBD reasoning. Keep the cluster spread by host. |
-| `databases/pg-platform` | storage | three instances, one per Eva | Platform DB backs shared services such as Harbor. Storage locality matters more than keeping DB pods near stateless clients. |
-| `databases/pg-productivity` | storage | three instances, one per Eva | Nextcloud/productivity DB writes should avoid the 2.5 Gb control-node storage path. |
+| `databases/pg-ai` | storage | three instances across distinct Evas | PostgreSQL is latency and write-path sensitive. All Evas use the 10 Gb storage backbone; explicit storage placement also admits Eva 4. Client query traffic is usually smaller than the storage write/read path. |
+| `databases/pg-media` | storage | three instances across distinct Evas | Media apps are now storage-backed and database IO can be write-heavy during scans/imports. Place near Ceph. |
+| `databases/pg-other` | storage | three instances across distinct Evas | Same CNPG/RBD reasoning. Keep the cluster spread by host. |
+| `databases/pg-platform` | storage | three instances across distinct Evas | Platform DB backs shared services such as Harbor. Storage locality matters more than keeping DB pods near stateless clients. |
+| `databases/pg-productivity` | storage | three instances across distinct Evas | Use storage placement to admit all four Evas and spread database instances. |
 | `databases/valkey-cache-primary` | control | one primary on a control node | Cache latency to apps matters more than disk locality. Persistence is low-volume. |
 | `databases/valkey-cache-replicas` | control | two replicas on other control nodes | Keep cache service near general apps and spread across control nodes. |
 | `databases/valkey-queue-primary` | control | one primary on a control node | Queue operations are network/memory oriented. No observed storage throughput reason to consume Eva. |
@@ -395,7 +347,7 @@ model requires it.
 
 | Workload | Target | Spread | Justification |
 | --- | --- | --- | --- |
-| `harbor/harbor-registry` | storage | single RWO pod, any Eva | Registry blob storage is large and IO-heavy. Image push/pull, GC, and layer scans benefit from avoiding the control nodes' 2.5 Gb storage path. |
+| `harbor/harbor-registry` | storage | single RWO pod, any Eva | Registry blob storage is large and IO-heavy. Image push/pull, GC, and layer scans use the 10 Gb storage backbone. |
 | `harbor/harbor-jobservice` | storage | single RWO pod, any Eva | Jobservice performs registry maintenance and can be IO-heavy during GC/replication tasks. Place with registry storage. |
 | `harbor/harbor-trivy` | storage | single stateful pod, any Eva | Trivy keeps a vulnerability DB and scans image layers. It should be close to the registry storage path. |
 | `harbor/harbor-core` | control | two replicas across control nodes | API/control service. It talks to registry and DB, but is not itself storage IO bound. |
@@ -414,7 +366,7 @@ run on Eva.
 | `media/arr-stack` | storage | `eva-3` for current thermal balancing | sole active qBittorrent | Main qBittorrent/Servarr stack is sustained network and CephFS IO. Use the node-affine `media-library-bulk-torrent-eva-3` mount with `noatime` and 128 KiB readahead, and keep `/temp` local. |
 | `media/plex` | storage | `eva-2` preferred | independent of Jellyfin pilot | Keep Plex as the current fallback while Jellyfin/NVENC is validated; retire it if that pilot is successful. |
 | `media/jellyfin` | accelerator pilot | either Spark | one active media server | Test NVIDIA NVENC/NVDEC with transcodes on local scratch and media on canonical CephFS. Inference remains the higher-priority GPU consumer. |
-| `media/immich-server` | control | spread/any control node | control preferred | Immich is compute/GPU and app-latency oriented. Its photo PVC is important but not the same high-throughput immutable media path. The HX370/890M nodes are better suited for video/photo processing. |
+| `media/immich-server` | control | spread/any control node | control preferred | Immich is compute/GPU and app-latency oriented. Its photo PVC is important but not the same high-throughput immutable media path. Hardware acceleration requires a separately validated GPU placement. |
 | `media/immich-machine-learning` | accelerator pilot | either Spark | one active worker initially | Move the failure-prone AMD inference path to ARM64/NVIDIA after the current job backlog is complete; durable photos and database state remain external to the Spark. |
 | `media/media-library-bulk` PVC consumers | depends on consumer | n/a | n/a | Sequential readers use canonical `media-library-bulk`; ARR uses the tuned `media-library-bulk-torrent-eva-3` alias to the same subvolume. |
 
@@ -451,7 +403,7 @@ removed. See [AI redesign](ai-redesign.md) for qualification details and known g
 | Workload | Target | Spread | Justification |
 | --- | --- | --- | --- |
 | `search/opensearch-logs-logs` | storage | three data nodes, one per Eva | Log storage is RBD-backed, write-heavy, and search/index IO-bound. Place data nodes near Ceph and spread one per Eva. |
-| `search/data-prepper` | control | two replicas across control nodes | Ingest pipeline has no PVC. Keep on control unless metrics show Data Prepper-to-OpenSearch traffic saturating the 2.5 Gb path. |
+| `search/data-prepper` | control | two replicas across control nodes | Ingest pipeline has no PVC. Keep on control unless metrics show Data Prepper-to-OpenSearch traffic requiring storage-plane capacity. |
 | `search/opensearch-operator-controller-manager` | control | single replica, control preferred | Operator/controller, not data path. |
 | `search/fluent-bit` | all nodes | one per node | Node-local log collection. |
 
@@ -463,7 +415,7 @@ it on control.
 
 | Workload | Target | Spread | Justification |
 | --- | --- | --- | --- |
-| `monitoring/prometheus-kube-prometheus-stack-prometheus` | storage | single RWO pod, any Eva | Prometheus is an append-heavy TSDB on RBD. Scrape traffic is smaller than TSDB write IO. Storage placement reduces write-path pressure on 2.5 Gb control links. |
+| `monitoring/prometheus-kube-prometheus-stack-prometheus` | storage | single RWO pod, any Eva | Prometheus is an append-heavy TSDB on RBD. Scrape traffic is smaller than TSDB write IO. Storage placement permits Eva 4 as well as the three hybrid hosts. |
 | `monitoring/kube-prometheus-stack-grafana` | control | single replica, control preferred | UI and dashboard state are small. No storage-throughput justification for Eva. |
 | `monitoring/kube-prometheus-stack-operator` | control | single replica, control preferred | Non-PVC controller. |
 | `monitoring/kube-prometheus-stack-kube-state-metrics` | control | single replica, control preferred | API metrics service. No storage-locality benefit. |
@@ -475,7 +427,7 @@ it on control.
 | --- | --- | --- | --- |
 | `backup/volsync` | control | single replica, control preferred | Controller only. Keep off Eva. |
 | VolSync mover jobs for small RBD PVCs | control | schedule near default app pool | Backup IO exists but current protected PVCs are mostly small. No need to reserve storage nodes. |
-| VolSync mover jobs for future large bulk datasets | storage | any Eva | Large backup/restore jobs should run near Ceph to avoid the 2.5 Gb control-node cap. |
+| VolSync mover jobs for future large bulk datasets | storage | any Eva | Large backup/restore jobs use the Eva storage pool over 10 Gb. |
 
 ### Productivity
 
@@ -523,8 +475,8 @@ it on control.
 1. Ensure the standard control-plane role label is present:
 
    ```bash
-   kubectl label node balthasar-2 node-role.kubernetes.io/control-plane= --overwrite
-   kubectl label node casper-3 node-role.kubernetes.io/control-plane= --overwrite
+   kubectl label node eva-2 node-role.kubernetes.io/control-plane= --overwrite
+   kubectl label node eva-3 node-role.kubernetes.io/control-plane= --overwrite
    kubectl label node eva-1 node-role.kubernetes.io/control-plane= --overwrite
    ```
 

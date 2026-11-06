@@ -200,9 +200,9 @@ data:
             app: uptime-kuma
 
     - Nodes:
-        - balthasar-2:
+        - eva-1:
             icon: mdi-server
-            description: Control plane
+            description: Control plane and storage
             widget:
               type: prometheusmetric
               url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
@@ -242,80 +242,6 @@ data:
                       value: 80
               metrics:
                 - label: Ready
-                  query: 'kube_node_status_condition{node="balthasar-2",condition="Ready",status="true"}'
-                  format:
-                    type: percent
-                    scale: 100
-                    options:
-                      maximumFractionDigits: 0
-                - label: CPU
-                  query: 'rate(node_cpu_usage_seconds_total{node="balthasar-2"}[2m]) / on(node) kube_node_status_capacity{node="balthasar-2",resource="cpu",unit="core"}'
-                  format:
-                    type: percent
-                    scale: 100
-                    options:
-                      maximumFractionDigits: 0
-                - label: RAM
-                  query: 'node_memory_working_set_bytes{node="balthasar-2"} / on(node) kube_node_status_capacity{node="balthasar-2",resource="memory",unit="byte"}'
-                  format:
-                    type: percent
-                    scale: 100
-                    options:
-                      maximumFractionDigits: 0
-                - label: Temp
-                  query: 'max(node_hwmon_temp_celsius{instance="192.168.1.14:9100",chip=~"pci.*18_3"})'
-                  format:
-                    type: number
-                    suffix: " °C"
-                    options:
-                      maximumFractionDigits: 0
-        - casper-3:
-            icon: mdi-server
-            description: Control plane
-            widget:
-              type: prometheusmetric
-              url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
-              refreshInterval: 15000
-              highlight: *node_health_highlights
-              metrics:
-                - label: Ready
-                  query: 'kube_node_status_condition{node="casper-3",condition="Ready",status="true"}'
-                  format:
-                    type: percent
-                    scale: 100
-                    options:
-                      maximumFractionDigits: 0
-                - label: CPU
-                  query: 'rate(node_cpu_usage_seconds_total{node="casper-3"}[2m]) / on(node) kube_node_status_capacity{node="casper-3",resource="cpu",unit="core"}'
-                  format:
-                    type: percent
-                    scale: 100
-                    options:
-                      maximumFractionDigits: 0
-                - label: RAM
-                  query: 'node_memory_working_set_bytes{node="casper-3"} / on(node) kube_node_status_capacity{node="casper-3",resource="memory",unit="byte"}'
-                  format:
-                    type: percent
-                    scale: 100
-                    options:
-                      maximumFractionDigits: 0
-                - label: Temp
-                  query: 'max(node_hwmon_temp_celsius{instance="192.168.1.15:9100",chip=~"pci.*18_3"})'
-                  format:
-                    type: number
-                    suffix: " °C"
-                    options:
-                      maximumFractionDigits: 0
-        - eva-1:
-            icon: mdi-server
-            description: Control plane and storage
-            widget:
-              type: prometheusmetric
-              url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
-              refreshInterval: 15000
-              highlight: *node_health_highlights
-              metrics:
-                - label: Ready
                   query: 'kube_node_status_condition{node="eva-1",condition="Ready",status="true"}'
                   format:
                     type: percent
@@ -345,7 +271,7 @@ data:
                       maximumFractionDigits: 0
         - eva-2:
             icon: mdi-server
-            description: Storage plane
+            description: Control plane and storage
             widget:
               type: prometheusmetric
               url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
@@ -382,7 +308,7 @@ data:
                       maximumFractionDigits: 0
         - eva-3:
             icon: mdi-server
-            description: Storage plane
+            description: Control plane and storage
             widget:
               type: prometheusmetric
               url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
@@ -412,6 +338,44 @@ data:
                       maximumFractionDigits: 0
                 - label: Temp
                   query: 'max(node_hwmon_temp_celsius{instance="192.168.1.18:9100",chip=~"pci.*18_3"})'
+                  format:
+                    type: number
+                    suffix: " °C"
+                    options:
+                      maximumFractionDigits: 0
+
+        - eva-4:
+            icon: mdi-server
+            description: Storage plane
+            widget:
+              type: prometheusmetric
+              url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+              refreshInterval: 15000
+              highlight: *node_health_highlights
+              metrics:
+                - label: Ready
+                  query: 'kube_node_status_condition{node="eva-4",condition="Ready",status="true"}'
+                  format:
+                    type: percent
+                    scale: 100
+                    options:
+                      maximumFractionDigits: 0
+                - label: CPU
+                  query: 'rate(node_cpu_usage_seconds_total{node="eva-4"}[2m]) / on(node) kube_node_status_capacity{node="eva-4",resource="cpu",unit="core"}'
+                  format:
+                    type: percent
+                    scale: 100
+                    options:
+                      maximumFractionDigits: 0
+                - label: RAM
+                  query: 'node_memory_working_set_bytes{node="eva-4"} / on(node) kube_node_status_capacity{node="eva-4",resource="memory",unit="byte"}'
+                  format:
+                    type: percent
+                    scale: 100
+                    options:
+                      maximumFractionDigits: 0
+                - label: Temp
+                  query: 'max(node_hwmon_temp_celsius{instance="192.168.1.21:9100",chip=~"pci.*18_3"})'
                   format:
                     type: number
                     suffix: " °C"
