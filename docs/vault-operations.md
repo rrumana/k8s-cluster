@@ -66,8 +66,26 @@ The verified data snapshot is
 `~/cluster-migration-state/final-recovery/vault-raft.snap` on the PC (0600),
 with checksum/inspection audit files alongside it. A snapshot and the unseal
 bundle serve different purposes; retain both and refresh snapshots as data
-changes. An additional encrypted offline copy and a restore rehearsal remain
-separate recovery tasks.
+changes. An additional encrypted offline copy remains a separate recovery task.
+
+The November 6 maintenance rehearsal restored a production snapshot into an
+isolated, temporary single-node Vault, unlocked it with the original shares,
+and upgraded it from 1.16.2 through 1.21.4 to 2.2.1. Selected secret and policy
+hashes remained unchanged; the isolated namespace and volume were removed.
+The live cluster then followed the same version sequence, replacing followers
+before the leader through PDB-respecting evictions. All three members
+automatically unsealed, retained their PVCs and cluster ID, and passed actual
+Kubernetes service-account authentication and an External Secrets refresh.
+Private audits and additional snapshots are under `~/cluster-migration-state/`
+on the personal PC.
+
+Always discover the current active leader before saving a Raft snapshot; do
+not assume ordinal 0 is active. A CLI request to a standby can produce an
+incomplete snapshot because of redirect handling. Verify the snapshot archive
+and checksums before treating a backup as usable. In Vault 2.x, rekey and
+generate-root endpoints also require authentication; ordinary unseal still
+uses the original share threshold. Do not substitute those operations for an
+unseal or attempt a binary downgrade after a storage-format upgrade.
 
 ## Health and secret synchronization
 
