@@ -23,6 +23,11 @@ extraManifests:
           storage: 10Gi
 defaultRules:
   create: true
+  disabled:
+    # The replacement rules scope failover capacity to the Eva application pool
+    # and distinguish current CronJob failures from recovered historical runs.
+    KubeMemoryOvercommit: true
+    KubeJobFailed: true
   rules:
     kubeApiserverBurnrate: false
     kubeProxy: false

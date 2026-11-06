@@ -44,3 +44,22 @@ receipt. Routing currently admits only `ClusterMaintenanceEmailTest` while
 maintenance and alert-noise review continue. Enable warning/critical routing
 after that review. Watchdog and InfoInhibitor remain discarded, and severity
 inhibition prevents duplicate lower-severity notifications for the same alert.
+
+## Capacity and batch alerts
+
+The general-purpose Eva pool has its own conservative memory request budget.
+The fleet-wide N+1 alert included the dedicated Sparks, whose two-node model
+is intentionally not able to fail over to the Evas. Per-host memory pressure
+alerts remain unchanged for all six nodes.
+
+The Eva budget uses the maximum of application and sequential-init requests,
+then adds running init requests for native sidecars. It can overestimate during
+startup and for small apps with larger sidecars. This is a planning signal,
+not proof that every workload fits after a host failure or a measurement of
+actual RAM use. Inspect placement, local storage and PDBs as well.
+
+`KubeJobFailed` still alerts for failed one-off jobs. For CronJobs it considers
+the most recently scheduled attempt, instead of paging indefinitely for
+retained failures after a later recovery. The schedule timestamp is checked
+because some charts delete successful Jobs immediately. Other standard job,
+node and memory-pressure alerts are retained.
