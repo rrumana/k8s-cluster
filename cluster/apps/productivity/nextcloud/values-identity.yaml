@@ -97,13 +97,20 @@ nextcloud:
       # OIDC-only image rebuilds do not trigger the image's core upgrade path.
       # Avoid silently rolling an installed app schema back to an older image.
       desired_oidc_version=$(php -r 'echo (string)simplexml_load_file("/usr/src/nextcloud/custom_apps/user_oidc/appinfo/info.xml")->version;')
-      installed_oidc_version=$(php /var/www/html/occ config:app:get user_oidc installed_version --default-value="0.0.0")
+      installed_oidc_version=$(php -r 'require "/var/www/html/lib/base.php"; echo \OCP\Server::get(\OCP\IConfig::class)->getAppValue("user_oidc", "installed_version", "0.0.0");')
       if php -r 'exit(version_compare($argv[1], $argv[2], ">") ? 0 : 1);' "$installed_oidc_version" "$desired_oidc_version"; then
         echo "The installed OIDC app is newer than the pinned image; rebuild the image before restarting" >&2
         exit 1
       fi
       if [ "$installed_oidc_version" != "$desired_oidc_version" ]; then
         rsync -rlD --delete /usr/src/nextcloud/custom_apps/user_oidc/ /var/www/html/custom_apps/user_oidc/
+      fi
+      # App Store package updates can leave an app schema upgrade pending,
+      # even when both the core and pinned OIDC versions already match.
+      # Finish it before loading provider-specific console commands. Also
+      # recover interrupted upgrades on restart after version.php was copied.
+      needs_upgrade=$(php -r 'require "/var/www/html/lib/base.php"; echo \OC_Util::needUpgrade(\OCP\Server::get(\OC\SystemConfig::class)) ? "yes" : "no";')
+      if [ "$needs_upgrade" = "yes" ]; then
         php /var/www/html/occ upgrade --no-interaction
       fi
       php /var/www/html/occ app:enable user_oidc
