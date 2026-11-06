@@ -199,6 +199,8 @@ gitea:
       ENABLED: true
       DEFAULT_ACTIONS_URL: github
       ARTIFACT_RETENTION_DAYS: 30
+      # Gitea 28 otherwise starts deleting completed runs after 400 days.
+      RUN_RETENTION_DAYS: 0
     indexer:
       ISSUE_INDEXER_TYPE: elasticsearch
       ISSUE_INDEXER_NAME: gitea_issues
