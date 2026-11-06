@@ -12,6 +12,7 @@ resources:
   - service.yaml
   - networkpolicy.yaml
   - vpa.yaml
+  - vpn-alerts.yaml
 
 labels:
   - pairs:
