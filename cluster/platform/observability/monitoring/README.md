@@ -39,11 +39,11 @@ Alertmanager uses STARTTLS on port 587 with certificate verification. Its
 egress policy permits DNS, the exact Mailgun hostname and Alertmanager gossip.
 The chosen address is `ryan.rumana@gmail.com`.
 
-The initial controlled test passed Alertmanager delivery and Gmail inbox
-receipt. Routing currently admits only `ClusterMaintenanceEmailTest` while
-maintenance and alert-noise review continue. Enable warning/critical routing
-after that review. Watchdog and InfoInhibitor remain discarded, and severity
-inhibition prevents duplicate lower-severity notifications for the same alert.
+The controlled test passed Alertmanager delivery and Gmail inbox receipt.
+Warnings and critical alerts now route to the administrator after the capacity
+and recovered-job alert review below. Watchdog and InfoInhibitor remain
+discarded, and severity inhibition prevents duplicate lower-severity
+notifications for the same alert.
 
 ## Capacity and batch alerts
 
