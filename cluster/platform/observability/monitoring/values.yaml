@@ -49,6 +49,8 @@ alertmanager:
     global: {}
     route:
       receiver: blackhole
+      # Override the chart's Watchdog route to its absent default null receiver.
+      routes: []
       group_by:
         - namespace
       group_wait: 30s

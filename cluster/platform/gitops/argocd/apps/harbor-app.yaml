@@ -21,7 +21,6 @@ spec:
     - repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
       targetRevision: main
       path: cluster/platform/registry/harbor
-      kustomize: {}
   destination:
     server: https://kubernetes.default.svc
     namespace: harbor

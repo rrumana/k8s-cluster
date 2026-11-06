@@ -24,7 +24,6 @@ spec:
     - repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
       targetRevision: main
       path: cluster/apps/productivity/nextcloud
-      kustomize: {}
 
   destination:
     server: https://kubernetes.default.svc

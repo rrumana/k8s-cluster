@@ -22,7 +22,6 @@ spec:
     - repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
       targetRevision: main
       path: cluster/apps/development/gitea
-      kustomize: {}
   destination:
     server: https://kubernetes.default.svc
     namespace: development

@@ -23,7 +23,6 @@ spec:
     - repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
       targetRevision: main
       path: cluster/platform/base/data/data-definitions/qdrant
-      kustomize: {}
   destination:
     server: https://kubernetes.default.svc
     namespace: databases
