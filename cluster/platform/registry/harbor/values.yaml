@@ -105,7 +105,7 @@ core:
   image:
     repository: docker.io/goharbor/harbor-core
     tag: "v2.15.4@sha256:7d2ba5304a729887cdec7cb222a82b500278423de230ae5150c386a6c332b112"
-  replicas: 0
+  replicas: 2
   resources:
     requests:
       cpu: 250m
@@ -118,7 +118,7 @@ jobservice:
   image:
     repository: docker.io/goharbor/harbor-jobservice
     tag: "v2.15.4@sha256:f143578ef30e2be5c48873298257ed0fca31545025958c534e536a06765d2b82"
-  replicas: 0
+  replicas: 1
   nodeSelector: *storageNodeSelector
   tolerations: *storageTolerations
   resources:
@@ -130,7 +130,7 @@ jobservice:
       memory: 1Gi
 
 registry:
-  replicas: 0
+  replicas: 1
   nodeSelector: *storageNodeSelector
   tolerations: *storageTolerations
   registry:
@@ -184,7 +184,7 @@ exporter:
   image:
     repository: docker.io/goharbor/harbor-exporter
     tag: "v2.15.4@sha256:9ffede33dc519b4be035596a72f00f354754a22a3769077731f81ee7d6852f4f"
-  replicas: 0
+  replicas: 1
   resources:
     requests:
       cpu: 50m
