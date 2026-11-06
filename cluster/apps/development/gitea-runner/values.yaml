@@ -40,8 +40,8 @@ statefulset:
   runner:
     registry: harbor.rcrumana.xyz
     repository: mirror/gitea/runner
-    tag: 2.0.1
-    digest: sha256:3acd61cdcfe5dc05dda0a66029af457ac2ff803b8ae95ab13701f22b1136903e
+    tag: 5.4.1
+    digest: sha256:a19f8dd10e66398e77429806e4fe10587cc7e9bade450f069cf5ad525d8a2b5d
     pullPolicy: IfNotPresent
     resources:
       requests:
@@ -75,7 +75,7 @@ statefulset:
         fetch_interval_max: 5s
         action_shallow_clone: true
         labels:
-          - "ubuntu-latest:docker://harbor.rcrumana.xyz/mirror/gitea/runner-images:ubuntu-latest@sha256:cd31050dc1563b8aef5ea7b8d6704301ef92d908faed98c97ec0f2d82f559041"
+          - "ubuntu-latest:docker://harbor.rcrumana.xyz/mirror/gitea/runner-images:ubuntu-latest@sha256:26ae250a43998ac3cd9b9ced06ec8d0e9cbeba234170149461435a07b79e52bf"
       cache:
         enabled: true
         dir: /data/cache
@@ -100,8 +100,8 @@ statefulset:
     uid: 1000
     registry: harbor.rcrumana.xyz
     repository: mirror/library/docker
-    tag: 29.5.2-dind-rootless
-    digest: sha256:dc9035ef22486e1acddcc01602d5b6302dfd73b1c353df7f724bd0537ad0df63
+    tag: 29.9.3-dind-rootless
+    digest: sha256:e3d0fa70055956693134873845b743bbe35b5199c68a52347032ae3e5dbac9a0
     pullPolicy: IfNotPresent
     extraArgs:
       - --data-root=/home/rootless/.local/share/docker/data

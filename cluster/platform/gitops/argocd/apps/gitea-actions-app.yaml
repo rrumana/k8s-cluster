@@ -11,7 +11,7 @@ spec:
     - repoURL: harbor.rcrumana.xyz/thirdparty-charts
       chart: actions
       # renovate: datasource=helm depName=actions registryUrl=https://dl.gitea.com/charts/
-      targetRevision: "0.1.2"
+      targetRevision: "0.1.3"
       helm:
         releaseName: gitea-actions
         valueFiles:
