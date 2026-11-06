@@ -7,8 +7,10 @@ Recommender history remains in existing VPA checkpoints.
 The admission controller has two replicas, a local cert-manager CA and serving
 certificate with automatic renewal, and a static webhook. It does not register
 or overwrite that webhook itself. Argo ignores only the injected CA bundle.
-The webhook fails open and matches pods explicitly labelled
-`autoscaling.rcrumana.xyz/vpa-managed: "true"`.
+The webhook fails open and matches an explicit allowlist of existing application
+labels in the productivity, web and databases namespaces. This scopes new-pod
+admission without forcing a deployment rollout merely to add an opt-in label.
+Only a matching, active VPA can change a pod; other VPAs remain Off.
 
 The updater uses the InPlace feature gate, respects disruption budgets, and has
 permission to patch `pods/resize`. It deliberately has **no pod eviction or

@@ -8,10 +8,20 @@ spec:
     kind: Deployment
     name: homepage
   updatePolicy:
-    updateMode: "Off"
+    updateMode: InPlace
   resourcePolicy:
     containerPolicies:
-      - containerName: "*"
-        controlledResources:
-          - cpu
-          - memory
+    - containerName: '*'
+      mode: 'Off'
+    - containerName: homepage
+      mode: Auto
+      controlledResources:
+      - cpu
+      - memory
+      controlledValues: RequestsOnly
+      minAllowed:
+        cpu: 50m
+        memory: 128Mi
+      maxAllowed:
+        cpu: 500m
+        memory: 512Mi

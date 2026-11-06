@@ -13,8 +13,14 @@ webhooks:
   matchPolicy: Equivalent
   timeoutSeconds: 3
   objectSelector:
-    matchLabels:
-      autoscaling.rcrumana.xyz/vpa-managed: 'true'
+    matchExpressions:
+    - key: app
+      operator: In
+      values:
+      - homepage
+      - homepage-client
+      - portfolio
+      - qdrant
   clientConfig:
     service:
       namespace: scheduling
@@ -31,3 +37,11 @@ webhooks:
     resources:
     - pods
     scope: Namespaced
+  namespaceSelector:
+    matchExpressions:
+    - key: kubernetes.io/metadata.name
+      operator: In
+      values:
+      - productivity
+      - web
+      - databases
