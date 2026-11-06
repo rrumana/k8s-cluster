@@ -1,0 +1,4 @@
+# GPU workers retain their existing swap policy and stay outside VPA resize.
+failSwapOn: false
+memorySwap:
+  swapBehavior: LimitedSwap
