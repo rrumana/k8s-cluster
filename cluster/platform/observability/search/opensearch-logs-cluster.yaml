@@ -14,6 +14,19 @@ spec:
     serviceAccount: opensearch-logs
     setVMMaxMapCount: true
     drainDataNodes: true
+    # Temporary native backup path before the operator/API and engine migration.
+    # Remove this PC client and startup plugin when the new operator provides
+    # the shared filesystem repository; retain the independent PC backup.
+    pluginsList:
+      - repository-s3
+    keystore:
+      - secret:
+          name: opensearch-maintenance-s3
+    additionalConfig:
+      s3.client.maintenance.endpoint: "192.168.1.10:19000"
+      s3.client.maintenance.protocol: http
+      s3.client.maintenance.region: us-east-1
+      s3.client.maintenance.path_style_access: "true"
   initHelper:
     image: harbor.rcrumana.xyz/mirror/library/busybox:1.38
     version: "1.36"
