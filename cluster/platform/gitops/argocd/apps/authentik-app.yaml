@@ -28,8 +28,9 @@ spec:
     namespace: identity
 
   syncPolicy:
-    # Intentionally manual until Vault data, private DNS, SMTP, and the
-    # invitation/passkey bootstrap checklist have been completed.
+    # Database migrations require verified backups and a deliberate sync.
+    automated:
+      enabled: false
     syncOptions:
       - CreateNamespace=true
     managedNamespaceMetadata:
