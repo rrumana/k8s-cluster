@@ -77,6 +77,8 @@ alertmanager:
         memory: 1Gi
 
 grafana:
+  # Quiesced for a consistent SQLite backup before the Grafana 13 rehearsal.
+  replicas: 0
   envFromSecret: opensearch-admin-credentials
   annotations:
     argocd.argoproj.io/sync-wave: "-30"
