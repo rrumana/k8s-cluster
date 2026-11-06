@@ -21,6 +21,9 @@ spec:
         app: elasticsearch
     spec:
       serviceAccountName: elasticsearch
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
       containers:
         - name: elasticsearch
           image: harbor.rcrumana.xyz/mirror/elasticsearch/elasticsearch:9.5.0
@@ -36,6 +39,8 @@ spec:
               value: "-Xms1g -Xmx1g"
             - name: network.host
               value: "0.0.0.0"
+            - name: path.repo
+              value: /usr/share/elasticsearch/snapshots
           ports:
             - name: http
               containerPort: 9200
@@ -44,6 +49,8 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /usr/share/elasticsearch/data
+            - name: snapshot-repository
+              mountPath: /usr/share/elasticsearch/snapshots
           readinessProbe:
             httpGet:
               path: /
@@ -71,3 +78,6 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: elasticsearch-data-critical
+        - name: snapshot-repository
+          persistentVolumeClaim:
+            claimName: elasticsearch-native-backups
