@@ -7,8 +7,8 @@ replicaCount: 2
 image:
   registry: harbor.rcrumana.xyz
   repository: mirror/gitea/gitea
-  tag: 1.27.0
-  digest: sha256:caa57d932c7b78eb19b638dc38fd7c2f5512d4f90d8369c680a73bebf1b1de28
+  tag: 1.27.3
+  digest: sha256:1c17ecaead42eb3b5391553d8708103a4beb0e86edf5b9ebc1eb269c318845f2
   pullPolicy: IfNotPresent
   rootless: true
 
