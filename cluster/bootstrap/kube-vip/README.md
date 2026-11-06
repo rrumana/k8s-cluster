@@ -64,6 +64,13 @@ is a read-only store symlink. The bridge reapplies scoped API/etcd rules after
 firewall start and reload. Import `../nixos/hybrid-control-plane-firewall.nix`
 into the recovered host configuration before removing that bridge.
 
+The firewall module and bridge also permit cluster-to-cluster packets marked
+by Cilium for its transparent proxy (`0x200/0xf00`) through the reverse-path
+and input filters. A packet trace on Eva 1 confirmed that strict reverse-path
+filtering dropped DNS replies before they reached that proxy. This exception
+keeps reverse-path checks for other traffic and leaves pod policies intact.
+The mark is defined in [Cilium 1.18.4's source](https://github.com/cilium/cilium/blob/v1.18.4/pkg/datapath/linux/linux_defaults/mark.go).
+
 Linkerd CNI also needs `nsenter` in containerd's `PATH`. The temporary service
 override is `../nodes/eva-1-containerd-override.conf`, installed under
 `/etc/systemd/system.control/containerd.service.d/90-cni-path.conf`. Its generated
