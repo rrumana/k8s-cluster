@@ -10,6 +10,15 @@ images:
     newTag: 1.27.1
 
 patches:
+  # Harbor's authentication service depends on PostgreSQL. A controller restart
+  # during primary switchover must be able to use its already-cached image.
+  - target:
+      kind: Deployment
+      name: cnpg-controller-manager
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: IfNotPresent
   - target:
       kind: Deployment
     patch: |-
