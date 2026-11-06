@@ -13,8 +13,8 @@ resources:
   limits:
     cpu: 200m
     memory: 256Mi
-# The policy selector filters the node informer and the utilization sample.
-# Eva 4 retains its storage reservation pending a general-placement decision.
+# The CronJob runs on a control host. The separate policy selector samples all
+# four Evas now that Eva 4 accepts general applications; Sparks stay excluded.
 nodeSelector:
   node-role.kubernetes.io/control-plane: ""
 cmdOptions:
@@ -25,7 +25,7 @@ tolerations:
     operator: Exists
     effect: NoSchedule
 deschedulerPolicy:
-  nodeSelector: node-role.kubernetes.io/control-plane
+  nodeSelector: homelab.rcrumana.xyz/node-plane=storage
   maxNoOfPodsToEvictPerNode: 1
   maxNoOfPodsToEvictPerNamespace: 1
   maxNoOfPodsToEvictTotal: 2

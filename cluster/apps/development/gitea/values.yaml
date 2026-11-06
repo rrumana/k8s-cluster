@@ -110,7 +110,7 @@ initContainers:
       memory: 512Mi
 
 nodeSelector:
-  node-role.kubernetes.io/control-plane: ""
+  homelab.rcrumana.xyz/node-plane: storage
 
 affinity:
   podAntiAffinity:

@@ -20,7 +20,7 @@ spec:
       serviceAccountName: llm-gateway
       terminationGracePeriodSeconds: 60
       nodeSelector:
-        node-role.kubernetes.io/control-plane: ""
+        homelab.rcrumana.xyz/node-plane: storage
       affinity:
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:

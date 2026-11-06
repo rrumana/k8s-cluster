@@ -67,15 +67,14 @@ Only the replicated homepage/portfolio application labels in productivity/web
 are eligible, with age at least 30 minutes, at least two replicas, a PDB and
 no PVC. Node-local and critical pods retain their default protections.
 
-The policy-level nodeSelector selects the three control-plane Evas, matching
-the current general-application placement rules; Eva 4 retains its storage/data
-reservation. Sparks are excluded from both metrics and evictions. In 0.36,
+The policy-level nodeSelector selects `homelab.rcrumana.xyz/node-plane=storage`,
+covering all four Evas after the approved removal of Eva 4's storage reservation. Sparks are excluded from both metrics and evictions. In 0.36,
 the source code applies this selector to the node informer and strategy input;
 the README table describing it as only a pre-eviction filter is stale. There
 is no --node-selector CLI flag in this version. A read-only dry run verified
-exactly Eva 1–3 were sampled and all application pod UIDs remained intact.
-Expand placement and the policy pool together if Eva 4 is later opened to
-general applications. Do not make an ineligible empty node drive evictions. Descheduler evicts; Kubernetes then
+exactly Eva 1–4 were sampled and all application pod UIDs remained intact.
+Placement and the policy pool were expanded together; the Sparks remain excluded.
+Do not make an ineligible empty node drive evictions. Descheduler evicts; Kubernetes then
 schedules a replacement. It does not move memory or guarantee a destination.
 
 Resource resizing and relocation solve different problems. VPA corrects the
