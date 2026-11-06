@@ -4,10 +4,23 @@ metadata:
   name: snapshot-controller
   namespace: kube-system
 spec:
+  strategy:
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   template:
     spec:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: snapshot-controller
       imagePullSecrets:
         - name: harbor-pull-creds
       containers:
         - name: snapshot-controller
-          image: harbor.rcrumana.xyz/mirror/sig-storage/snapshot-controller:v8.5.0
+          image: harbor.rcrumana.xyz/mirror/sig-storage/snapshot-controller:v8.6.0
