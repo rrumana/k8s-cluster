@@ -92,7 +92,10 @@ operator:
       maxSurge: 1
       maxUnavailable: 0
   tolerations:
-    - operator: Exists
+    - key: homelab.rcrumana.xyz/storage
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
   prometheus:
     enabled: true
 
@@ -108,13 +111,19 @@ hubble:
     nodeSelector:
       homelab.rcrumana.xyz/node-plane: storage
     tolerations:
-      - operator: Exists
+      - key: homelab.rcrumana.xyz/storage
+        operator: Equal
+        value: "true"
+        effect: NoSchedule
   ui:
     enabled: true
     nodeSelector:
       homelab.rcrumana.xyz/node-plane: storage
     tolerations:
-      - operator: Exists
+      - key: homelab.rcrumana.xyz/storage
+        operator: Equal
+        value: "true"
+        effect: NoSchedule
   metrics:
     enabled:
       - dns
