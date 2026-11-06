@@ -10,7 +10,7 @@ deploymentAnnotations:
 image:
   registry: harbor.rcrumana.xyz
   repository: apps-private/nextcloud
-  tag: "34.0.5-user_oidc-8.13.0@sha256:ae3e824b61f9712600fdaf2fe75c455943f98741f846b9152c3abab12ac8a243"
+  tag: "35.0.2-user_oidc-8.13.0@sha256:582645d8488042a695768639dba637d3ac14e10dbf8862c4e257b054ec561e7d"
 
 nextcloud:
   extraEnv:
