@@ -25,3 +25,10 @@ spec:
         - ports:
             - port: "587"
               protocol: TCP
+    # Authentik's scheduled version check was failing behind the egress policy.
+    - toFQDNs:
+        - matchName: version.goauthentik.io
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
