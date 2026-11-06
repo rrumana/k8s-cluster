@@ -9,13 +9,13 @@ spec:
     - name: arr-vpn
       rules:
         - alert: ArrVpnUnavailable
-          expr: max by (namespace, pod) (kube_pod_container_status_ready{namespace="media", container="gluetun", pod=~"arr-stack-.*"}) == 0
+          expr: max by (namespace, pod) (kube_pod_container_status_ready{namespace="media", container="pf-sync", pod=~"arr-stack-.*"}) == 0
           for: 5m
           labels:
             severity: warning
           annotations:
             summary: ARR's VPN has been unavailable for five minutes
-            description: "Gluetun in {{ $labels.namespace }}/{{ $labels.pod }} is not ready. Check VPN health and Proton server selection. The kill switch remains enabled, and UI Services retain their addresses for diagnostics."
+            description: "The active external connectivity probe in {{ $labels.namespace }}/{{ $labels.pod }} is failing. Check VPN health and Proton server selection. The kill switch remains enabled, and UI Services retain their addresses for diagnostics."
         - alert: ArrVpnMemoryKill
           expr: (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace="media", container="gluetun", pod=~"arr-stack-.*"}[15m])) > 0) and on (namespace, pod, container) (max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace="media", container="gluetun", reason="OOMKilled"}) == 1)
           labels:

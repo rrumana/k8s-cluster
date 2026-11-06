@@ -310,15 +310,6 @@ spec:
             - { name: dev-net-tun, mountPath: /dev/net/tun }
             - { name: gluetun, mountPath: /gluetun }
             - { name: pf-state, mountPath: /pf/state }
-          # Report a broken VPN without restarting the whole stack. UI
-          # Services publish unready addresses to preserve local diagnostics.
-          readinessProbe:
-            exec:
-              command: ["wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:9999/"]
-            initialDelaySeconds: 10
-            periodSeconds: 10
-            timeoutSeconds: 5
-            failureThreshold: 3
           resources:
             requests: { cpu: "200m", memory: "256Mi" }
             limits:   { cpu: "1", memory: "1Gi" }
@@ -327,6 +318,23 @@ spec:
           image: harbor.rcrumana.xyz/proxy-dockerhub/curlimages/curl:8.21.0
           imagePullPolicy: IfNotPresent
           command: ["/bin/sh","-c","/scripts/pf-sync.sh"]
+          # Gluetun retains its previous result during periodic checks and
+          # retries. This checks fresh external traffic through the VPN.
+          # UI Services retain their addresses while this probe is failing.
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -ec
+                - >-
+                  curl -4 -fsS --noproxy '*' --connect-timeout 2 --max-time 4
+                  -o /dev/null https://1.1.1.1/cdn-cgi/trace ||
+                  curl -4 -fsS --noproxy '*' --connect-timeout 2 --max-time 4
+                  -o /dev/null https://www.gstatic.com/generate_204
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 3
           env:
             - { name: PF_FILE, value: "/pf/state/forwarded_port" }
             - { name: QB_WEBUI_PORT, value: "8020" }
