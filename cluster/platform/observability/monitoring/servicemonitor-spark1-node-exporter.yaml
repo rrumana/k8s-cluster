@@ -1,0 +1,22 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: spark1-node-exporter
+  namespace: monitoring
+spec:
+  jobLabel: jobLabel
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: kube-prometheus-stack
+      app.kubernetes.io/name: prometheus-node-exporter
+  endpoints:
+    - port: http-metrics
+      scheme: http
+      params:
+        # The exporter goroutine dump confirms SystemCpufreq blocks on Spark 1.
+        # CPU utilization, memory, disk and network collectors still run.
+        exclude[]: [cpufreq]
+      relabelings:
+        - action: keep
+          sourceLabels: [__meta_kubernetes_pod_node_name]
+          regex: spark-1
