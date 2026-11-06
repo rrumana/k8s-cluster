@@ -1,0 +1,50 @@
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: vpa-selfsigned
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: vpa-webhook-ca
+spec:
+  isCA: true
+  commonName: vpa-webhook-ca
+  secretName: vpa-webhook-ca
+  duration: 87600h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: vpa-selfsigned
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: vpa-webhook-ca
+spec:
+  ca:
+    secretName: vpa-webhook-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: vpa-webhook-serving
+spec:
+  secretName: vpa-webhook-tls
+  duration: 2160h
+  renewBefore: 360h
+  dnsNames:
+  - vpa-webhook.scheduling.svc
+  - vpa-webhook.scheduling.svc.cluster.local
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    name: vpa-webhook-ca
+    kind: Issuer

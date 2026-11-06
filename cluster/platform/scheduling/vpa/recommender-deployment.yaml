@@ -14,25 +14,29 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: vpa-recommender
+      annotations:
+        linkerd.io/inject: disabled
     spec:
       serviceAccountName: vpa-recommender
       containers:
-        - name: recommender
-          image: harbor.rcrumana.xyz/mirror/autoscaling/vpa-recommender:1.7.1
-          imagePullPolicy: IfNotPresent
-          args:
-            - --v=4
-            - --stderrthreshold=info
-            - --pod-recommendation-min-cpu-millicores=15
-            - --pod-recommendation-min-memory-mb=100
-            - --storage=checkpoint
-            - --checkpoints-gc-interval=1h
-            - --kube-api-qps=100
-            - --kube-api-burst=100
-          resources:
-            requests:
-              cpu: 50m
-              memory: 512Mi
-            limits:
-              cpu: 500m
-              memory: 1Gi
+      - name: recommender
+        image: harbor.rcrumana.xyz/mirror/autoscaling/vpa-recommender:1.8.1
+        imagePullPolicy: IfNotPresent
+        args:
+        - --v=4
+        - --stderrthreshold=info
+        - --pod-recommendation-min-cpu-millicores=15
+        - --pod-recommendation-min-memory-mb=100
+        - --storage=checkpoint
+        - --checkpoints-gc-interval=1h
+        - --kube-api-qps=100
+        - --kube-api-burst=100
+        resources:
+          requests:
+            cpu: 50m
+            memory: 512Mi
+          limits:
+            cpu: 500m
+            memory: 1Gi
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ''

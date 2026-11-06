@@ -4,23 +4,27 @@ metadata:
   name: vpa
   namespace: argocd
   annotations:
-    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/sync-wave: '0'
 spec:
   project: default
-
   source:
     repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
     targetRevision: main
     path: cluster/platform/scheduling/vpa
-
   destination:
     server: https://kubernetes.default.svc
     namespace: scheduling
-
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
     syncOptions:
-      - CreateNamespace=true
-      - ServerSideApply=true
+    - CreateNamespace=true
+    - ServerSideApply=true
+    - RespectIgnoreDifferences=true
+  ignoreDifferences:
+  - group: admissionregistration.k8s.io
+    kind: MutatingWebhookConfiguration
+    name: vpa-webhook-config
+    jqPathExpressions:
+    - .webhooks[].clientConfig.caBundle
