@@ -37,7 +37,17 @@ proxy:
   image:
     name: harbor.rcrumana.xyz/mirror/linkerd/proxy
 
-controllerReplicas: 3
+controllerReplicas: 2
+enablePodAntiAffinity: true
+enablePodDisruptionBudget: true
+# Two replicas on distinct Evas; allow a rolling update without a fourth host.
+deploymentStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 0
+    maxUnavailable: 1
+nodeSelector:
+  node-role.kubernetes.io/control-plane: ""
 
 # During initial bring-up, Linkerd pods can be created before the CNI chain is
 # fully installed on every node. Increasing the timeout reduces noisy crashloop
