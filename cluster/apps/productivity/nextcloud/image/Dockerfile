@@ -1,8 +1,8 @@
-ARG NEXTCLOUD_IMAGE=harbor.rcrumana.xyz/mirror/library/nextcloud:33.0.0-apache@sha256:ce6282022fc52a28315b9d4bf18820d847aa2a4b8394dfe4039c8a4220b4b08c
+ARG NEXTCLOUD_IMAGE=harbor.rcrumana.xyz/mirror/library/nextcloud:33.0.10-apache@sha256:1a18e5248b836a2f925ce553bd28d7dd69b0205632372f4c506356342182be8e
 
-FROM alpine:3.23 AS user-oidc
-ARG USER_OIDC_VERSION=8.10.1
-ARG USER_OIDC_SHA256=49ced1fe192302f4540b869438b6ccb9ca0d69b717b76ed7075a70aa5cf666fd
+FROM --platform=$BUILDPLATFORM harbor.rcrumana.xyz/mirror/library/alpine:3.24.4@sha256:93b41ef40b1677fce8fcc64ff4af09daddfacf5040afde618bc46c1e2d1cc7d4 AS user-oidc
+ARG USER_OIDC_VERSION=8.13.0
+ARG USER_OIDC_SHA256=6f13fa0477144a6812d8648626c64cee91807d1d0b60ca41424543086b9e2775
 RUN apk add --no-cache ca-certificates curl \
     && curl --fail --location --show-error \
       "https://github.com/nextcloud-releases/user_oidc/releases/download/v${USER_OIDC_VERSION}/user_oidc-v${USER_OIDC_VERSION}.tar.gz" \
