@@ -101,8 +101,7 @@ blueprints:
     - authentik-blueprints
 
 server:
-  # Maintenance: stop old binaries before the rehearsed database migration.
-  replicas: 0
+  replicas: 2
   serviceAccountName: authentik
   automountServiceAccountToken: false
 
@@ -157,12 +156,12 @@ server:
           - auth.rcrumana.xyz
 
 worker:
-  replicas: 0
+  replicas: 2
   # Mounted ConfigMap updates can race discovery across workers. Roll workers
   # through GitOps after updating blueprints so startup discovery reads the
   # current files; keep the serving tier running.
   podAnnotations:
-    identity.rcrumana.xyz/blueprints-revision: "2026-09-18-admin-forward-auth-2"
+    identity.rcrumana.xyz/blueprints-revision: "2026-11-06-2026.8-schema"
   serviceAccountName: authentik
   automountServiceAccountToken: false
 
