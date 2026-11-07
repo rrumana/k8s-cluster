@@ -209,3 +209,8 @@ provides global upload/download rates and the actual total peer connections;
 the completed-filter torrent endpoint preserves the old Seed count, renamed
 Torrents. CSS orders the four fields Upload, Download, Torrents, Connections.
 No new credentials or authentication exceptions are introduced.
+
+Harbor's status dot probes the core API's Kubernetes readiness path,
+`/api/v2.0/ping`. Grafana's probes `/api/health`, including its database check.
+These use internal Services; Harbor's unavailable-component counter remains the
+separate aggregate dependency view.

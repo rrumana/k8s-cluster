@@ -478,6 +478,7 @@ data:
               version: 2
               fields: ["users", "loginsLast24H", "failedLoginsLast24H", "authorizationsLast24H"]
         - Grafana:
+            siteMonitor: http://kube-prometheus-stack-grafana.monitoring.svc.cluster.local/api/health
             icon: grafana.png
             href: https://grafana.rcrumana.xyz
             description: Metrics and log dashboards
@@ -586,6 +587,7 @@ data:
                     options:
                       maximumFractionDigits: 0
         - Harbor:
+            siteMonitor: http://harbor-core.harbor.svc.cluster.local/api/v2.0/ping
             icon: harbor.png
             href: https://harbor.rcrumana.xyz
             description: Container registry
