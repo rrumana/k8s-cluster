@@ -110,8 +110,29 @@ unlimited. These limits may reduce peer breadth and slow discovery after a
 restart, so throughput should be assessed alongside connection stability.
 
 The initial application update changed qBittorrent 5.2.3/libtorrent 2.0.13 to
-5.3.0/2.1.2; Gluetun's pinned 3.41.3 image did not change. This records a real
-software change, but does not establish which change triggered the outage.
+5.3.0/2.1.2; Gluetun's pinned 3.41.3 image did not change. The pre-upgrade
+configuration backup confirms that announcing to every tracker and the 150/s
+connection setting already existed. The upgrade did not flip those settings.
+
+Libtorrent 2.1 [introduced WebTorrent](https://github.com/arvidn/libtorrent/blob/v2.1.2/ChangeLog).
+A consistent SQLite backup and the running API both show a WebSocket tracker on
+760 torrents. The new binary includes libdatachannel/WebRTC code. An isolated
+comparison with five identical, synthetic WebSocket-tracker torrents settled at
+one UDP socket on 5.2.3/2.0.13 and 51 on 5.3.0/2.1.2. Both canaries denied all
+outside egress and used a documentation-only STUN destination. No production
+credentials, torrent metadata, or data volumes were used. This establishes a
+new source of UDP negotiation activity even before an external tracker can be
+reached. In production, normal tracker fallback reduced an observed burst of
+about 1,800 UDP sockets to four. It is a strong candidate for triggering the
+VPN instability; the precise provider/path failure mechanism remains unproven.
+The comparison and its cleanup receipts are retained on the personal PC.
+A second isolated test used the same new image and five torrents with a working
+local UDP tracker ahead of a WebSocket tracker. With the 400/20/20 limits held
+constant, announce-to-all produced 52 UDP sockets; normal fallback produced two.
+Both cases successfully contacted the UDP tracker. This verifies that the
+tracker policy targets the reproduced behavior. It avoids unnecessary WebTorrent
+negotiation when a normal tracker works; it is not a global WebTorrent disable.
+
 The upstream [adapter-recovery issue](https://github.com/qbittorrent/qBittorrent/issues/21288)
 and still-open [recovery proposal](https://github.com/qbittorrent/qBittorrent/pull/24992)
 match the separate symptom of a healthy returning VPN requiring a manual
@@ -139,3 +160,16 @@ removed afterwards. A consistent SQLite resume backup passed `integrity_check`
 on the personal PC before the production rollout. Private captures and rollback
 settings are retained under
 `~/cluster-migration-state/arr-investigation-20261107` on that PC.
+
+The closing 30-minute observation contained 180 samples and 360 successful fresh
+HTTPS probes, with no health-triggered VPN restart or tunnel identity change.
+Uploads peaked at 105.8 MB/s, with 128.9 GB uploaded since the replacement pod
+started. Argo reported ARR Synced/Healthy and all nine containers were Ready.
+All original torrent hashes remained present. Sonarr, Radarr, Lidarr and
+Prowlarr reported no health issues after refreshed checks. All download-client
+checks and Prowlarr indexer connection tests passed. The earlier SubsPlease
+movie and Nyaa music category tests still returned no matching results; these
+also occurred in the earlier November 6 baseline and were not changed here.
+All six LAN UI routes passed TLS and returned expected login redirects. These
+checks do not constitute a human login or an external test of the direct-WAN
+route. Longer operation is needed to establish sustained stability.
