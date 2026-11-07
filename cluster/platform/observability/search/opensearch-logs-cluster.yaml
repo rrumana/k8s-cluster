@@ -16,6 +16,9 @@ spec:
     # Data lives on retained PVCs. Restart one replica at a time and recover
     # its local shards instead of evacuating and refilling the full node.
     drainDataNodes: false
+    # Explicit empty lists clear fields inherited during API migration.
+    pluginsList: []
+    keystore: []
     # Shared native repository needs no downloaded startup plugin. This
     # repository is on Ceph and does not replace the independent PC backup.
     podSecurityContext:
