@@ -44,8 +44,9 @@ repository working directories remain ephemeral. The cache reduces repeated
 registry lookups between scheduled runs. It does not bypass upstream anonymous
 pull quotas, and a completed Kubernetes Job alone is not evidence of a complete
 dependency scan: inspect Renovate's repository result for external-host errors.
-Jobs have a 30-minute deadline and no Kubernetes API token. Return the temporary
-15-minute backlog schedule to daily after the backlog is resolved.
+Jobs have a 30-minute deadline and no Kubernetes API token. Discovery runs daily
+at 09:15 America/Los_Angeles; the promoter checks reviewable changes every
+30 minutes. Neither schedule merges dependency updates automatically.
 
 Inspect `automation/renovate` and `automation/renovate-promoter` jobs after a
 credential or platform change. Validate a Gitea dry run before the first live
