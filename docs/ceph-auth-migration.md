@@ -84,3 +84,31 @@ was removed; its old RADOS namespace data was preserved.
 `ceph-nfs-bulk` namespace. This avoids an installed Rook/Ceph integration
 problem where a fresh serialized CephNFS omitted the `rados` field and the
 NFS manager raised `KeyError: rados`. This does not move the export.
+
+Final policy is `allowedCiphers: [aes256k]`, CSI generation 2 with
+`keepPriorKeyCountMax: 0`, and mirror-peer generation 2. All 27 remaining
+identities use AES256K. Ceph reported `HEALTH_OK` with no muted checks; all
+12 OSDs remained up/in and all 417 PGs were clean (normal scrubbing is allowed).
+The resolved checks were `AUTH_INSECURE_CLIENT_KEY_TYPE`,
+`AUTH_INSECURE_KEYS_ALLOWED` and `AUTH_INSECURE_KEYS_CREATABLE`.
+
+After enforcing the policy, fresh RBD/CephFS write-and-sync canaries passed on
+both hardware types, and a fresh live NFS mount passed read/write/sync. All
+scratch Jobs, PVCs, PVs, the isolated CephNFS and scratch subvolume were removed.
+The NFS restart recovered the pre-existing test mount after about 38 seconds,
+including normal server grace/reclaim. No OSD restart or data rebalance was
+needed. Every Argo application was Healthy, including `rook-ceph-cluster`;
+all six nodes were Ready and schedulable, all five PostgreSQL clusters had
+three ready instances, and all three Vault replicas were unsealed.
+
+Private final auth/Secret/export backups are beside the pre-migration backups.
+Fresh verified etcd and Vault snapshots are on the personal PC under
+`~/cluster-migration-state/post-ceph-auth-recovery-20261107`; the etcd snapshot
+is also retained privately on Eva 1. Prefer these matching final credentials
+and snapshots for recovery. Earlier verified backups are retained as requested.
+
+A separate installed-version management-display quirk remains: `ceph nfs
+cluster info` may try to resolve Rook's `IP/hostname` host address as DNS.
+This does not affect the stable NFS service, export management or tested mounts.
+Do not alter node addresses or patch a running manager merely to hide it;
+track an upstream Rook/Ceph compatibility fix separately.
