@@ -206,13 +206,34 @@ data:
                 description: Primary torrent client
                 namespace: media
                 podSelector: app=arr-stack
-                widget:
-                  type: qbittorrent
-                  url: http://qbit.media.svc.cluster.local
-                  username: "{{HOMEPAGE_VAR_QBIT_USERNAME}}"
-                  password: "{{HOMEPAGE_VAR_QBIT_PASSWORD}}"
-                  enableLeechProgress: false
-                  fields: ["leech", "download", "seed", "upload"]
+                widgets:
+                  # qBittorrent 5.2+ accepts the existing credentials via Basic auth.
+                  - type: customapi
+                    url: http://qbit.media.svc.cluster.local/api/v2/sync/maindata
+                    username: "{{HOMEPAGE_VAR_QBIT_USERNAME}}"
+                    password: "{{HOMEPAGE_VAR_QBIT_PASSWORD}}"
+                    refreshInterval: 10000
+                    mappings:
+                      - field: server_state.up_info_speed
+                        label: Upload
+                        format: bytes
+                        suffix: /s
+                      - field: server_state.dl_info_speed
+                        label: Download
+                        format: bytes
+                        suffix: /s
+                      - field: server_state.total_peer_connections
+                        label: Connections
+                        format: number
+                  # Preserve the native Seed semantics: completed torrents, renamed.
+                  - type: customapi
+                    url: http://qbit.media.svc.cluster.local/api/v2/torrents/info?filter=completed
+                    username: "{{HOMEPAGE_VAR_QBIT_USERNAME}}"
+                    password: "{{HOMEPAGE_VAR_QBIT_PASSWORD}}"
+                    refreshInterval: 10000
+                    mappings:
+                      - label: Torrents
+                        format: size
 
     - Services:
         - Jellyfin:

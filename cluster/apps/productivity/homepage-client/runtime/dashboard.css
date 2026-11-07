@@ -72,8 +72,15 @@
 .services-list:has(> #media-sonarr) > .service { min-width: 0; }
 #media-qbit { grid-column: 1 / -1; }
 #media-qbit .service-card { border-color: rgb(var(--dashboard-accent) / 0.42) !important; }
-#media-qbit .service-block:nth-child(odd) { flex: 0.8; }
-#media-qbit .service-block:nth-child(even) { flex: 1.4; }
+/* Two native Custom API widgets form one ordered four-field row. */
+#media-qbit .service-card { display: grid; grid-template-columns: 1.4fr 1.4fr 0.8fr 0.9fr; gap: 14px 10px; }
+#media-qbit .service-title { grid-column: 1 / -1; }
+#media-qbit .service-container { display: contents; }
+#media-qbit .service-block { min-height: 48px; grid-row: 2; }
+#media-qbit .service-container:nth-child(1 of .service-container) > .service-block:nth-child(1) { grid-column: 1; }
+#media-qbit .service-container:nth-child(1 of .service-container) > .service-block:nth-child(2) { grid-column: 2; }
+#media-qbit .service-container:nth-child(1 of .service-container) > .service-block:nth-child(3) { grid-column: 4; }
+#media-qbit .service-container:nth-child(2 of .service-container) > .service-block { grid-column: 3; }
 /* The calendar frame can grow; summary cards keep their natural heights. */
 @media (min-width: 768px) {
   .services-group.subgroup:has(#release-calendar) > div,
@@ -138,3 +145,6 @@ html, body, #__next { background-color: rgb(13 20 21) !important; }
 #information-widgets { border-color: rgb(var(--dashboard-accent) / 0.35) !important; }
 #cluster-notices .service-card { border-left: 2px solid rgb(var(--dashboard-accent) / 0.65) !important; }
 #footer::after { background: rgb(var(--dashboard-accent) / 0.65) !important; }
+
+#media-qbit .service-card[data-metrics-state="unavailable"] > .service-container::after { inset: auto 16px 16px; height: 48px; }
+#media-qbit .service-card[data-metrics-state="unavailable"] > .service-container:nth-child(2 of .service-container)::after { display: none; }

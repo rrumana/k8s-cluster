@@ -18,7 +18,7 @@ spec:
   template:
     metadata:
       annotations:
-        homepage.rcrumana.xyz/config-revision: "2026-11-06-carbon-jade-media"
+        homepage.rcrumana.xyz/config-revision: "2026-11-06-qbit-connections"
         linkerd.io/inject: enabled
       labels:
         app: homepage-client

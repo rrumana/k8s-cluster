@@ -202,3 +202,10 @@ only the dashboard display. qBittorrent uses its natural summary height and
 keeps four counters in one row, with wider rate columns. The calendar frame can
 grow to meet the media panel; qBittorrent is no longer stretched to fill it.
 Prowlarr is removed from the dashboard; its service remains unchanged.
+
+The torrent summary uses two native Custom API widgets with the existing
+username/password via qBittorrent 5.2+'s Basic auth. The main-data endpoint
+provides global upload/download rates and the actual total peer connections;
+the completed-filter torrent endpoint preserves the old Seed count, renamed
+Torrents. CSS orders the four fields Upload, Download, Torrents, Connections.
+No new credentials or authentication exceptions are introduced.
