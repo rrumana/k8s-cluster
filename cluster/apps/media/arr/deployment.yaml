@@ -341,10 +341,10 @@ spec:
             # Temporarily disabled for live qBittorrent performance testing.
             # Port forwarding and interface reconciliation remain enabled.
             - { name: QB_RECONCILE_PERFORMANCE, value: "false" }
-            # Limit connection bursts independently of the bandwidth allowance.
-            - { name: QB_CONNECTION_LIMIT, value: "400" }
-            - { name: QB_CONNECTION_SPEED, value: "20" }
-            - { name: QB_HTTP_ANNOUNCES, value: "20" }
+            # Preserve the owner's original seeding connection policy.
+            - { name: QB_CONNECTION_LIMIT, value: "1000" }
+            - { name: QB_CONNECTION_SPEED, value: "150" }
+            - { name: QB_HTTP_ANNOUNCES, value: "50" }
             - { name: QB_GLOBAL_UPLOAD_SLOTS, value: "128" }
             - { name: QB_UPLOAD_SLOTS_PER_TORRENT, value: "8" }
             - { name: QB_DISK_IO_TYPE, value: "3" }

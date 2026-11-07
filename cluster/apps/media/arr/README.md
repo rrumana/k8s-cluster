@@ -105,9 +105,11 @@ large tracker set. Both fan-out options are now false, restoring normal
 multi-tracker fallback without deleting trackers or changing torrent queues.
 Local peer discovery is off for the VPN-bound client. Peer exchange remains
 available and DHT remains in its previous disabled state. The 400/20/20 limits
-remain a conservative startup policy; bandwidth limits remain unchanged at
-unlimited. These limits may reduce peer breadth and slow discovery after a
-restart, so throughput should be assessed alongside connection stability.
+were used for the initial observation, but were not independently established
+as necessary after the tracker fix. The performance follow-up restores the
+owner's original 1,000 peer connections, 150 outgoing connections/s, and 50
+concurrent HTTP announces. Bandwidth limits remain unlimited. Tracker fallback
+and verified adapter recovery remain enabled.
 
 The initial application update changed qBittorrent 5.2.3/libtorrent 2.0.13 to
 5.3.0/2.1.2; Gluetun's pinned 3.41.3 image did not change. The pre-upgrade

@@ -202,13 +202,13 @@ class PortSyncRecovery(unittest.TestCase):
                                  [{"port": 60388}] * 2)
         self.assertEqual(self.bindings(calls), [(0, "lo", 0), (2, "tun0", 60388)])
 
-    def test_http_204_login_and_conservative_tracker_startup_policy(self):
+    def test_http_204_login_and_original_limits_with_tracker_fallback(self):
         calls = self.run_scenario([{"port": 60388, "login_204": True}] * 3)
         self.assertEqual(self.bindings(calls), [(0, "lo", 0), (1, "tun0", 60388)])
         policy = next(c["prefs"] for c in calls if "max_connec" in c["prefs"])
-        self.assertEqual(policy["max_connec"], 400)
-        self.assertEqual(policy["connection_speed"], 20)
-        self.assertEqual(policy["max_concurrent_http_announces"], 20)
+        self.assertEqual(policy["max_connec"], 1000)
+        self.assertEqual(policy["connection_speed"], 150)
+        self.assertEqual(policy["max_concurrent_http_announces"], 50)
         self.assertFalse(policy["announce_to_all_tiers"])
         self.assertFalse(policy["announce_to_all_trackers"])
         self.assertFalse(policy["lsd"])
