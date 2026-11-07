@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opensearch-native-backups
+  annotations:
+    argocd.argoproj.io/sync-wave: "-40"
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: cephfs-replicated
+  resources:
+    requests:
+      storage: 256Gi

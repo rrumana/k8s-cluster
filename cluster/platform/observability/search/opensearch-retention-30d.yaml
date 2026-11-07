@@ -1,5 +1,5 @@
 ---
-apiVersion: opensearch.opster.io/v1
+apiVersion: opensearch.org/v1
 kind: OpenSearchISMPolicy
 metadata:
   name: logs-retention-30d-v1
@@ -33,7 +33,7 @@ spec:
         delay: 1m
       delete: {}
 ---
-apiVersion: opensearch.opster.io/v1
+apiVersion: opensearch.org/v1
 kind: OpenSearchISMPolicy
 metadata:
   name: security-audit-retention-30d-v1
@@ -67,7 +67,7 @@ spec:
         delay: 1m
       delete: {}
 ---
-apiVersion: opensearch.opster.io/v1
+apiVersion: opensearch.org/v1
 kind: OpenSearchISMPolicy
 metadata:
   name: top-queries-retention-30d-v1

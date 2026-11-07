@@ -1,4 +1,4 @@
-apiVersion: opensearch.opster.io/v1
+apiVersion: opensearch.org/v1
 kind: OpenSearchCluster
 metadata:
   name: opensearch-logs
@@ -8,34 +8,39 @@ spec:
     smartScaler: true
   general:
     serviceName: opensearch-logs
-    version: "3.4.0"
-    image: harbor.rcrumana.xyz/mirror/opensearchproject/opensearch:3.4.0
+    version: "3.9.0"
+    image: harbor.rcrumana.xyz/mirror/opensearchproject/opensearch:3.9.0@sha256:3b55f6b6249cfdb92b52ee59adc8a266203ba9ef9f5d82544fad6f1af2f3609e
     vendor: Opensearch
     serviceAccount: opensearch-logs
     setVMMaxMapCount: true
     # Data lives on retained PVCs. Restart one replica at a time and recover
     # its local shards instead of evacuating and refilling the full node.
     drainDataNodes: false
-    # Temporary native backup path before the operator/API and engine migration.
-    # Remove this PC client and startup plugin when the new operator provides
-    # the shared filesystem repository; retain the independent PC backup.
-    pluginsList:
-      - repository-s3
-    keystore:
-      - secret:
-          name: opensearch-maintenance-s3
+    # Shared native repository needs no downloaded startup plugin. This
+    # repository is on Ceph and does not replace the independent PC backup.
+    podSecurityContext:
+      fsGroup: 1000
+      fsGroupChangePolicy: OnRootMismatch
+    additionalVolumes:
+      - name: native-snapshots
+        path: /mnt/snapshots
+        persistentVolumeClaim:
+          claimName: opensearch-native-backups
     additionalConfig:
-      s3.client.maintenance.endpoint: "192.168.1.10:19000"
-      s3.client.maintenance.protocol: http
-      s3.client.maintenance.region: us-east-1
-      s3.client.maintenance.path_style_access: "true"
+      path.repo: /mnt/snapshots
+    snapshotRepositories:
+      - name: ceph-native
+        type: fs
+        settings:
+          location: /mnt/snapshots
+          compress: "true"
   initHelper:
     image: harbor.rcrumana.xyz/mirror/library/busybox:1.38
     version: "1.36"
   dashboards:
     enable: false
     replicas: 1
-    version: "3.4.0"
+    version: "3.9.0"
   security:
     tls:
       transport:
@@ -70,13 +75,6 @@ spec:
           requiredDuringSchedulingIgnoredDuringExecution:
             - labelSelector:
                 matchLabels:
-                  opster.io/opensearch-cluster: opensearch-logs
-                  opster.io/opensearch-nodepool: logs-app-replicated
-              topologyKey: kubernetes.io/hostname
-            # During the operator 3 API migration, old and new pod labels can
-            # coexist. Both terms enforce one search replica per host.
-            - labelSelector:
-                matchLabels:
                   opensearch.org/opensearch-cluster: opensearch-logs
                   opensearch.org/opensearch-nodepool: logs-app-replicated
               topologyKey: kubernetes.io/hostname
@@ -86,8 +84,8 @@ spec:
           whenUnsatisfiable: DoNotSchedule
           labelSelector:
             matchLabels:
-              opster.io/opensearch-cluster: opensearch-logs
-              opster.io/opensearch-nodepool: logs-app-replicated
+              opensearch.org/opensearch-cluster: opensearch-logs
+              opensearch.org/opensearch-nodepool: logs-app-replicated
       resources:
         requests:
           cpu: "1"

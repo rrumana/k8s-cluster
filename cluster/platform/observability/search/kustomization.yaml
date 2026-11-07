@@ -4,6 +4,7 @@ kind: Kustomization
 namespace: search
 
 resources:
+  - native-backup-pvc.yaml
   - opensearch-logs-cluster.yaml
   - data-prepper-configmap.yaml
   - data-prepper-deployment.yaml
