@@ -54,7 +54,7 @@ data:
         columns: 4
       Infrastructure:
         style: row
-        columns: 3
+        columns: 4
       Nodes:
         style: row
         columns: 3
@@ -159,6 +159,11 @@ data:
                 href: https://jellyseerr.rcrumana.xyz
                 namespace: media
                 podSelector: app=arr-stack
+                widget:
+                  type: seerr
+                  url: http://jellyseerr.media.svc.cluster.local
+                  key: "{{HOMEPAGE_VAR_JELLYSEERR_API_KEY}}"
+                  fields: [pending, approved]
             - Sonarr:
                 id: media-sonarr
                 icon: sonarr.png
@@ -169,9 +174,8 @@ data:
                   type: sonarr
                   url: http://sonarr.media.svc.cluster.local
                   key: "{{HOMEPAGE_VAR_SONARR_API_KEY}}"
-                  enableQueue: true
-                  fields: []
-                  hideErrors: true
+                  enableQueue: false
+                  fields: [series, wanted, queued]
             - Radarr:
                 id: media-radarr
                 icon: radarr.png
@@ -182,9 +186,8 @@ data:
                   type: radarr
                   url: http://radarr.media.svc.cluster.local
                   key: "{{HOMEPAGE_VAR_RADARR_API_KEY}}"
-                  enableQueue: true
-                  fields: []
-                  hideErrors: true
+                  enableQueue: false
+                  fields: [movies, wanted, queued]
             - Lidarr:
                 id: media-lidarr
                 icon: lidarr.png
@@ -195,20 +198,7 @@ data:
                   type: lidarr
                   url: http://lidarr.media.svc.cluster.local
                   key: "{{HOMEPAGE_VAR_LIDARR_API_KEY}}"
-                  fields: []
-                  hideErrors: true
-            - Prowlarr:
-                id: media-prowlarr
-                icon: prowlarr.png
-                href: https://prowlarr.rcrumana.xyz
-                namespace: media
-                podSelector: app=arr-stack
-                widget:
-                  type: prowlarr
-                  url: http://prowlarr.media.svc.cluster.local
-                  key: "{{HOMEPAGE_VAR_PROWLARR_API_KEY}}"
-                  fields: []
-                  hideErrors: true
+                  fields: [artists, wanted, queued]
             - qBittorrent:
                 id: media-qbit
                 icon: qbittorrent.png
@@ -221,8 +211,7 @@ data:
                   url: http://qbit.media.svc.cluster.local
                   username: "{{HOMEPAGE_VAR_QBIT_USERNAME}}"
                   password: "{{HOMEPAGE_VAR_QBIT_PASSWORD}}"
-                  enableLeechProgress: true
-                  enableLeechSize: true
+                  enableLeechProgress: false
                   fields: ["leech", "download", "seed", "upload"]
 
     - Services:
@@ -431,6 +420,56 @@ data:
                   format: number
 
     - Infrastructure:
+        - Argo CD:
+            icon: argo-cd.png
+            href: https://argocd.rcrumana.xyz
+            description: GitOps control plane
+            namespace: argocd
+            app: argocd-server
+            widget:
+              type: argocd
+              url: http://argocd-server.argocd.svc.cluster.local
+              key: "{{HOMEPAGE_VAR_ARGOCD_TOKEN}}"
+              fields: ["apps", "synced", "healthy"]
+        - OPNsense:
+            icon: opnsense.png
+            href: https://router.rcrumana.xyz
+            siteMonitor: https://router.rcrumana.xyz
+            description: Router and firewall
+            widget:
+              type: opnsense
+              url: https://router.rcrumana.xyz
+              username: "{{HOMEPAGE_VAR_OPNSENSE_KEY}}"
+              password: "{{HOMEPAGE_VAR_OPNSENSE_SECRET}}"
+              wan: "{{HOMEPAGE_VAR_OPNSENSE_WAN}}"
+              fields: ["cpu", "wanUpload", "wanDownload"]
+        - Authentik:
+            icon: authentik.png
+            href: https://auth.rcrumana.xyz/if/admin/
+            description: Identity and access management
+            namespace: identity
+            podSelector: app.kubernetes.io/component=server
+            app: authentik
+            widget:
+              type: authentik
+              url: http://authentik-server.identity.svc.cluster.local
+              key: "{{HOMEPAGE_VAR_AUTHENTIK_API_KEY}}"
+              version: 2
+              fields: ["users", "loginsLast24H", "failedLoginsLast24H", "authorizationsLast24H"]
+        - Grafana:
+            icon: grafana.png
+            href: https://grafana.rcrumana.xyz
+            description: Metrics and log dashboards
+            namespace: monitoring
+            podSelector: app.kubernetes.io/name=grafana
+            widget:
+              type: grafana
+              version: 2
+              alerts: grafana
+              url: http://kube-prometheus-stack-grafana.monitoring.svc.cluster.local
+              username: "{{HOMEPAGE_VAR_GRAFANA_USERNAME}}"
+              password: "{{HOMEPAGE_VAR_GRAFANA_PASSWORD}}"
+              fields: ["dashboards", "datasources", "totalalerts", "alertstriggered"]
         - Ceph:
             icon: ceph.png
             href: https://ceph.rcrumana.xyz
@@ -480,42 +519,6 @@ data:
                   scale: 100
                   options:
                     maximumFractionDigits: 0
-        - OPNsense:
-            icon: opnsense.png
-            href: https://router.rcrumana.xyz
-            siteMonitor: https://router.rcrumana.xyz
-            description: Router and firewall
-            widget:
-              type: opnsense
-              url: https://router.rcrumana.xyz
-              username: "{{HOMEPAGE_VAR_OPNSENSE_KEY}}"
-              password: "{{HOMEPAGE_VAR_OPNSENSE_SECRET}}"
-              wan: "{{HOMEPAGE_VAR_OPNSENSE_WAN}}"
-              fields: ["cpu", "wanUpload", "wanDownload"]
-        - Argo CD:
-            icon: argo-cd.png
-            href: https://argocd.rcrumana.xyz
-            description: GitOps control plane
-            namespace: argocd
-            app: argocd-server
-            widget:
-              type: argocd
-              url: http://argocd-server.argocd.svc.cluster.local
-              key: "{{HOMEPAGE_VAR_ARGOCD_TOKEN}}"
-              fields: ["apps", "synced", "healthy"]
-        - Authentik:
-            icon: authentik.png
-            href: https://auth.rcrumana.xyz/if/admin/
-            description: Identity and access management
-            namespace: identity
-            podSelector: app.kubernetes.io/component=server
-            app: authentik
-            widget:
-              type: authentik
-              url: http://authentik-server.identity.svc.cluster.local
-              key: "{{HOMEPAGE_VAR_AUTHENTIK_API_KEY}}"
-              version: 2
-              fields: ["users", "loginsLast24H", "failedLoginsLast24H", "authorizationsLast24H"]
         - Gitea:
             icon: gitea.png
             href: https://git.rcrumana.xyz
@@ -561,6 +564,45 @@ data:
                     scale: 100
                     options:
                       maximumFractionDigits: 0
+        - Harbor:
+            icon: harbor.png
+            href: https://harbor.rcrumana.xyz
+            description: Container registry
+            namespace: harbor
+            podSelector: app=harbor
+            widget:
+              type: prometheusmetric
+              url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+              refreshInterval: 15000
+              highlight:
+                Unavailable:
+                  numeric:
+                    - level: danger
+                      when: gt
+                      value: 0
+              metrics:
+                - label: Unavailable
+                  query: 'count(harbor_up{namespace="harbor"}) - sum(harbor_up{namespace="harbor"})'
+                  format:
+                    type: number
+                    options:
+                      maximumFractionDigits: 0
+                - label: Repos
+                  query: 'sum(harbor_project_repo_total{namespace="harbor"})'
+                  format:
+                    type: number
+                    options:
+                      maximumFractionDigits: 0
+                - label: Artifacts
+                  query: 'sum(harbor_project_artifact_total{namespace="harbor"})'
+                  format:
+                    type: number
+                    options:
+                      maximumFractionDigits: 0
+                - label: Storage
+                  query: 'max(harbor_statistics_total_storage_consumption{namespace="harbor"})'
+                  format:
+                    type: bytes
         - Qdrant:
             icon: qdrant.png
             href: https://grafana.rcrumana.xyz/d/qdrant-cluster/qdrant-cluster
@@ -616,107 +658,6 @@ data:
                     type: number
                     options:
                       maximumFractionDigits: 0
-        - Headscale:
-            icon: headscale.png
-            href: https://headscale.rcrumana.xyz/web
-            description: Tailnet admin UI
-            namespace: other
-            app: headscale
-            widget:
-              type: prometheusmetric
-              url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
-              refreshInterval: 15000
-              highlight:
-                Queue:
-                  numeric:
-                    - level: danger
-                      when: gte
-                      value: 10
-                    - level: warn
-                      when: gte
-                      value: 1
-                    - level: good
-                      when: eq
-                      value: 0
-              metrics:
-                - label: Nodes
-                  query: 'max(headscale_nodestore_nodes{namespace="other",service="headscale"})'
-                  format:
-                    type: number
-                    options:
-                      maximumFractionDigits: 0
-                - label: Updates / min
-                  query: 'sum(rate(headscale_mapresponse_endpoint_updates_total{namespace="other",service="headscale"}[5m])) * 60'
-                  format:
-                    type: number
-                    options:
-                      maximumFractionDigits: 1
-                - label: Queue
-                  query: 'max(headscale_nodestore_queue_depth{namespace="other",service="headscale"})'
-                  format:
-                    type: number
-                    options:
-                      maximumFractionDigits: 0
-                - label: Ops p95
-                  query: 'histogram_quantile(0.95, sum by (le) (rate(headscale_nodestore_operation_duration_seconds_bucket{namespace="other",service="headscale"}[5m])))'
-                  format:
-                    type: number
-                    suffix: " s"
-                    options:
-                      maximumFractionDigits: 3
-        - Grafana:
-            icon: grafana.png
-            href: https://grafana.rcrumana.xyz
-            description: Metrics and log dashboards
-            namespace: monitoring
-            podSelector: app.kubernetes.io/name=grafana
-            widget:
-              type: grafana
-              version: 2
-              alerts: grafana
-              url: http://kube-prometheus-stack-grafana.monitoring.svc.cluster.local
-              username: "{{HOMEPAGE_VAR_GRAFANA_USERNAME}}"
-              password: "{{HOMEPAGE_VAR_GRAFANA_PASSWORD}}"
-              fields: ["dashboards", "datasources", "totalalerts", "alertstriggered"]
-        - Harbor:
-            icon: harbor.png
-            href: https://harbor.rcrumana.xyz
-            description: Container registry
-            namespace: harbor
-            podSelector: app=harbor
-            widget:
-              type: prometheusmetric
-              url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
-              refreshInterval: 15000
-              highlight:
-                Unavailable:
-                  numeric:
-                    - level: danger
-                      when: gt
-                      value: 0
-              metrics:
-                - label: Unavailable
-                  query: 'count(harbor_up{namespace="harbor"}) - sum(harbor_up{namespace="harbor"})'
-                  format:
-                    type: number
-                    options:
-                      maximumFractionDigits: 0
-                - label: Repos
-                  query: 'sum(harbor_project_repo_total{namespace="harbor"})'
-                  format:
-                    type: number
-                    options:
-                      maximumFractionDigits: 0
-                - label: Artifacts
-                  query: 'sum(harbor_project_artifact_total{namespace="harbor"})'
-                  format:
-                    type: number
-                    options:
-                      maximumFractionDigits: 0
-                - label: Storage
-                  query: 'max(harbor_statistics_total_storage_consumption{namespace="harbor"})'
-                  format:
-                    type: bytes
     - Nodes:
         - eva-1:
             id: node-eva-1

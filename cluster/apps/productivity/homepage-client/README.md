@@ -51,14 +51,14 @@ pill using the native metric highlight state. The redundant 100% visual is
 hidden; real CPU/RAM percentages remain. `runtime/dashboard.css` is shared with
 the administrator dashboard and mounted as `custom.css` from the hashed runtime
 ConfigMap. It provides compact spacing, icon frames, larger tabular values and
-quieter labels. Calendar source cards remain hidden. Palette, background and
-section order are unchanged; the administrator notices strip is not projected
+quieter labels. Calendar source cards remain hidden. Section order is unchanged; the administrator notices strip is not projected
 into this dashboard.
 
 Values and labels are centered using the shared stylesheet. Native greeting/date
 widgets introduce the page; a divider and bottom spacing finish it. The footer
-controls remain hidden. Color previews are separate review artifacts; the live
-palette is unchanged until the owner chooses one.
+controls remain hidden. The owner-selected Carbon & jade palette is shared with the administrator
+dashboard, including its CSS background gradients and existing status colors.
+The administrator media/infrastructure reorganization is not projected here.
 
 The client uses the same bounded idle-connection policy and read-only widget
 retry/stale-data handling as the administrator dashboard. Its own configuration,

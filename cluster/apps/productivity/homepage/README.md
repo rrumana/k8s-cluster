@@ -156,8 +156,9 @@ Run `node --test scripts/tests/test_homepage_runtime.cjs` and
 tests include a simulated endpoint replacement and a long active request.
 Private before/after captures, provisioning receipts and the Kuma backup are on
 the administration PC under `~/cluster-migration-state/homepage-repair-20261107`.
-The existing backgrounds and color palettes are retained pending a separate
-visual review with the owner.
+The owner-selected Carbon & jade palette is defined in `runtime/dashboard.css`.
+Its CSS gradients replace the former blue background, with jade accents and
+neutral dark surfaces. Warning/danger highlights retain their existing colors.
 
 ## Compact visual layout
 
@@ -167,7 +168,9 @@ automatically; settings/services changes still need a config revision bump.
 The stock image supports `cardStyle: hairline`, `blockStyle: refined`,
 `font: plexData` and `iconStyle: theme`. Shared padding, icon frames, tabular
 values and quieter labels unify the cards. Media launchers use a compact grid
-beside the calendar. The existing palette, backgrounds and section order remain.
+beside the calendar. Section order is retained; Infrastructure uses four
+columns with Argo CD, OPNsense, Authentik and Grafana on the first wide row,
+then Ceph, Gitea, Harbor and Qdrant. Headscale is removed from this dashboard.
 
 An administrator-only notices strip precedes the existing sections. It counts
 firing critical/warning Prometheus alerts and distinct active Ceph health-detail
@@ -186,11 +189,16 @@ remain hidden. No alerting, authentication or application behavior is changed.
 
 The follow-up polish centers values directly over labels, including mixed
 three/four-field cards. Node upload values use exactly the same font size as
-their accompanying CPU/GPU/RAM/temperature values; their wider column handles
-the units without shrinking the text. The five media shortcuts fill two rows
-(three plus two on wide cards, one plus two plus two on narrower cards).
-qBittorrent fills the remaining height so its bottom aligns with the calendar
-whenever the two panels are side by side. A native greeting/date header and a
-decorative footer divider provide deliberate page boundaries. The footer's
-existing controls remain hidden. Three alternative palettes were captured for
-owner review; the live palette and background are unchanged until selection.
+the accompanying CPU/GPU/RAM/temperature values; their wider column handles
+units without shrinking the text. Native greeting/date widgets and a decorative
+footer divider provide deliberate page boundaries. Footer controls remain hidden.
+
+The administrator media trial contains Jellyseerr/Sonarr, Radarr/Lidarr, then a
+full-width qBittorrent card. All five have native integrations. Seerr shows
+pending/approved requests; Sonarr, Radarr and Lidarr show library,
+wanted and queued counters. Detailed queue listings and per-torrent progress
+rows are disabled in Homepage to keep card heights predictable. This changes
+only the dashboard display. qBittorrent uses its natural summary height and
+keeps four counters in one row, with wider rate columns. The calendar frame can
+grow to meet the media panel; qBittorrent is no longer stretched to fill it.
+Prowlarr is removed from the dashboard; its service remains unchanged.

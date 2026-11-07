@@ -1,9 +1,5 @@
-/* Shared compact layout. Palette tokens retain the existing slate colors. */
-:root {
-  --dashboard-card: 15 23 42;
-  --dashboard-edge: 148 163 184;
-  --dashboard-muted: 148 163 184;
-}
+/* Shared compact layout in the owner-selected Carbon & jade palette. */
+:root { --dashboard-card: 22 32 33; --dashboard-edge: 111 146 143; --dashboard-muted: 164 191 184; --dashboard-accent: 90 216 174; --dashboard-text: 225 239 232; --bg-color: 13 20 21; }
 /* Native greeting/date widgets provide an intentional opening. */
 #information-widgets { padding: 0 0 18px; border-bottom: 1px solid rgb(var(--dashboard-edge) / 0.2); }
 #widgets-wrap { align-items: center; row-gap: 8px; }
@@ -58,6 +54,7 @@
   font-variant-numeric: tabular-nums; letter-spacing: -0.04em;
 }
 .service-block-label {
+  font-family: Manrope, "Manrope-Fallback", Arial, sans-serif !important;
   max-width: 100%; overflow-wrap: anywhere;
   margin-top: 6px; font-size: 10px !important; font-weight: 400 !important;
   line-height: 1.35 !important; letter-spacing: 0.01em !important;
@@ -67,37 +64,21 @@
 .service-block[data-highlight-level="good"] { color: inherit !important; }
 .service[id^="node-"] .service-block:last-child { flex: 1.6; }
 .service[data-name="Nextcloud"] .service-block:first-child { flex: 1.5; }
-/* Five shortcuts fill two balanced rows; the torrent panel anchors the bottom. */
-.services-group.subgroup:has(#media-sonarr) { container-type: inline-size; }
+/* Five media summaries: two pairs, then a full-width torrent card. */
 .services-list:has(> #media-sonarr) {
-  display: grid !important; grid-template-columns: repeat(6, minmax(0, 1fr));
-  grid-template-rows: auto auto minmax(0, 1fr); gap: 10px !important;
+  display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: auto auto auto; gap: 10px !important; align-content: start;
 }
-.services-list:has(> #media-sonarr) > .service { grid-column: span 2; }
-.services-list:has(> #media-sonarr) > #media-lidarr, .services-list:has(> #media-sonarr) > #media-prowlarr { grid-column: span 3; }
-.services-list:has(> #media-sonarr) > #media-qbit { grid-column: 1 / -1; }
-#media-qbit .service-card { display: flex; flex-direction: column; }
-#media-qbit .service-container { margin-block: auto; padding-block: 20px; }
-.services-list:has(> #media-sonarr) > .service:not(#media-qbit) .service-card { padding: 11px !important; }
-.services-list:has(> #media-sonarr) > .service:not(#media-qbit) .service-title { min-height: 34px; }
-.services-list:has(> #media-sonarr) > .service:not(#media-qbit) .service-name { font-size: 12px !important; }
-.services-list:has(> #media-sonarr) > .service:not(#media-qbit) .service-icon { width: 28px !important; height: 28px !important; margin-right: 7px; }
-.services-list:has(> #media-sonarr) > .service:not(#media-qbit) .service-icon img { width: 20px !important; height: 20px !important; }
-.services-list:has(> #media-sonarr) > .service:not(#media-qbit) .service-tags { top: 4px !important; right: 4px !important; }
+.services-list:has(> #media-sonarr) > .service { min-width: 0; }
+#media-qbit { grid-column: 1 / -1; }
+#media-qbit .service-card { border-color: rgb(var(--dashboard-accent) / 0.42) !important; }
+#media-qbit .service-block:nth-child(odd) { flex: 0.8; }
+#media-qbit .service-block:nth-child(even) { flex: 1.4; }
+/* The calendar frame can grow; summary cards keep their natural heights. */
 @media (min-width: 768px) {
   .services-group.subgroup:has(#release-calendar) > div,
   .services-group.subgroup:has(#release-calendar) > div > .services-list,
-  #release-calendar,
-  .services-group.subgroup:has(#media-sonarr) > div,
-  .services-group.subgroup:has(#media-sonarr) > div > .services-list { height: 100%; }
-}
-@container (max-width: 450px) {
-  .services-list:has(> #media-sonarr) { grid-template-rows: auto auto auto minmax(0, 1fr); }
-  .services-list:has(> #media-sonarr) > .service { grid-column: span 3; }
-  .services-list:has(> #media-sonarr) > #media-seerr { grid-column: 1 / -1; }
-}
-@container (max-width: 430px) {
-  #media-qbit .service-container { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; }
+  #release-calendar { height: 100%; }
 }
 /* A dedicated notices strip keeps storage health out of app performance fields. */
 #cluster-notices .service-card { display: grid; grid-template-columns: 160px minmax(0, 3fr) minmax(0, 1fr); column-gap: 18px; align-items: center; }
@@ -140,3 +121,20 @@
 #footer::before { content: ""; display: block; height: 1px; background: linear-gradient(90deg, transparent, rgb(var(--dashboard-edge) / 0.28) 20%, rgb(var(--dashboard-edge) / 0.28) 80%, transparent); }
 #footer::after { content: ""; display: block; width: 32px; height: 3px; margin: 20px auto 0; border-radius: 2px; background: rgb(var(--dashboard-edge) / 0.4); }
 @media (prefers-reduced-motion: reduce) { .service-card { transition: none; } }
+
+/* Carbon & jade: neutral surfaces, jade accents and existing status colors. */
+html, body, #__next { background-color: rgb(13 20 21) !important; }
+#background { background-image: radial-gradient(ellipse at 8% 4%, rgb(11 104 92 / 0.42), transparent 52%), radial-gradient(ellipse at 92% 76%, rgb(90 216 174 / 0.07), transparent 42%), linear-gradient(rgb(13 20 21), rgb(13 20 21)) !important; }
+#inner_wrapper { backdrop-filter: none !important; }
+.service-name, .service-group-name, .information-widget-greeting span { color: rgb(var(--dashboard-text)) !important; }
+[class*="text-theme-"] { color: rgb(var(--dashboard-text)) !important; }
+.service-description, .information-widget-datetime span { color: rgb(var(--dashboard-muted)) !important; }
+.service-block:not([data-highlight-level="warn"]):not([data-highlight-level="danger"]) { color: rgb(var(--dashboard-text)) !important; }
+.service-block-label { opacity: 0.9 !important; }
+.service-block:not([data-highlight-level="warn"]):not([data-highlight-level="danger"]) .service-block-label { color: rgb(var(--dashboard-muted)) !important; }
+.information-widget-greeting span { color: rgb(var(--dashboard-accent)) !important; }
+.service-group-name::before { content: ""; display: block; width: 3px; height: 16px; margin: 4px 9px 0 0; border-radius: 2px; background: rgb(var(--dashboard-accent)); }
+.service-icon { border-color: rgb(var(--dashboard-accent) / 0.25) !important; background: rgb(var(--dashboard-accent) / 0.075) !important; }
+#information-widgets { border-color: rgb(var(--dashboard-accent) / 0.35) !important; }
+#cluster-notices .service-card { border-left: 2px solid rgb(var(--dashboard-accent) / 0.65) !important; }
+#footer::after { background: rgb(var(--dashboard-accent) / 0.65) !important; }
