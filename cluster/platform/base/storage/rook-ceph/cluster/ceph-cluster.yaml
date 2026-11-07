@@ -9,10 +9,12 @@ spec:
   cephVersion:
     image: quay.io/ceph/ceph:v20.2.5
 
-  # Rotate core daemon/admin keys with the engine security update. Existing
-  # mounted PVC clients retain their prior generation during the CSI migration.
+  # All core, CSI and NFS consumers have been verified with AES256K. Reject
+  # legacy keys; generation-1 CSI clients were retired after rolling remounts.
   security:
     cephx:
+      allowedCiphers:
+        - aes256k
       daemon:
         keyRotationPolicy: KeyGeneration
         keyGeneration: 2
