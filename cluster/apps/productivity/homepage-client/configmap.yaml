@@ -17,6 +17,10 @@ data:
     target: _blank
     theme: dark
     color: slate
+    cardStyle: hairline
+    blockStyle: refined
+    font: plexData
+    iconStyle: theme
     headerStyle: clean
     hideVersion: true
     disableUpdateCheck: true
@@ -173,7 +177,7 @@ data:
             app: openwebui
             podSelector: app=openwebui
         - Vaultwarden:
-            icon: vaultwarden.png
+            icon: vaultwarden-light.svg
             href: https://vault.rcrumana.xyz
             description: Password vault
             namespace: productivity
@@ -193,6 +197,7 @@ data:
 
     - Nodes:
         - eva-1:
+            id: client-node-eva-1
             icon: mdi-server
             description: Control plane and storage
             widget:
@@ -262,6 +267,7 @@ data:
                     options:
                       maximumFractionDigits: 0
         - eva-2:
+            id: client-node-eva-2
             icon: mdi-server
             description: Control plane and storage
             widget:
@@ -299,6 +305,7 @@ data:
                     options:
                       maximumFractionDigits: 0
         - eva-3:
+            id: client-node-eva-3
             icon: mdi-server
             description: Control plane and storage
             widget:
@@ -337,6 +344,7 @@ data:
                       maximumFractionDigits: 0
 
         - eva-4:
+            id: client-node-eva-4
             icon: mdi-server
             description: Storage plane
             widget:
@@ -375,6 +383,7 @@ data:
                       maximumFractionDigits: 0
 
         - spark-1:
+            id: client-node-spark-1
             icon: mdi-server
             description: GPU accelerator
             widget:
@@ -412,6 +421,7 @@ data:
                     options:
                       maximumFractionDigits: 0
         - spark-2:
+            id: client-node-spark-2
             icon: mdi-server
             description: GPU accelerator
             widget:
@@ -452,73 +462,5 @@ data:
   bookmarks.yaml: ""
   widgets.yaml: ""
   docker.yaml: ""
-  custom.css: |
-    /* Translucent cards keep the background visible without sacrificing contrast. */
-    .service-card {
-      background-color: rgba(15, 23, 42, 0.56) !important;
-      border: 1px solid rgba(148, 163, 184, 0.18) !important;
-      box-shadow: 0 12px 30px rgba(2, 6, 23, 0.24) !important;
-      transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
-    }
-
-    .service-card:hover {
-      background-color: rgba(15, 23, 42, 0.68) !important;
-      border-color: rgba(56, 189, 248, 0.34) !important;
-      transform: translateY(-1px);
-    }
-
-    #information-widgets {
-      border-color: rgba(148, 163, 184, 0.24) !important;
-    }
-
-    /* Calendar integrations require service widgets, but clients do not need ARR cards. */
-    .service[data-name="Calendar Sonarr"],
-    .service[data-name="Calendar Radarr"],
-    .service[data-name="Calendar Lidarr"] {
-      display: none !important;
-    }
-
-    /* Theme and color are fixed, so the remaining footer controls are unnecessary. */
-    #footer {
-      display: none !important;
-    }
-
-    /* Keep short nested columns aligned with the calendar column. */
-    @media (min-width: 768px) {
-      #layout-groups .services-group.subgroup > div,
-      #layout-groups .services-group.subgroup > div > .services-list {
-        height: 100%;
-      }
-    }
-
-    /* Preserve widget height and keep persistent metric failures readable. */
-    .service-card > .service-container:not(:empty),
-    .service-card > details {
-      min-height: 3.25rem;
-    }
-    .service-card > details > summary {
-      background: transparent !important;
-      color: inherit !important;
-      padding: 0.75rem 0.25rem;
-      opacity: 0.8;
-    }
-    .homepage-metric-state {
-      font-size: 0.6rem;
-      line-height: 1rem;
-      padding: 0 0.35rem;
-      opacity: 0.85;
-    }
-    .service-card[data-metrics-state="unavailable"] > .service-container > * {
-      visibility: hidden;
-    }
-    .service-card[data-metrics-state="unavailable"] > .service-container::after {
-      content: "Metrics unavailable";
-      position: absolute;
-      inset: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 0.75rem;
-      opacity: 0.8;
-    }
+  custom.css: ""
   custom.js: ""

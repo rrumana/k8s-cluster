@@ -25,6 +25,7 @@ configMapGenerator:
   - name: homepage-client-runtime
     files:
       - agent-policy.cjs=runtime/agent-policy.cjs
+      - dashboard.css=runtime/dashboard.css
       - widget-resilience.js=runtime/widget-resilience.js
     options:
       annotations:

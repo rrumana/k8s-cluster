@@ -46,6 +46,15 @@ The six node cards share one responsive grid, ordered Eva 1–4 then Spark 1–2
 Wide screens show three columns; medium screens show two. Client node cards
 remain inert and retain their existing Ready/CPU/RAM/temperature metrics.
 
+The original Ready query is displayed as a small Ready/Not ready/Unknown header
+pill using the native metric highlight state. The redundant 100% visual is
+hidden; real CPU/RAM percentages remain. `runtime/dashboard.css` is shared with
+the administrator dashboard and mounted as `custom.css` from the hashed runtime
+ConfigMap. It provides compact spacing, icon frames, larger tabular values and
+quieter labels. Calendar source cards remain hidden. Palette, background and
+section order are unchanged; the administrator notices strip is not projected
+into this dashboard.
+
 The client uses the same bounded idle-connection policy and read-only widget
 retry/stale-data handling as the administrator dashboard. Its own configuration,
 credentials and access rules remain separate. See

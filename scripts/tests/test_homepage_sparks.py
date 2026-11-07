@@ -60,7 +60,7 @@ class SparkDashboardTests(unittest.TestCase):
 
     def test_runtime_policy_matches_on_both_dashboards(self):
         root = ROOT / "cluster/apps/productivity"
-        for file in ("agent-policy.cjs", "widget-resilience.js"):
+        for file in ("agent-policy.cjs", "widget-resilience.js", "dashboard.css"):
             self.assertEqual((root / "homepage/runtime" / file).read_bytes(), (root / "homepage-client/runtime" / file).read_bytes())
 
 

@@ -146,7 +146,7 @@ load `runtime/widget-resilience.js` through the supported `custom.js` mechanism:
   Widget height is reserved to reduce layout jumps. Application health indicators,
   readiness, monitoring and alerts are independent of this display grace.
 
-Both runtime files are intentionally identical in the separate administrator and
+The runtime JavaScript and shared stylesheet are intentionally identical in the separate administrator and
 client deployments; the configuration test checks this. Runtime ConfigMap hashes
 roll the deployments when these files change. Changing the ordinary configuration
 still requires updating the configuration revision annotation.
@@ -158,3 +158,28 @@ Private before/after captures, provisioning receipts and the Kuma backup are on
 the administration PC under `~/cluster-migration-state/homepage-repair-20261107`.
 The existing backgrounds and color palettes are retained pending a separate
 visual review with the owner.
+
+## Compact visual layout
+
+`runtime/dashboard.css` is the authoritative shared stylesheet, mounted as
+`custom.css` from the hashed runtime ConfigMap. CSS changes roll both dashboards
+automatically; settings/services changes still need a config revision bump.
+The stock image supports `cardStyle: hairline`, `blockStyle: refined`,
+`font: plexData` and `iconStyle: theme`. Shared padding, icon frames, tabular
+values and quieter labels unify the cards. Media launchers use a compact grid
+beside the calendar. The existing palette, backgrounds and section order remain.
+
+An administrator-only notices strip precedes the existing sections. It counts
+firing critical/warning Prometheus alerts and distinct active Ceph health-detail
+names. These are separate counts and must not be added together as unique
+incidents. Ceph health state maps its native 0/1/2 metric to Healthy/Warning/Error;
+an absent value maps to Unknown. Zero firing alerts does not prove every target
+is reachable. The Ceph card shows OSDs up/down, unclean PGs and actual capacity
+usage. Harbor shows an unavailable-component count instead of a binary health
+percentage. Success-rate and resource-utilization percentages remain.
+
+Client node readiness uses the original kube-state-metrics query and thresholds.
+CSS renders its native `data-highlight-level` as Ready/Not ready/Unknown in a
+header pill, replacing the visual 100% marker. No readiness data is fabricated;
+the existing stale/expiry handling still applies. Hidden calendar source cards
+remain hidden. No alerting, authentication or application behavior is changed.

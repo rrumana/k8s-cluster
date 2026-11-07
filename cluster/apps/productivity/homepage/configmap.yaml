@@ -16,6 +16,10 @@ data:
     target: _blank
     theme: dark
     color: slate
+    cardStyle: hairline
+    blockStyle: refined
+    font: plexData
+    iconStyle: theme
     headerStyle: clean
     hideVersion: true
     disableUpdateCheck: true
@@ -29,6 +33,10 @@ data:
     statusStyle: dot
     useEqualHeights: true
     layout:
+      Attention:
+        header: false
+        style: row
+        columns: 1
       Acquisition:
         header: false
         style: row
@@ -54,9 +62,73 @@ data:
         style: row
         columns: 2
   services.yaml: |
+    - Attention:
+      - Cluster notices:
+          id: cluster-notices
+          icon: mdi-information-outline
+          description: Firing alerts and storage notices
+          widgets:
+          - type: prometheusmetric
+            url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+            refreshInterval: 15000
+            highlight:
+              Critical alerts:
+                numeric:
+                - level: danger
+                  when: gt
+                  value: 0
+              Warning alerts:
+                numeric:
+                - level: warn
+                  when: gt
+                  value: 0
+              Storage notices:
+                numeric:
+                - level: warn
+                  when: gt
+                  value: 0
+            metrics:
+            - label: Critical alerts
+              query: count(ALERTS{alertstate="firing",severity="critical"}) or vector(0)
+              format:
+                type: number
+            - label: Warning alerts
+              query: count(ALERTS{alertstate="firing",severity="warning"}) or vector(0)
+              format:
+                type: number
+            - label: Storage notices
+              query: count(count by (name) (ceph_health_detail{cluster="rook-ceph"} > 0)) or vector(0)
+              format:
+                type: number
+          - type: customapi
+            url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090/api/v1/query?query=max%28ceph_health_status%7Bcluster%3D%22rook-ceph%22%7D%29
+            refreshInterval: 15000
+            highlight:
+              Storage state:
+                string:
+                - level: danger
+                  when: equals
+                  value: Error
+                - level: warn
+                  when: equals
+                  value: Warning
+            mappings:
+            - field: data.result.0.value.1
+              label: Storage state
+              format: text
+              remap:
+              - value: '0'
+                to: Healthy
+              - value: '1'
+                to: Warning
+              - value: '2'
+                to: Error
+              - any: true
+                to: Unknown
     - Acquisition:
         - Calendar:
             - Calendar:
+                id: release-calendar
                 icon: mdi-calendar-month
                 widget:
                   type: calendar
@@ -82,11 +154,13 @@ data:
                       baseUrl: https://lidarr.rcrumana.xyz
         - Media Automation:
             - Jellyseerr:
+                id: media-seerr
                 icon: jellyseerr.png
                 href: https://jellyseerr.rcrumana.xyz
                 namespace: media
                 podSelector: app=arr-stack
             - Sonarr:
+                id: media-sonarr
                 icon: sonarr.png
                 href: https://sonarr.rcrumana.xyz
                 namespace: media
@@ -99,6 +173,7 @@ data:
                   fields: []
                   hideErrors: true
             - Radarr:
+                id: media-radarr
                 icon: radarr.png
                 href: https://radarr.rcrumana.xyz
                 namespace: media
@@ -111,6 +186,7 @@ data:
                   fields: []
                   hideErrors: true
             - Lidarr:
+                id: media-lidarr
                 icon: lidarr.png
                 href: https://lidarr.rcrumana.xyz
                 namespace: media
@@ -122,6 +198,7 @@ data:
                   fields: []
                   hideErrors: true
             - Prowlarr:
+                id: media-prowlarr
                 icon: prowlarr.png
                 href: https://prowlarr.rcrumana.xyz
                 namespace: media
@@ -133,6 +210,7 @@ data:
                   fields: []
                   hideErrors: true
             - qBittorrent:
+                id: media-qbit
                 icon: qbittorrent.png
                 href: https://qbit.rcrumana.xyz
                 description: Primary torrent client
@@ -220,11 +298,10 @@ data:
                       when: gte
                       value: 75
               metrics:
-                - label: Requests
+                - label: Requests / min
                   query: 'sum(rate(request_total{namespace="ai",deployment="openwebui",direction="inbound",target_port="8080"}[5m])) * 60'
                   format:
                     type: number
-                    suffix: " /min"
                     options:
                       maximumFractionDigits: 1
                 - label: Success
@@ -249,7 +326,7 @@ data:
                     options:
                       maximumFractionDigits: 0
         - Vaultwarden:
-            icon: vaultwarden.png
+            icon: vaultwarden-light.svg
             href: https://vault.rcrumana.xyz
             description: Password vault
             namespace: productivity
@@ -279,11 +356,10 @@ data:
                       when: gte
                       value: 75
               metrics:
-                - label: Requests
+                - label: Requests / min
                   query: 'sum(rate(request_total{namespace="productivity",deployment="vaultwarden",direction="inbound",target_port="80"}[5m])) * 60'
                   format:
                     type: number
-                    suffix: " /min"
                     options:
                       maximumFractionDigits: 1
                 - label: Success
@@ -358,7 +434,7 @@ data:
         - Ceph:
             icon: ceph.png
             href: https://ceph.rcrumana.xyz
-            description: Primary cluster storage
+            description: Storage capacity and availability
             namespace: rook-ceph
             app: ceph-mgr
             widget:
@@ -366,67 +442,44 @@ data:
               url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
               refreshInterval: 15000
               highlight:
-                Health:
+                OSDs down:
                   numeric:
-                    - level: danger
-                      when: lt
-                      value: 100
-                    - level: good
-                      when: eq
-                      value: 100
-                OSDs:
+                  - level: danger
+                    when: gt
+                    value: 0
+                Unclean PGs:
                   numeric:
-                    - level: danger
-                      when: lt
-                      value: 100
-                    - level: good
-                      when: eq
-                      value: 100
-                PGs:
-                  numeric:
-                    - level: danger
-                      when: lt
-                      value: 100
-                    - level: good
-                      when: eq
-                      value: 100
+                  - level: danger
+                    when: gt
+                    value: 0
                 Used:
                   numeric:
-                    - level: danger
-                      when: gte
-                      value: 90
-                    - level: warn
-                      when: gte
-                      value: 75
+                  - level: danger
+                    when: gte
+                    value: 90
+                  - level: warn
+                    when: gte
+                    value: 75
               metrics:
-                - label: Health
-                  query: '1 - clamp_max(ceph_health_status, 1)'
-                  format:
-                    type: percent
-                    scale: 100
-                    options:
-                      maximumFractionDigits: 0
-                - label: OSDs
-                  query: 'sum(ceph_osd_up) / count(ceph_osd_metadata)'
-                  format:
-                    type: percent
-                    scale: 100
-                    options:
-                      maximumFractionDigits: 0
-                - label: PGs
-                  query: 'sum(ceph_pg_clean) / sum(ceph_pg_total)'
-                  format:
-                    type: percent
-                    scale: 100
-                    options:
-                      maximumFractionDigits: 0
-                - label: Used
-                  query: 'ceph_cluster_total_used_bytes / ceph_cluster_total_bytes'
-                  format:
-                    type: percent
-                    scale: 100
-                    options:
-                      maximumFractionDigits: 0
+              - label: OSDs up
+                query: sum(ceph_osd_up)
+                format:
+                  type: number
+              - label: OSDs down
+                query: count(ceph_osd_metadata) - sum(ceph_osd_up)
+                format:
+                  type: number
+              - label: Unclean PGs
+                query: sum(ceph_pg_total) - sum(ceph_pg_clean)
+                format:
+                  type: number
+              - label: Used
+                query: ceph_cluster_total_used_bytes / ceph_cluster_total_bytes
+                format:
+                  type: percent
+                  scale: 100
+                  options:
+                    maximumFractionDigits: 0
         - OPNsense:
             icon: opnsense.png
             href: https://router.rcrumana.xyz
@@ -483,7 +536,7 @@ data:
                       when: gte
                       value: 75
               metrics:
-                - label: Repositories
+                - label: Repos
                   query: 'max(gitea_repositories{namespace="development",service="gitea-http"})'
                   format:
                     type: number
@@ -592,11 +645,10 @@ data:
                     type: number
                     options:
                       maximumFractionDigits: 0
-                - label: Updates
+                - label: Updates / min
                   query: 'sum(rate(headscale_mapresponse_endpoint_updates_total{namespace="other",service="headscale"}[5m])) * 60'
                   format:
                     type: number
-                    suffix: " /min"
                     options:
                       maximumFractionDigits: 1
                 - label: Queue
@@ -637,23 +689,19 @@ data:
               url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
               refreshInterval: 15000
               highlight:
-                Health:
+                Unavailable:
                   numeric:
                     - level: danger
-                      when: lt
-                      value: 100
-                    - level: good
-                      when: eq
-                      value: 100
+                      when: gt
+                      value: 0
               metrics:
-                - label: Health
-                  query: 'sum(harbor_up{namespace="harbor"}) / count(harbor_up{namespace="harbor"})'
+                - label: Unavailable
+                  query: 'count(harbor_up{namespace="harbor"}) - sum(harbor_up{namespace="harbor"})'
                   format:
-                    type: percent
-                    scale: 100
+                    type: number
                     options:
                       maximumFractionDigits: 0
-                - label: Repositories
+                - label: Repos
                   query: 'sum(harbor_project_repo_total{namespace="harbor"})'
                   format:
                     type: number
@@ -671,6 +719,7 @@ data:
                     type: bytes
     - Nodes:
         - eva-1:
+            id: node-eva-1
             icon: mdi-server
             href: https://grafana.rcrumana.xyz/d/fac67cfbe174d3ef53eb473d73d9212f/node-exporter-use-method-node?orgId=1&var-datasource=prometheus&var-cluster=&var-instance=192.168.1.16%3A9100
             siteMonitor: http://192.168.1.16:9100/metrics
@@ -733,6 +782,7 @@ data:
                       options:
                         maximumFractionDigits: 1
         - eva-2:
+            id: node-eva-2
             icon: mdi-server
             href: https://grafana.rcrumana.xyz/d/fac67cfbe174d3ef53eb473d73d9212f/node-exporter-use-method-node?orgId=1&var-datasource=prometheus&var-cluster=&var-instance=192.168.1.17%3A9100
             siteMonitor: http://192.168.1.17:9100/metrics
@@ -771,6 +821,7 @@ data:
                       options:
                         maximumFractionDigits: 1
         - eva-3:
+            id: node-eva-3
             icon: mdi-server
             href: https://grafana.rcrumana.xyz/d/fac67cfbe174d3ef53eb473d73d9212f/node-exporter-use-method-node?orgId=1&var-datasource=prometheus&var-cluster=&var-instance=192.168.1.18%3A9100
             siteMonitor: http://192.168.1.18:9100/metrics
@@ -809,6 +860,7 @@ data:
                       options:
                         maximumFractionDigits: 1
         - eva-4:
+            id: node-eva-4
             icon: mdi-server
             href: https://grafana.rcrumana.xyz/d/fac67cfbe174d3ef53eb473d73d9212f/node-exporter-use-method-node?orgId=1&var-datasource=prometheus&var-cluster=&var-instance=192.168.1.21%3A9100
             siteMonitor: http://192.168.1.21:9100/metrics
@@ -847,6 +899,7 @@ data:
                       options:
                         maximumFractionDigits: 1
         - spark-1:
+            id: node-spark-1
             icon: mdi-server
             href: https://grafana.rcrumana.xyz/d/fac67cfbe174d3ef53eb473d73d9212f/node-exporter-use-method-node?orgId=1&var-datasource=prometheus&var-cluster=&var-instance=192.168.1.19%3A9100
             siteMonitor: http://192.168.1.19:9100/
@@ -885,6 +938,7 @@ data:
                       options:
                         maximumFractionDigits: 1
         - spark-2:
+            id: node-spark-2
             icon: mdi-server
             href: https://grafana.rcrumana.xyz/d/fac67cfbe174d3ef53eb473d73d9212f/node-exporter-use-method-node?orgId=1&var-datasource=prometheus&var-cluster=&var-instance=192.168.1.20%3A9100
             siteMonitor: http://192.168.1.20:9100/
@@ -939,67 +993,5 @@ data:
   bookmarks.yaml: ""
   widgets.yaml: ""
   docker.yaml: ""
-  custom.css: |
-    /* Translucent cards keep the background visible without sacrificing contrast. */
-    .service-card {
-      background-color: rgba(15, 23, 42, 0.56) !important;
-      border: 1px solid rgba(148, 163, 184, 0.18) !important;
-      box-shadow: 0 12px 30px rgba(2, 6, 23, 0.24) !important;
-      transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
-    }
-
-    .service-card:hover {
-      background-color: rgba(15, 23, 42, 0.68) !important;
-      border-color: rgba(56, 189, 248, 0.34) !important;
-      transform: translateY(-1px);
-    }
-
-    #information-widgets {
-      border-color: rgba(148, 163, 184, 0.24) !important;
-    }
-
-    /* Theme and color are fixed, so the remaining footer controls are unnecessary. */
-    #footer {
-      display: none !important;
-    }
-
-    /* Keep a single-card nested column aligned with its taller sibling column. */
-    @media (min-width: 768px) {
-      #layout-groups .services-group.subgroup:has(> div > .services-list > .service:only-child) > div,
-      #layout-groups .services-group.subgroup:has(> div > .services-list > .service:only-child) > div > .services-list,
-      #layout-groups .services-group.subgroup > div > .services-list > .service:only-child {
-        height: 100%;
-      }
-    }
-
-    /* Preserve widget height and keep persistent metric failures readable. */
-    .service-card > .service-container:not(:empty),
-    .service-card > details {
-      min-height: 3.25rem;
-    }
-    .service-card > details > summary {
-      background: transparent !important;
-      color: inherit !important;
-      padding: 0.75rem 0.25rem;
-      opacity: 0.8;
-    }
-    .homepage-metric-state {
-      font-size: 0.6rem;
-      line-height: 1rem;
-      padding: 0 0.35rem;
-      opacity: 0.85;
-    }
-    .service-card[data-metrics-state="unavailable"] > .service-container > * {
-      visibility: hidden;
-    }
-    .service-card[data-metrics-state="unavailable"] > .service-container::after {
-      content: "Metrics unavailable";
-      position: absolute;
-      inset: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 0.75rem;
-      opacity: 0.8;
-    }
+  custom.css: ""
   custom.js: ""
