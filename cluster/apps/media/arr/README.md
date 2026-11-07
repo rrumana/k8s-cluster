@@ -175,3 +175,44 @@ also occurred in the earlier November 6 baseline and were not changed here.
 All six LAN UI routes passed TLS and returned expected login redirects. These
 checks do not constitute a human login or an external test of the direct-WAN
 route. Longer operation is needed to establish sustained stability.
+
+## Original connection limits restored and observed
+
+The initial 30-minute qualification above used 400/20/20; it did not establish
+that those reductions were necessary after correcting tracker fan-out. At the
+owner's request, the original settings were restored in the running client and
+the GitOps startup policy:
+
+| qBittorrent API setting | Temporary reduction | Restored value |
+| --- | ---: | ---: |
+| `max_connec` | 400 | 1,000 |
+| `connection_speed` | 20/s | 150/s |
+| `max_concurrent_http_announces` | 20 | 50 |
+
+After a full ARR pod replacement, a one-hour production observation from
+01:59–02:59 UTC on November 7 contained 360 samples and 720 successful fresh
+HTTPS probes. There were no observed data-path failures, VPN restarts,
+container restarts, tunnel identity changes, or missing tunnel TCP listeners.
+Peer connections ranged from 809 to 993. Uploads peaked at 99.7 MB/s, with
+219.1 GB uploaded across the sampled interval. All 1,273 original torrent hashes
+were retained; all nine containers were Ready and Argo reported Synced/Healthy.
+The actual listener matched the forwarded port and remained bound to `tun0`.
+
+Thread settings were measured without changing them: `async_io_threads=16`
+and `hashing_threads=4`, with 25–26 actual process threads. The persisted client
+settings apply because `QB_RECONCILE_PERFORMANCE=false`. Average CPU use was
+0.245 cores; the busiest one-minute average was 0.338 cores against a two-core
+quota, with no CPU throttling. Only two of 60 resource samples contained queued
+disk jobs, peaking at five, and neither read nor write cache overload registered.
+A second 30-second profile during roughly 96 MB/s uploading used 0.332 cores
+in total; its busiest individual thread averaged 0.111 cores. These measurements
+do not support increasing threads at the observed load. See libtorrent's
+[threading description](https://www.libtorrent.org/hacking.html#threads).
+
+The original numerical limits remain enabled, alongside normal tracker fallback
+and verified adapter recovery. Peer demand was uncontrolled, so this is a
+stability qualification rather than a before/after speed benchmark or proof of
+24/7 line-rate seeding. An hour without observed failures does not establish
+weeks-long stability. Private settings snapshots, observations and thread
+profiles are retained on the personal PC under
+`~/cluster-migration-state/arr-original-settings-20261107`.
