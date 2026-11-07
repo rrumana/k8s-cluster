@@ -50,10 +50,6 @@ data:
       Nodes:
         style: row
         columns: 3
-      Accelerators:
-        header: false
-        style: row
-        columns: 2
       Portfolio:
         style: row
         columns: 2
@@ -150,7 +146,6 @@ data:
                   enableLeechProgress: true
                   enableLeechSize: true
                   fields: ["leech", "download", "seed", "upload"]
-                  hideErrors: true
 
     - Services:
         - Jellyfin:
@@ -169,7 +164,6 @@ data:
               enableUser: true
               enableMediaControl: true
               fields: ["movies", "series", "episodes"]
-              hideErrors: true
         - Immich:
             icon: immich.png
             href: https://immich.rcrumana.xyz
@@ -182,7 +176,6 @@ data:
               key: "{{HOMEPAGE_VAR_IMMICH_API_KEY}}"
               version: 2
               fields: ["photos", "videos", "storage"]
-              hideErrors: true
         - Nextcloud:
             icon: nextcloud.png
             href: https://nextcloud.rcrumana.xyz
@@ -195,7 +188,6 @@ data:
               username: "{{HOMEPAGE_VAR_NEXTCLOUD_USERNAME}}"
               password: "{{HOMEPAGE_VAR_NEXTCLOUD_PASSWORD}}"
               fields: ["activeusers", "numfiles", "numshares", "freespace"]
-              hideErrors: true
         - OpenWebUI:
             icon: open-webui.png
             href: https://chat.rcrumana.xyz
@@ -326,8 +318,7 @@ data:
               url: https://unifi.rcrumana.xyz
               key: "{{HOMEPAGE_VAR_UNIFI_API_KEY}}"
               site: "{{HOMEPAGE_VAR_UNIFI_SITE}}"
-              fields: ["uptime", "wlan", "wlan_devices"]
-              hideErrors: true
+              fields: ["wlan", "wlan_users", "wlan_devices"]
         - Uptime Kuma:
             icon: uptime-kuma.png
             href: https://uptime.rcrumana.xyz
@@ -338,8 +329,7 @@ data:
               type: uptimekuma
               url: http://uptime-kuma.productivity.svc.cluster.local
               slug: "{{HOMEPAGE_VAR_UPTIME_KUMA_SLUG}}"
-              fields: ["up", "down", "uptime", "incident"]
-              hideErrors: true
+              fields: ["up", "down", "uptime"]
         - Hypermind:
             icon: mdi-brain
             href: https://hypermind.rcrumana.xyz
@@ -363,7 +353,6 @@ data:
                 - field: diagnostics.heartbeatsRelayed
                   label: Relayed
                   format: number
-              hideErrors: true
 
     - Infrastructure:
         - Ceph:
@@ -450,7 +439,6 @@ data:
               password: "{{HOMEPAGE_VAR_OPNSENSE_SECRET}}"
               wan: "{{HOMEPAGE_VAR_OPNSENSE_WAN}}"
               fields: ["cpu", "wanUpload", "wanDownload"]
-              hideErrors: true
         - Argo CD:
             icon: argo-cd.png
             href: https://argocd.rcrumana.xyz
@@ -462,13 +450,19 @@ data:
               url: http://argocd-server.argocd.svc.cluster.local
               key: "{{HOMEPAGE_VAR_ARGOCD_TOKEN}}"
               fields: ["apps", "synced", "healthy"]
-              hideErrors: true
         - Authentik:
             icon: authentik.png
             href: https://auth.rcrumana.xyz/if/admin/
             description: Identity and access management
             namespace: identity
             podSelector: app.kubernetes.io/component=server
+            app: authentik
+            widget:
+              type: authentik
+              url: http://authentik-server.identity.svc.cluster.local
+              key: "{{HOMEPAGE_VAR_AUTHENTIK_API_KEY}}"
+              version: 2
+              fields: ["users", "loginsLast24H", "failedLoginsLast24H", "authorizationsLast24H"]
         - Gitea:
             icon: gitea.png
             href: https://git.rcrumana.xyz
@@ -632,7 +626,6 @@ data:
               username: "{{HOMEPAGE_VAR_GRAFANA_USERNAME}}"
               password: "{{HOMEPAGE_VAR_GRAFANA_PASSWORD}}"
               fields: ["dashboards", "datasources", "totalalerts", "alertstriggered"]
-              hideErrors: true
         - Harbor:
             icon: harbor.png
             href: https://harbor.rcrumana.xyz
@@ -853,11 +846,10 @@ data:
                       type: bibyterate
                       options:
                         maximumFractionDigits: 1
-    - Accelerators:
         - spark-1:
             icon: mdi-server
             href: https://grafana.rcrumana.xyz/d/fac67cfbe174d3ef53eb473d73d9212f/node-exporter-use-method-node?orgId=1&var-datasource=prometheus&var-cluster=&var-instance=192.168.1.19%3A9100
-            siteMonitor: http://192.168.1.19:9100/metrics
+            siteMonitor: http://192.168.1.19:9100/
             description: GPU accelerator
             widgets:
               - type: prometheusmetric
@@ -865,13 +857,6 @@ data:
                 refreshInterval: 15000
                 highlight: *node_health_highlights
                 metrics:
-                  - label: CPU
-                    query: 'rate(node_cpu_usage_seconds_total{node="spark-1"}[2m]) / on(node) kube_node_status_capacity{node="spark-1",resource="cpu",unit="core"}'
-                    format:
-                      type: percent
-                      scale: 100
-                      options:
-                        maximumFractionDigits: 0
                   - label: GPU
                     query: 'max(DCGM_FI_DEV_GPU_UTIL{hostname="spark-1"}) / 100'
                     format:
@@ -893,10 +878,16 @@ data:
                       suffix: " °C"
                       options:
                         maximumFractionDigits: 0
+                  - label: Up
+                    query: 'sum(rate(node_infiniband_port_data_transmitted_bytes_total{instance="192.168.1.19:9100",device=~"roce(p1s0f[01]|P2p1s0f[01])"}[5m]))'
+                    format:
+                      type: bibyterate
+                      options:
+                        maximumFractionDigits: 1
         - spark-2:
             icon: mdi-server
             href: https://grafana.rcrumana.xyz/d/fac67cfbe174d3ef53eb473d73d9212f/node-exporter-use-method-node?orgId=1&var-datasource=prometheus&var-cluster=&var-instance=192.168.1.20%3A9100
-            siteMonitor: http://192.168.1.20:9100/metrics
+            siteMonitor: http://192.168.1.20:9100/
             description: GPU accelerator
             widgets:
               - type: prometheusmetric
@@ -904,13 +895,6 @@ data:
                 refreshInterval: 15000
                 highlight: *node_health_highlights
                 metrics:
-                  - label: CPU
-                    query: 'rate(node_cpu_usage_seconds_total{node="spark-2"}[2m]) / on(node) kube_node_status_capacity{node="spark-2",resource="cpu",unit="core"}'
-                    format:
-                      type: percent
-                      scale: 100
-                      options:
-                        maximumFractionDigits: 0
                   - label: GPU
                     query: 'max(DCGM_FI_DEV_GPU_UTIL{hostname="spark-2"}) / 100'
                     format:
@@ -932,6 +916,12 @@ data:
                       suffix: " °C"
                       options:
                         maximumFractionDigits: 0
+                  - label: Up
+                    query: 'sum(rate(node_infiniband_port_data_transmitted_bytes_total{instance="192.168.1.20:9100",device=~"roce(p1s0f[01]|P2p1s0f[01])"}[5m]))'
+                    format:
+                      type: bibyterate
+                      options:
+                        maximumFractionDigits: 1
     - Portfolio:
         - Portfolio:
             icon: mdi-web
@@ -980,5 +970,36 @@ data:
       #layout-groups .services-group.subgroup > div > .services-list > .service:only-child {
         height: 100%;
       }
+    }
+
+    /* Preserve widget height and keep persistent metric failures readable. */
+    .service-card > .service-container:not(:empty),
+    .service-card > details {
+      min-height: 3.25rem;
+    }
+    .service-card > details > summary {
+      background: transparent !important;
+      color: inherit !important;
+      padding: 0.75rem 0.25rem;
+      opacity: 0.8;
+    }
+    .homepage-metric-state {
+      font-size: 0.6rem;
+      line-height: 1rem;
+      padding: 0 0.35rem;
+      opacity: 0.85;
+    }
+    .service-card[data-metrics-state="unavailable"] > .service-container > * {
+      visibility: hidden;
+    }
+    .service-card[data-metrics-state="unavailable"] > .service-container::after {
+      content: "Metrics unavailable";
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.75rem;
+      opacity: 0.8;
     }
   custom.js: ""

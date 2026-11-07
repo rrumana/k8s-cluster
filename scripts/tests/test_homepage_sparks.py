@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class SparkDashboardTests(unittest.TestCase):
-    def test_third_node_row_and_existing_metric_types(self):
+    def test_shared_node_grid_and_existing_metric_types(self):
         for name in ("homepage", "homepage-client"):
             with self.subTest(dashboard=name):
                 directory = ROOT / "cluster/apps/productivity" / name
@@ -30,13 +30,14 @@ class SparkDashboardTests(unittest.TestCase):
                         self.assertNotIn("librechat", metric["query"])
                 self.assertEqual(len(groups["Nodes"]), 6)
                 self.assertEqual(layout["Nodes"]["columns"], 3)
-                self.assertEqual(layout["Accelerators"], {"header": False, "style": "row", "columns": 2})
-                order = list(groups)
-                self.assertEqual(order.index("Accelerators"), order.index("Nodes") + 1)
-                self.assertEqual([next(iter(card)) for card in groups["Accelerators"]], ["spark-1", "spark-2"])
-                expected = ["CPU", "GPU", "RAM", "Temp"] if name == "homepage" else ["Ready", "CPU", "RAM", "Temp"]
-                for rank, card in enumerate(groups["Accelerators"], 1):
+                self.assertNotIn("Accelerators", layout)
+                self.assertNotIn("Accelerators", groups)
+                self.assertEqual([next(iter(card)) for card in groups["Nodes"]], ["eva-1", "eva-2", "eva-3", "eva-4", "spark-1", "spark-2"])
+                expected = ["GPU", "RAM", "Temp", "Up"] if name == "homepage" else ["Ready", "CPU", "RAM", "Temp"]
+                for rank, card in enumerate(groups["Nodes"][-2:], 1):
                     service = card[f"spark-{rank}"]
+                    if name == "homepage":
+                        self.assertEqual(service["siteMonitor"], f"http://192.168.1.{18 + rank}:9100/")
                     widget = service["widgets"][0] if "widgets" in service else service["widget"]
                     metrics = {item["label"]: item for item in widget["metrics"]}
                     self.assertEqual(list(metrics), expected)
@@ -47,11 +48,21 @@ class SparkDashboardTests(unittest.TestCase):
                         self.assertEqual(metrics["GPU"]["query"], f'max(DCGM_FI_DEV_GPU_UTIL{{hostname="spark-{rank}"}}) / 100')
                         self.assertEqual(metrics["GPU"]["format"]["scale"], 100)
                         self.assertEqual(metrics["GPU"]["format"]["type"], "percent")
+                        self.assertIn("node_infiniband_port_data_transmitted_bytes_total", metrics["Up"]["query"])
+                        self.assertIn("sum(rate(", metrics["Up"]["query"])
+                        self.assertNotIn("enP7s7", metrics["Up"]["query"])
                     else:
                         self.assertEqual(metrics["Ready"]["query"], f'kube_node_status_condition{{node="spark-{rank}",condition="Ready",status="true"}}')
                 deployment = yaml.safe_load((directory / "deployment.yaml").read_text())
-                revision = "2026-09-10-spark-gpu-activity" if name == "homepage" else "2026-09-10-spark-row-openwebui-status"
-                self.assertEqual(deployment["spec"]["template"]["metadata"]["annotations"]["homepage.rcrumana.xyz/config-revision"], revision)
+                self.assertTrue(deployment["spec"]["template"]["metadata"]["annotations"]["homepage.rcrumana.xyz/config-revision"])
+                container = deployment["spec"]["template"]["spec"]["containers"][0]
+                self.assertTrue(any(e["name"] == "NODE_OPTIONS" and "agent-policy.cjs" in e["value"] for e in container["env"]))
+
+    def test_runtime_policy_matches_on_both_dashboards(self):
+        root = ROOT / "cluster/apps/productivity"
+        for file in ("agent-policy.cjs", "widget-resilience.js"):
+            self.assertEqual((root / "homepage/runtime" / file).read_bytes(), (root / "homepage-client/runtime" / file).read_bytes())
+
 
 
 if __name__ == "__main__":

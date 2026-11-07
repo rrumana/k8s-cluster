@@ -22,6 +22,14 @@ configMapGenerator:
       annotations:
         argocd.argoproj.io/sync-wave: "-1"
 
+  - name: homepage-runtime
+    files:
+      - agent-policy.cjs=runtime/agent-policy.cjs
+      - widget-resilience.js=runtime/widget-resilience.js
+    options:
+      annotations:
+        argocd.argoproj.io/sync-wave: "-1"
+
 labels:
   - pairs:
       app.kubernetes.io/name: homepage

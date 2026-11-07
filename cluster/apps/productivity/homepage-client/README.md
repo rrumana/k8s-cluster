@@ -39,3 +39,14 @@ matching the administrator Homepage. No new Vault values are required.
 The three ARR credentials exist only to retain the calendar integrations. Their
 source service cards do not contain links and are hidden from the rendered
 dashboard.
+
+## Node grid and metric refresh
+
+The six node cards share one responsive grid, ordered Eva 1–4 then Spark 1–2.
+Wide screens show three columns; medium screens show two. Client node cards
+remain inert and retain their existing Ready/CPU/RAM/temperature metrics.
+
+The client uses the same bounded idle-connection policy and read-only widget
+retry/stale-data handling as the administrator dashboard. Its own configuration,
+credentials and access rules remain separate. See
+[widget refresh behavior](../homepage/README.md#widget-refresh-and-failure-handling).

@@ -18,7 +18,7 @@ spec:
   template:
     metadata:
       annotations:
-        homepage.rcrumana.xyz/config-revision: "2026-11-06-homepage270"
+        homepage.rcrumana.xyz/config-revision: "2026-11-06-widget-recovery"
         linkerd.io/inject: enabled
       labels:
         app: homepage
@@ -78,6 +78,8 @@ spec:
                 secretKeyRef:
                   name: nextcloud-admin
                   key: nextcloud-password
+            - name: NODE_OPTIONS
+              value: --require=/app/config/agent-policy.cjs
             - name: TZ
               value: America/Los_Angeles
             - name: LOG_LEVEL
@@ -184,9 +186,13 @@ spec:
               mountPath: /app/config/custom.css
               subPath: custom.css
               readOnly: true
-            - name: homepage-config
+            - name: homepage-runtime
               mountPath: /app/config/custom.js
-              subPath: custom.js
+              subPath: widget-resilience.js
+              readOnly: true
+            - name: homepage-runtime
+              mountPath: /app/config/agent-policy.cjs
+              subPath: agent-policy.cjs
               readOnly: true
             - name: logs
               mountPath: /app/config/logs
@@ -195,6 +201,9 @@ spec:
             - name: tmp
               mountPath: /tmp
       volumes:
+        - name: homepage-runtime
+          configMap:
+            name: homepage-runtime
         - name: homepage-assets
           configMap:
             name: homepage-assets

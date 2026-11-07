@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: homepage-authentik-metrics
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: authentik
+      app.kubernetes.io/component: server
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: productivity
+          podSelector:
+            matchLabels:
+              app: homepage
+      ports:
+        - port: 9000
+          protocol: TCP
+        # Meshed clients enter the native Linkerd sidecar on this port.
+        - port: 4143
+          protocol: TCP

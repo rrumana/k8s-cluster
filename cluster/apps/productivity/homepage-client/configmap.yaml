@@ -51,10 +51,6 @@ data:
       Nodes:
         style: row
         columns: 3
-      Accelerators:
-        header: false
-        style: row
-        columns: 2
   services.yaml: |
     - Overview:
         - Calendar:
@@ -133,7 +129,6 @@ data:
               enableUser: true
               enableMediaControl: true
               fields: ["movies", "series", "episodes"]
-              hideErrors: true
         - Jellyseerr:
             icon: jellyseerr.png
             href: https://jellyseerr.rcrumana.xyz
@@ -146,7 +141,6 @@ data:
               url: http://jellyseerr.media.svc.cluster.local
               key: "{{HOMEPAGE_VAR_JELLYSEERR_API_KEY}}"
               fields: ["pending", "approved", "processing"]
-              hideErrors: true
         - Immich:
             icon: immich.png
             href: https://immich.rcrumana.xyz
@@ -159,7 +153,6 @@ data:
               key: "{{HOMEPAGE_VAR_IMMICH_API_KEY}}"
               version: 2
               fields: ["photos", "videos", "storage"]
-              hideErrors: true
         - Nextcloud:
             icon: nextcloud.png
             href: https://nextcloud.rcrumana.xyz
@@ -172,7 +165,6 @@ data:
               username: "{{HOMEPAGE_VAR_NEXTCLOUD_USERNAME}}"
               password: "{{HOMEPAGE_VAR_NEXTCLOUD_PASSWORD}}"
               fields: ["numfiles"]
-              hideErrors: true
         - OpenWebUI:
             icon: open-webui.png
             href: https://chat.rcrumana.xyz
@@ -382,7 +374,6 @@ data:
                     options:
                       maximumFractionDigits: 0
 
-    - Accelerators:
         - spark-1:
             icon: mdi-server
             description: GPU accelerator
@@ -498,5 +489,36 @@ data:
       #layout-groups .services-group.subgroup > div > .services-list {
         height: 100%;
       }
+    }
+
+    /* Preserve widget height and keep persistent metric failures readable. */
+    .service-card > .service-container:not(:empty),
+    .service-card > details {
+      min-height: 3.25rem;
+    }
+    .service-card > details > summary {
+      background: transparent !important;
+      color: inherit !important;
+      padding: 0.75rem 0.25rem;
+      opacity: 0.8;
+    }
+    .homepage-metric-state {
+      font-size: 0.6rem;
+      line-height: 1rem;
+      padding: 0 0.35rem;
+      opacity: 0.85;
+    }
+    .service-card[data-metrics-state="unavailable"] > .service-container > * {
+      visibility: hidden;
+    }
+    .service-card[data-metrics-state="unavailable"] > .service-container::after {
+      content: "Metrics unavailable";
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.75rem;
+      opacity: 0.8;
     }
   custom.js: ""

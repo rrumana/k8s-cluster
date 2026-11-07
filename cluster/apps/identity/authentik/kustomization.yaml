@@ -9,6 +9,7 @@ resources:
   - blueprints-configmap.yaml
   - admin-ingress.yaml
   - networkpolicy.yaml
+  - homepage-metrics-policy.yaml
   - smtp-egress-policy.yaml
 
 labels:
