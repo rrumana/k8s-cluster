@@ -5,8 +5,8 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "10"
 spec:
-  # Schema upgrades require all replicas to stop before the migration hook.
-  # See docs/updates/2026Q4.md; ordinary config changes can roll normally.
+  # The earlier image-aware guard stops replicas before a changed-image
+  # migration; this later wave resumes them only after migration succeeds.
   replicas: 2
   revisionHistoryLimit: 2
   strategy:

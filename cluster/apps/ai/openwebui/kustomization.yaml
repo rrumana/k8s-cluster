@@ -5,6 +5,7 @@ resources:
   - serviceaccount.yaml
   - externalsecrets.yaml
   - pvc.yaml
+  - migration-guard.yaml
   - migration-job.yaml
   - qdrant-init-job.yaml
   - deployment.yaml
@@ -18,6 +19,9 @@ configMapGenerator:
   - name: openwebui-bootstrap
     files:
       - bootstrap-qdrant.py
+  - name: openwebui-migration-guard
+    files:
+      - migration-guard.py
 generatorOptions:
   annotations:
     argocd.argoproj.io/sync-wave: "-10"
