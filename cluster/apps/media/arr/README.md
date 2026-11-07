@@ -77,3 +77,65 @@ allowed alternative pool members while retaining the original block. Gluetun
 selected a different server and recovered without restarting containers. The
 temporary rules were removed, the original PVC identities were preserved, and
 all 1,273 pre-existing torrent hashes were retained.
+
+## November 6 follow-up: tracker traffic and adapter recovery
+
+The next six-hour capture contained 19 periodic health failures and 695 failed
+startup checks. NAT-PMP and direct HTTPS failed as well as DNS. During a live
+failure, Eva 3's ordinary HTTPS still worked, while the VPN gateway and external
+HTTPS through the tunnel failed. WAN captures showed bidirectional WireGuard
+handshake traffic, but the tunnel's last successful handshake stopped advancing.
+These observations locate the failure in the VPN connection/path; they do not
+identify a provider-side enforcement rule. There was no matching router block,
+IDS process, or exhausted router/node connection table.
+
+Each recently failing endpoint became usable again about an hour later. Similar
+[community reports](https://www.reddit.com/r/ProtonVPN/comments/1wu28t6/proton_servers_vpn_plus_keep_kicking_me_off_p2p/)
+suggest provider anti-abuse limits, but that remains an inference. Reducing peer
+connections from 1,000 to 400, connection attempts from 150/s to 20/s, and HTTP
+tracker concurrency from 50 to 20 did **not** by itself prevent another failure.
+
+The 1,273 torrents contained 20,837 tracker entries (median 13, maximum 166 per
+torrent), with both `announce_to_all_trackers` and `announce_to_all_tiers`
+enabled. The primary tracker was UDP for 1,147 torrents. The
+[libtorrent settings reference](https://libtorrent.org/reference-Settings.html)
+distinguishes HTTP announce concurrency from tracker fan-out: the HTTP limit
+does not bound UDP tracker requests. Repeated reconnects can reannounce this
+large tracker set. Both fan-out options are now false, restoring normal
+multi-tracker fallback without deleting trackers or changing torrent queues.
+Local peer discovery is off for the VPN-bound client. Peer exchange remains
+available and DHT remains in its previous disabled state. The 400/20/20 limits
+remain a conservative startup policy; bandwidth limits remain unchanged at
+unlimited. These limits may reduce peer breadth and slow discovery after a
+restart, so throughput should be assessed alongside connection stability.
+
+The initial application update changed qBittorrent 5.2.3/libtorrent 2.0.13 to
+5.3.0/2.1.2; Gluetun's pinned 3.41.3 image did not change. This records a real
+software change, but does not establish which change triggered the outage.
+The upstream [adapter-recovery issue](https://github.com/qbittorrent/qBittorrent/issues/21288)
+and still-open [recovery proposal](https://github.com/qbittorrent/qBittorrent/pull/24992)
+match the separate symptom of a healthy returning VPN requiring a manual
+adapter toggle. Gluetun's own
+[forwarding instructions](https://github.com/qdm12/gluetun-wiki/blob/main/setup/advanced/vpn-port-forwarding.md)
+and the supplied
+[community guide](https://www.reddit.com/r/gluetun/comments/1kpbfs2/the_definitive_howto_for_setting_up_protonvpn/)
+also cover resetting the listener after forwarding changes.
+
+The forwarding sidecar now detects changes in the tunnel's kernel interface
+index and IPv4 address, including same-address/same-port recreation. It resets
+to loopback, waits a complete polling interval, confirms the loopback preference
+and closure of the tunnel listener, then restores `tun0` restricted to IPv4.
+It marks recovery successful only after the real TCP listener exists at the
+tunnel address and forwarded port. A missing listener for three polls triggers
+another rebind even if the port file and interface name did not change. It
+never selects `Any interface`, and does not pause/resume torrents or restart
+Gluetun. The existing kill switch and external connectivity probe remain enabled.
+
+Fifteen offline regression cases and an isolated qBittorrent 5.3.0 canary cover
+same-port adapter recreation, port changes, a missing adapter with a stale port
+file, and accepted preferences without a listening socket. The canary used an
+isolated dummy interface, no production credentials or torrent volumes, and was
+removed afterwards. A consistent SQLite resume backup passed `integrity_check`
+on the personal PC before the production rollout. Private captures and rollback
+settings are retained under
+`~/cluster-migration-state/arr-investigation-20261107` on that PC.

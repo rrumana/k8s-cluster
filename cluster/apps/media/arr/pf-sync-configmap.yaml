@@ -24,6 +24,14 @@ data:
     SEND_BUFFER_WATERMARK_FACTOR="${QB_SEND_BUFFER_WATERMARK_FACTOR:?missing QB_SEND_BUFFER_WATERMARK_FACTOR}"
     ALTERNATIVE_WEBUI_ENABLED="${QB_ALTERNATIVE_WEBUI_ENABLED:?missing QB_ALTERNATIVE_WEBUI_ENABLED}"
     ALTERNATIVE_WEBUI_PATH="${QB_ALTERNATIVE_WEBUI_PATH:?missing QB_ALTERNATIVE_WEBUI_PATH}"
+    CONNECTION_LIMIT="${QB_CONNECTION_LIMIT:-400}"
+    CONNECTION_SPEED="${QB_CONNECTION_SPEED:-20}"
+    HTTP_ANNOUNCES="${QB_HTTP_ANNOUNCES:-20}"
+    for value in "$CONNECTION_LIMIT" "$CONNECTION_SPEED" "$HTTP_ANNOUNCES"; do
+      case "$value" in
+        ''|*[!0-9]*|0) echo "pf-sync(sidecar): connection limits must be positive integers" >&2; exit 1 ;;
+      esac
+    done
     case "$RECONCILE_PERFORMANCE" in
       true|false) ;;
       *)
@@ -33,11 +41,37 @@ data:
     esac
     echo "pf-sync(sidecar): watching $PF_FILE for qB WebUI :$WEBUI_PORT"
 
+    # An HTTP acknowledgement only confirms preferences were accepted. qBittorrent
+    # and libtorrent apply network changes asynchronously; inspect the real socket.
+    tunnel_ipv4() {
+      ip -4 -o addr show dev tun0 up 2>/dev/null | awk '{split($4, a, "/"); print a[1]; exit}'
+    }
+    listener_ready() {
+      address="$1"
+      port="$2"
+      [ -n "$address" ] || return 1
+      socket="$(awk -v address="$address" -v port="$port" 'BEGIN {
+        split(address, a, ".")
+        printf "%02X%02X%02X%02X:", a[4], a[3], a[2], a[1]
+        if (port != "") printf "%04X", port
+      }')"
+      awk -v socket="$socket" '($2 == socket || (length(socket) == 9 && substr($2, 1, 9) == socket)) && $4 == "0A" {found=1}
+        END {exit !found}' /proc/net/tcp
+    }
+    loopback_applied() {
+      # Wait for the accepted loopback setting to be visible before restoring.
+      curl -fsS --connect-timeout 3 --max-time 10 -b /tmp/c \
+        "http://127.0.0.1:${WEBUI_PORT}/api/v2/app/preferences" | \
+        grep -E '"current_network_interface"[[:space:]]*:[[:space:]]*"lo"' >/dev/null
+    }
+
     network_state=unknown
     disconnect_generation=""
     performance_initialized=false
     preferences_initialized=false
     last_synced_port=""
+    last_tunnel=""
+    missing_listener=0
     while :; do
       p=""
       port_ready=false
@@ -53,6 +87,31 @@ data:
             fi
             ;;
         esac
+      fi
+
+      address="$(tunnel_ipv4)"
+      tunnel_index="$(cat /sys/class/net/tun0/ifindex 2>/dev/null || true)"
+      tunnel_identity="${tunnel_index}:${address}"
+      if [ -z "$address" ] || [ -z "$tunnel_index" ]; then
+        port_ready=false
+      fi
+      reset_this_poll=false
+      if [ "$network_state" = up ] || [ "$network_state" = verifying ]; then
+        if [ "$last_tunnel" != "$tunnel_identity" ] || [ "$last_synced_port" != "$p" ]; then
+          network_state=unknown
+        elif listener_ready "$address" "$p"; then
+          if [ "$network_state" = verifying ]; then
+            echo "pf-sync(sidecar): verified qBittorrent listener on tun0 with forwarded port $p"
+          fi
+          network_state=up
+          missing_listener=0
+        else
+          missing_listener=$((missing_listener + 1))
+          if [ "$missing_listener" -ge 3 ]; then
+            echo "pf-sync(sidecar): forwarded-port listener missing; rebinding"
+            network_state=unknown
+          fi
+        fi
       fi
 
       generation="$(cat "$PF_DISCONNECT_FILE" 2>/dev/null || true)"
@@ -75,12 +134,14 @@ data:
         # Reset on startup, loss of forwarding, or a recorded VPN disconnect.
         # Never temporarily bind to all interfaces. Failed API writes are retried.
         if [ "$network_state" = unknown ]; then
-          json='{"listen_port": 0, "current_network_interface": "lo", "random_port": false, "upnp": false, "natpmp": false}'
+          json='{"listen_port": 0, "current_network_interface": "lo", "current_interface_address": "0.0.0.0", "random_port": false, "upnp": false, "natpmp": false}'
           if curl -fsS --connect-timeout 3 --max-time 10 -b /tmp/c \
                --data-urlencode "json=$json" \
                "http://127.0.0.1:${WEBUI_PORT}/api/v2/app/setPreferences" >/dev/null
           then
             network_state=down
+            reset_this_poll=true
+            missing_listener=0
             last_synced_port=""
             echo "pf-sync(sidecar): qBittorrent port reset and bound to loopback"
           else
@@ -88,16 +149,21 @@ data:
           fi
         fi
 
-        if [ "$network_state" != unknown ] && [ "$port_ready" = true ] && \
-           { [ "$network_state" = down ] || [ "$last_synced_port" != "$p" ]; }; then
-          json=$(printf '{"listen_port": %s, "current_network_interface": "tun0", "random_port": false, "upnp": false, "natpmp": false, "listen_on_ipv6": false}' "$p")
+        # Separate reset and restore by a full polling interval. Never collapse
+        # lo -> tun0 into consecutive API writes before libtorrent processes lo.
+        if [ "$network_state" = down ] && [ "$reset_this_poll" = false ] && \
+           [ "$port_ready" = true ] && loopback_applied && \
+           ! listener_ready "$address" ""; then
+          json=$(printf '{"listen_port": %s, "current_network_interface": "tun0", "current_interface_address": "0.0.0.0", "random_port": false, "upnp": false, "natpmp": false, "listen_on_ipv6": false}' "$p")
           if curl -fsS --connect-timeout 3 --max-time 10 -b /tmp/c \
                --data-urlencode "json=$json" \
                "http://127.0.0.1:${WEBUI_PORT}/api/v2/app/setPreferences" >/dev/null
           then
-            network_state=up
+            network_state=verifying
+            missing_listener=0
             last_synced_port="$p"
-            echo "pf-sync(sidecar): qBittorrent bound to tun0 with forwarded port $p"
+            last_tunnel="$tunnel_identity"
+            echo "pf-sync(sidecar): requested tun0 binding with forwarded port $p; awaiting listener"
           else
             echo "pf-sync(sidecar): forwarding preferences failed; will retry"
           fi
@@ -129,16 +195,20 @@ data:
           fi
         fi
 
-        # WebUI preferences are independent of VPN availability.
+        # Apply connection-attempt limits once at startup, independently of the
+        # optional disk/upload-slot performance baseline. Use normal tracker fallback
+        # rather than fan-out to every tracker; bandwidth remains uncapped.
+        # WebUI preferences are also independent of VPN availability.
         if [ "$preferences_initialized" = false ]; then
-          json=$(printf '{"alternative_webui_enabled": %s, "alternative_webui_path": "%s"}' \
-            "$ALTERNATIVE_WEBUI_ENABLED" "$ALTERNATIVE_WEBUI_PATH")
+          json=$(printf '{"alternative_webui_enabled": %s, "alternative_webui_path": "%s", "max_connec": %s, "connection_speed": %s, "max_concurrent_http_announces": %s, "announce_to_all_tiers": false, "announce_to_all_trackers": false, "lsd": false}' \
+            "$ALTERNATIVE_WEBUI_ENABLED" "$ALTERNATIVE_WEBUI_PATH" \
+            "$CONNECTION_LIMIT" "$CONNECTION_SPEED" "$HTTP_ANNOUNCES")
 
           if curl -fsS --connect-timeout 3 --max-time 10 -b /tmp/c \
                --data-urlencode "json=$json" \
                "http://127.0.0.1:${WEBUI_PORT}/api/v2/app/setPreferences" >/dev/null
           then
-            echo "pf-sync(sidecar): preferences reconciled"
+            echo "pf-sync(sidecar): startup UI and connection limits reconciled"
             preferences_initialized=true
           else
             echo "pf-sync(sidecar): setPreferences failed"

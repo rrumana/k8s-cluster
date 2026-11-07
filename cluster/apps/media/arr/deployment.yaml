@@ -14,7 +14,7 @@ spec:
     metadata:
       annotations:
         media.rcrumana.xyz/gluetun-credentials-version: "16"
-        media.rcrumana.xyz/pf-sync-config-version: "4"
+        media.rcrumana.xyz/pf-sync-config-version: "5"
         media.rcrumana.xyz/seerr-identity-revision: "2026-08-14-quick-connect-only"
       labels:
         app: arr-stack
@@ -341,6 +341,10 @@ spec:
             # Temporarily disabled for live qBittorrent performance testing.
             # Port forwarding and interface reconciliation remain enabled.
             - { name: QB_RECONCILE_PERFORMANCE, value: "false" }
+            # Limit connection bursts independently of the bandwidth allowance.
+            - { name: QB_CONNECTION_LIMIT, value: "400" }
+            - { name: QB_CONNECTION_SPEED, value: "20" }
+            - { name: QB_HTTP_ANNOUNCES, value: "20" }
             - { name: QB_GLOBAL_UPLOAD_SLOTS, value: "128" }
             - { name: QB_UPLOAD_SLOTS_PER_TORRENT, value: "8" }
             - { name: QB_DISK_IO_TYPE, value: "3" }
