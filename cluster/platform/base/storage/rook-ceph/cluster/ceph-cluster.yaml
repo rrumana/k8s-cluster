@@ -10,14 +10,21 @@ spec:
     image: quay.io/ceph/ceph:v20.2.5
 
   # Rotate core daemon/admin keys with the engine security update. Existing
-  # mounted PVC clients keep their keys until the CSI driver migration is done.
+  # mounted PVC clients retain their prior generation during the CSI migration.
   security:
     cephx:
       daemon:
         keyRotationPolicy: KeyGeneration
         keyGeneration: 2
       csi:
-        keyType: aes
+        keyRotationPolicy: KeyGeneration
+        keyGeneration: 2
+        keepPriorKeyCountMax: 1
+        keyType: aes256k
+      rbdMirrorPeer:
+        keyRotationPolicy: KeyGeneration
+        keyGeneration: 2
+        keyType: aes256k
 
   # Four NVMe OSDs run on each 64 GiB Eva node. The hard limit prevents each
   # BlueStore cache from sizing itself against the entire node, while the
