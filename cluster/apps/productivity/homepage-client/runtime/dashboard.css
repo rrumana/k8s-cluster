@@ -1,17 +1,30 @@
-/* Shared compact layout; keep the existing slate palette and backgrounds. */
+/* Shared compact layout. Palette tokens retain the existing slate colors. */
+:root {
+  --dashboard-card: 15 23 42;
+  --dashboard-edge: 148 163 184;
+  --dashboard-muted: 148 163 184;
+}
+/* Native greeting/date widgets provide an intentional opening. */
+#information-widgets { padding: 0 0 18px; border-bottom: 1px solid rgb(var(--dashboard-edge) / 0.2); }
+#widgets-wrap { align-items: center; row-gap: 8px; }
+.information-widget-greeting span { font-size: clamp(20px, 2.5vw, 26px) !important; font-weight: 550; letter-spacing: -0.035em; }
+.information-widget-datetime span { font-size: 12px !important; color: rgb(var(--dashboard-muted)) !important; }
+@media (max-width: 480px) {
+  #information-widgets-right { justify-content: flex-start !important; flex-basis: 100%; }
+}
 .service-card {
   container-type: inline-size;
   padding: 16px !important;
-  border: 1px solid rgba(148, 163, 184, 0.2) !important;
+  border: 1px solid rgb(var(--dashboard-edge) / 0.2) !important;
   border-radius: 9px !important;
-  background-color: rgba(15, 23, 42, 0.86) !important;
+  background-color: rgb(var(--dashboard-card) / 0.86) !important;
   box-shadow: none !important;
   transform: none !important;
   transition: background-color 160ms ease, border-color 160ms ease;
 }
 .service-card:hover {
-  background-color: rgba(15, 23, 42, 0.93) !important;
-  border-color: rgba(148, 163, 184, 0.38) !important;
+  background-color: rgb(var(--dashboard-card) / 0.93) !important;
+  border-color: rgb(var(--dashboard-edge) / 0.38) !important;
 }
 .services-list { gap: 10px !important; }
 .service-card { margin-bottom: 0 !important; height: 100% !important; }
@@ -21,12 +34,12 @@
 .service-title { align-items: center; min-height: 38px; }
 .service-title-text { min-width: 0; padding-right: 12px; }
 .service-name { padding: 0 !important; font-size: 14px !important; font-weight: 550 !important; line-height: 1.35; }
-.service-description { margin-top: 3px; font-size: 11px !important; font-weight: 400 !important; line-height: 1.35; color: rgb(148, 163, 184) !important; }
+.service-description { margin-top: 3px; font-size: 11px !important; font-weight: 400 !important; line-height: 1.35; color: rgb(var(--dashboard-muted)) !important; }
 .service-icon {
   width: 34px !important; height: 34px !important;
   margin-right: 11px; padding: 5px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  border-radius: 7px; background: rgba(148, 163, 184, 0.045);
+  border: 1px solid rgb(var(--dashboard-edge) / 0.18);
+  border-radius: 7px; background: rgb(var(--dashboard-edge) / 0.045);
 }
 .service-icon img, .service-icon > div { width: 23px !important; height: 23px !important; }
 .service-tags { top: 12px !important; right: 12px !important; gap: 4px !important; align-items: center; }
@@ -36,8 +49,8 @@
 .service-container:empty { padding: 0 !important; min-height: 0 !important; }
 .service-block {
   min-width: 0; margin: 0 !important; padding: 0 1px !important;
-  align-items: flex-start !important; justify-content: flex-start !important;
-  text-align: left !important; background: transparent !important;
+  align-items: center !important; justify-content: flex-start !important;
+  text-align: center !important; background: transparent !important;
 }
 .service-block-value {
   font-size: clamp(14px, 4.6cqi, 21px) !important;
@@ -53,11 +66,18 @@
 /* Healthy readings stay quiet; existing warning and danger thresholds remain. */
 .service-block[data-highlight-level="good"] { color: inherit !important; }
 .service[id^="node-"] .service-block:last-child { flex: 1.6; }
-.service[id^="node-"] .service-block:last-child .service-block-value { font-size: clamp(12px, 3.4cqi, 17px) !important; }
 .service[data-name="Nextcloud"] .service-block:first-child { flex: 1.5; }
-/* Compact media launchers beside the calendar, with a full-width torrent panel. */
-.services-list:has(> #media-sonarr) { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px !important; }
-#media-qbit { grid-column: 1 / -1; }
+/* Five shortcuts fill two balanced rows; the torrent panel anchors the bottom. */
+.services-group.subgroup:has(#media-sonarr) { container-type: inline-size; }
+.services-list:has(> #media-sonarr) {
+  display: grid !important; grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-rows: auto auto minmax(0, 1fr); gap: 10px !important;
+}
+.services-list:has(> #media-sonarr) > .service { grid-column: span 2; }
+.services-list:has(> #media-sonarr) > #media-lidarr, .services-list:has(> #media-sonarr) > #media-prowlarr { grid-column: span 3; }
+.services-list:has(> #media-sonarr) > #media-qbit { grid-column: 1 / -1; }
+#media-qbit .service-card { display: flex; flex-direction: column; }
+#media-qbit .service-container { margin-block: auto; padding-block: 20px; }
 .services-list:has(> #media-sonarr) > .service:not(#media-qbit) .service-card { padding: 11px !important; }
 .services-list:has(> #media-sonarr) > .service:not(#media-qbit) .service-title { min-height: 34px; }
 .services-list:has(> #media-sonarr) > .service:not(#media-qbit) .service-name { font-size: 12px !important; }
@@ -67,10 +87,14 @@
 @media (min-width: 768px) {
   .services-group.subgroup:has(#release-calendar) > div,
   .services-group.subgroup:has(#release-calendar) > div > .services-list,
-  #release-calendar { height: 100%; }
+  #release-calendar,
+  .services-group.subgroup:has(#media-sonarr) > div,
+  .services-group.subgroup:has(#media-sonarr) > div > .services-list { height: 100%; }
 }
-@media (max-width: 1100px) {
-  .services-list:has(> #media-sonarr) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container (max-width: 450px) {
+  .services-list:has(> #media-sonarr) { grid-template-rows: auto auto auto minmax(0, 1fr); }
+  .services-list:has(> #media-sonarr) > .service { grid-column: span 3; }
+  .services-list:has(> #media-sonarr) > #media-seerr { grid-column: 1 / -1; }
 }
 @container (max-width: 430px) {
   #media-qbit .service-container { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; }
@@ -110,5 +134,9 @@
 .homepage-metric-state { font-size: 10px; line-height: 1rem; padding: 0 4px; opacity: 0.85; }
 .service-card[data-metrics-state="unavailable"] > .service-container > * { visibility: hidden; }
 .service-card[data-metrics-state="unavailable"] > .service-container::after { content: "Metrics unavailable"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; opacity: 0.8; }
-#footer { display: none !important; }
+/* Keep the native footer as a quiet visual finish, with no extra controls. */
+#footer { display: flex !important; padding: 28px 36px 52px !important; min-height: 108px; }
+#footer > #style, #footer > #version { display: none !important; }
+#footer::before { content: ""; display: block; height: 1px; background: linear-gradient(90deg, transparent, rgb(var(--dashboard-edge) / 0.28) 20%, rgb(var(--dashboard-edge) / 0.28) 80%, transparent); }
+#footer::after { content: ""; display: block; width: 32px; height: 3px; margin: 20px auto 0; border-radius: 2px; background: rgb(var(--dashboard-edge) / 0.4); }
 @media (prefers-reduced-motion: reduce) { .service-card { transition: none; } }

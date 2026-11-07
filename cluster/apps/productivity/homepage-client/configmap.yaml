@@ -460,7 +460,18 @@ data:
                       maximumFractionDigits: 0
 
   bookmarks.yaml: ""
-  widgets.yaml: ""
+  widgets.yaml: |
+    - greeting:
+        text: Rcrumana / Home
+        text_size: 2xl
+    - datetime:
+        text_size: sm
+        locale: en-US
+        format:
+          weekday: long
+          month: short
+          day: numeric
+          timeZone: America/Los_Angeles
   docker.yaml: ""
   custom.css: ""
   custom.js: ""

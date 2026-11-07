@@ -183,3 +183,14 @@ CSS renders its native `data-highlight-level` as Ready/Not ready/Unknown in a
 header pill, replacing the visual 100% marker. No readiness data is fabricated;
 the existing stale/expiry handling still applies. Hidden calendar source cards
 remain hidden. No alerting, authentication or application behavior is changed.
+
+The follow-up polish centers values directly over labels, including mixed
+three/four-field cards. Node upload values use exactly the same font size as
+their accompanying CPU/GPU/RAM/temperature values; their wider column handles
+the units without shrinking the text. The five media shortcuts fill two rows
+(three plus two on wide cards, one plus two plus two on narrower cards).
+qBittorrent fills the remaining height so its bottom aligns with the calendar
+whenever the two panels are side by side. A native greeting/date header and a
+decorative footer divider provide deliberate page boundaries. The footer's
+existing controls remain hidden. Three alternative palettes were captured for
+owner review; the live palette and background are unchanged until selection.

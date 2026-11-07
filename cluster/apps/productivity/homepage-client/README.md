@@ -55,6 +55,11 @@ quieter labels. Calendar source cards remain hidden. Palette, background and
 section order are unchanged; the administrator notices strip is not projected
 into this dashboard.
 
+Values and labels are centered using the shared stylesheet. Native greeting/date
+widgets introduce the page; a divider and bottom spacing finish it. The footer
+controls remain hidden. Color previews are separate review artifacts; the live
+palette is unchanged until the owner chooses one.
+
 The client uses the same bounded idle-connection policy and read-only widget
 retry/stale-data handling as the administrator dashboard. Its own configuration,
 credentials and access rules remain separate. See
