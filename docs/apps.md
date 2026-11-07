@@ -26,7 +26,7 @@ snapshot.
 | Vault | Central secret store for cluster credentials, tokens, and keys. |
 | External Secrets | Syncs selected Vault values into native Kubernetes `Secret` objects. |
 | Harbor | Internal registry, proxy cache, and OCI chart mirror used for runtime images and chart sources. |
-| Renovate | Twice-monthly dependency update scanner against GitHub and Harbor. |
+| Renovate | Daily dependency discovery against upstream sources, with reviewable changes and verified Harbor promotion through Gitea. |
 | Rook/Ceph | Distributed block and filesystem storage for most persistent workloads. |
 | Snapshot Controller | Enables CSI snapshots for Ceph-backed volumes. |
 | VolSync | Retains paused snapshot + restic definitions that fail closed until a replacement object-storage target is selected. |
@@ -57,7 +57,7 @@ snapshot.
 
 | App | One-sentence description |
 |---|---|
-| OpenWebUI | Live public AI interface: three control-node replicas with Authentik SSO and shared PostgreSQL, Valkey, and Qdrant. |
+| OpenWebUI | Live public AI interface: two replicas on distinct Evas with Authentik SSO and shared PostgreSQL, Valkey, and Qdrant. |
 | vLLM / LiteLLM | Live two-Spark GLM-5.3-Flash EXL3/DFlash inference behind the two-replica LiteLLM gateway; optional Qwen RAG workers are parked. |
 | arr-stack | Main media automation pod bundling qBittorrent, Servarr apps, Jellyseerr, FlareSolverr, and Gluetun. |
 | Jellyfin | Self-hosted media streaming server. |
@@ -196,26 +196,28 @@ snapshot.
 
 ### Valkey platform
 
-- Redis Enterprise has been removed from GitOps and replaced by two Helm-managed Valkey releases in `databases`.
+- Four Helm-managed Valkey releases serve cache, queue, AI and Gitea workloads in `databases`.
 - `valkey-cache` runs 1 primary plus 2 replicas, no Sentinel, no persistence, `allkeys-lru`, and a 1 GiB maxmemory cap.
 - `valkey-queue` runs 1 primary plus 2 replicas, no Sentinel, AOF persistence on Ceph block PVCs, and `noeviction`.
 - Current client targets are:
 - `valkey-cache-primary.databases.svc.cluster.local:6379`
 - `valkey-queue-primary.databases.svc.cluster.local:6379`
-- VolSync replication sources back up `valkey-queue` replica PVCs.
+- AI and Gitea each use three distinct-Eva nodes with Sentinel. Gitea's store remains nonpersistent; its durable application records are in PostgreSQL and the repository volume.
+- Valkey uses the standard vendor data image; Renovate tracks its next packaged release. See the [Valkey runbook](../cluster/platform/base/data/data-definitions/valkey/README.md) for the current security-package gap and failover limits.
+- VolSync sources for queue replica PVCs remain paused until a replacement backup destination is available.
 
 ### Qdrant platform
 
 - The official Qdrant community chart deploys three peers in `databases`; the
   commercial Qdrant Enterprise Operator is not installed.
-- Hard anti-affinity places one peer on each storage node. Every peer has a
+- Hard anti-affinity places the three peers on distinct Evas. Every peer has a
   50 GiB Ceph RBD data claim and a separate 50 GiB snapshot claim.
 - New collections default to replication factor 2, write consistency 1, and
   strict mode. Client applications can explicitly override collection layout.
 - REST and gRPC are cluster-internal, authenticated, and protected by native
   TLS; there is no Ingress or `LoadBalancer` service.
 - Prometheus scrapes all peers, Grafana provisions a Qdrant dashboard, and the
-  VPA remains in recommendation-only mode.
+  VPA applies bounded, requests-only in-place resizing without eviction fallback.
 - The client and first-sync contracts are documented in the
   [Qdrant cluster README](../cluster/platform/base/data/data-definitions/qdrant/README.md).
 
@@ -230,7 +232,7 @@ application PVCs, and the old `llama.cpp` workers have been pruned. The
 [AI redesign runbook](ai-redesign.md) is the authoritative qualification and
 operations record.
 
-- OpenWebUI: three control-node replicas, PDB minAvailable 2, Authentik OIDC,
+- OpenWebUI: two replicas on distinct Evas, PDB minAvailable 1, Authentik OIDC,
   50Gi CephFS RWX appdata, dedicated database/role on existing pg-ai.
 - Dedicated three-node Valkey AI/Sentinel and the existing Qdrant storage tier.
 - LiteLLM: the existing two-replica `llm-gateway` endpoint and master key remain.
@@ -242,10 +244,12 @@ operations record.
   model claim and its approximately 243 GiB subvolume were removed after exact
   CSI identity checks.
 - Hybrid BM25 ranking still runs inside OpenWebUI; external FTS needs an adapter.
-- The first OpenWebUI platform-administrator SSO login remains a human step;
+- On a fresh deployment, the first platform-administrator SSO login is a human step;
   do not admit regular users before it completes.
 - Appdata backup is retained as an undeployed opt-in definition, and pg-ai
   object-store backups remain disabled pending the existing backup-target fix.
+- Image changes are quiesced before the schema migration hook; unchanged-image
+  syncs continue running. See the [migration ordering runbook](../cluster/apps/ai/openwebui/README.md).
 
 ## `media` namespace
 

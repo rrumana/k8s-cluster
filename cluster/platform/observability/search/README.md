@@ -7,6 +7,13 @@ synthetic log test verified the complete path after the Fluent Bit update.
 Bounded retries are observable; a Ready collector alone does not prove delivery.
 Check processed records, dropped records, retry exhaustion and buffer capacity.
 
+After the 3.9 upgrade, all three runtime versions and absence of the temporary
+S3 plugin were verified directly. All 63 unexpired pre-upgrade index UUIDs
+remained unchanged. Two October 8 indices expired during the window: actual
+ISM history, read using the administrator certificate, records successful
+deletion of both exact UUIDs after their configured 30-day lifetime. These
+expected retention deletions were checked separately from upgrade preservation.
+
 The stable operator 3.0.0 is packaged in chart 3.0.14. Its image follows the
 chart's `appVersion`. The native metrics endpoint uses authenticated HTTPS on
 8443; the old kube-rbac-proxy sidecar is removed. Keep chart and runtime paired.
@@ -18,6 +25,13 @@ resources. Verify migration, adopt the new resources in GitOps, and only then
 retire the old twins. Never delete the new resource to clean up the old twin:
 that direction also deletes the old resource. See the upstream
 [operator migration guide](https://github.com/opensearch-project/opensearch-k8s-operator/blob/v3.0.0/docs/userguide/migration-guide.md).
+
+The four legacy cluster/policy twins were retired with orphan propagation after
+the new resources and live upgrade passed verification. Legacy API serving
+remains enabled. On initial GitOps adoption, omitted fields can remain owned
+by the migration controller: explicit empty plugin/keystore lists and a one-time
+removal of the inherited S3 client keys were required. Verify actual pod specs
+and loaded plugins rather than relying on a Synced label alone.
 
 The three 400-GiB data claims are retained. `drainDataNodes: false` lets the
 operator restart one replica at a time and reuse its existing local shards,
