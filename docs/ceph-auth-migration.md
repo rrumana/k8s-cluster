@@ -46,3 +46,41 @@ failed disks or unclean PGs.
 
 References: [Rook key migration](https://rook.io/docs/rook/latest-release/Storage-Configuration/Advanced/cephx-key-rotation/),
 [installed NFS export implementation](https://github.com/ceph/ceph/blob/v20.2.5/src/pybind/mgr/nfs/export.py).
+
+## Verified migration results
+
+Fresh RBD and CephFS canaries passed on Eva 1 and Spark 1. Every node then
+completed a PVC-only rolling drain, respecting PDBs and excluding Ceph OSDs
+and host-path AI workloads. Each node reached zero RBD mappings and zero
+generation-1 CephFS mounts before returning to scheduling. Applications
+recovered between moves; all remaining MDS CSI sessions used generation 2.
+The source now retains zero prior CSI generations; Rook owns key retirement.
+
+For NFS, an isolated scratch filesystem export proved the installed-version
+procedure from AES to AES256K, including existing-client recovery and a fresh
+mount from another node. The production export uses the same sequence:
+
+1. Privately export the two selected auth identities, the daemon Secret and
+   the raw RADOS export object. Save the exact public export definition.
+2. Rotate the export identity with `ceph auth rotate ENTITY --key-type aes256k`.
+3. Feed the unchanged definition to `ceph nfs export apply CLUSTER -i -`.
+   In 20.2.5 this retrieves the existing identity's current key and rewrites
+   the RADOS export configuration. Verify the stored key matches privately.
+4. Rotate the NFS daemon identity, update only its Secret keyring key with a
+   resource-version precondition, and restart its deployment. Preserve caps,
+   owner references, export ID, pseudo path, backing path and access policy.
+5. Verify existing-client recovery and a fresh read/write/sync mount. A
+   singleton NFS restart includes the normal server grace/reclaim interval.
+
+Do not restore the entire pre-migration auth database: that would invalidate
+new consumers. A rollback must restore the selected identity and its matching
+consumer configuration together, with legacy ciphers temporarily permitted.
+
+The retired `storage-lab-nfs` daemon had no CephNFS resource, Pod, Secret
+reference, export object or configuration watcher. Its backed-up auth entry
+was removed; its old RADOS namespace data was preserved.
+
+`CephNFS.spec.rados` explicitly records the existing `.nfs` pool and
+`ceph-nfs-bulk` namespace. This avoids an installed Rook/Ceph integration
+problem where a fresh serialized CephNFS omitted the `rados` field and the
+NFS manager raised `KeyError: rados`. This does not move the export.

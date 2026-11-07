@@ -4,6 +4,11 @@ metadata:
   name: ceph-nfs-bulk
   namespace: rook-ceph
 spec:
+  # Explicit backing-store defaults keep the Ceph 20.2.5 NFS manager compatible
+  # with Rook's serialized CephNFS resource (including export management).
+  rados:
+    pool: .nfs
+    namespace: ceph-nfs-bulk
   server:
     active: 1
     placement:
