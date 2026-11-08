@@ -73,3 +73,7 @@ ceph-csi-operator:
       node-role.kubernetes.io/control-plane: ''
 
 scaleDownOperator: false
+
+# Household backup access policy stays declarative in its ObjectBucketClaim.
+# Do not enable bucketOwner or lifecycle controls for arbitrary OBC authors.
+obcAllowAdditionalConfigFields: "maxObjects,maxSize,bucketPolicy"

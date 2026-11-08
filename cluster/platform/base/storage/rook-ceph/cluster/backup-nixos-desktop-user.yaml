@@ -1,0 +1,19 @@
+apiVersion: ceph.rook.io/v1
+kind: CephObjectStoreUser
+metadata:
+  name: backup-nixos-desktop
+  namespace: rook-ceph
+  annotations:
+    argocd.argoproj.io/sync-wave: "10"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  store: backups
+  displayName: NixOS desktop Restic backups
+  # These operations are still restricted by the bucket's prefix policy.
+  opMask:
+    - read
+    - write
+    - delete
+  quotas:
+    # Ceph: zero means unlimited; a negative value disables bucket creation.
+    maxBuckets: -1

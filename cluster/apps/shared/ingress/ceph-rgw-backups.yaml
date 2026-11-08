@@ -1,0 +1,32 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ceph-rgw-backups
+  namespace: rook-ceph
+  labels:
+    security.rcrumana.xyz/exposure: private
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    haproxy-ingress.github.io/ssl-redirect: "true"
+    haproxy-ingress.github.io/timeout-client: "3600s"
+    haproxy-ingress.github.io/timeout-server: "3600s"
+    haproxy-ingress.github.io/allowlist-source-range: "192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,100.64.0.0/10"
+    # Preserve Host and object paths for S3 SigV4; browser forward auth and
+    # path rewrites must never be added to this protocol endpoint.
+spec:
+  ingressClassName: haproxy-restricted
+  tls:
+    - hosts:
+        - s3.rcrumana.xyz
+      secretName: s3-rcrumana-xyz-tls
+  rules:
+    - host: s3.rcrumana.xyz
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: rook-ceph-rgw-backups
+                port:
+                  number: 80

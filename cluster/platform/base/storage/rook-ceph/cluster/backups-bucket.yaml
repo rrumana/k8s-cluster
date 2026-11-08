@@ -1,0 +1,50 @@
+apiVersion: objectbucket.io/v1alpha1
+kind: ObjectBucketClaim
+metadata:
+  name: backups
+  namespace: rook-ceph
+  annotations:
+    homelab.rcrumana.xyz/display-name: Backups
+    argocd.argoproj.io/sync-wave: "20"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  # S3 DNS-compatible names are lowercase. This is the permanent household
+  # Backups bucket, with one independently encrypted repository per device.
+  bucketName: backups
+  storageClassName: ceph-backups-bucket-retain
+  additionalConfig:
+    bucketPolicy: |
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Sid": "DesktopRepositoryLocation",
+            "Effect": "Allow",
+            "Principal": {"AWS": ["arn:aws:iam:::user/backup-nixos-desktop"]},
+            "Action": ["s3:GetBucketLocation"],
+            "Resource": ["arn:aws:s3:::backups"]
+          },
+          {
+            "Sid": "DesktopRepositoryListing",
+            "Effect": "Allow",
+            "Principal": {"AWS": ["arn:aws:iam:::user/backup-nixos-desktop"]},
+            "Action": ["s3:ListBucket", "s3:ListBucketMultipartUploads"],
+            "Resource": ["arn:aws:s3:::backups"],
+            "Condition": {
+              "StringLike": {
+                "s3:prefix": ["restic/nixos-desktop", "restic/nixos-desktop/*"]
+              }
+            }
+          },
+          {
+            "Sid": "DesktopRepositoryObjects",
+            "Effect": "Allow",
+            "Principal": {"AWS": ["arn:aws:iam:::user/backup-nixos-desktop"]},
+            "Action": [
+              "s3:GetObject", "s3:PutObject", "s3:DeleteObject",
+              "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"
+            ],
+            "Resource": ["arn:aws:s3:::backups/restic/nixos-desktop/*"]
+          }
+        ]
+      }

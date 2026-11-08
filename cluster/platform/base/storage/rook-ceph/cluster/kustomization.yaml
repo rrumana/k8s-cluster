@@ -9,6 +9,10 @@ resources:
   - prometheus-rule.yaml
   - ceph-block-pool.yaml
   - ceph-filesystem-final.yaml
+  - ceph-object-store-backups.yaml
+  - backup-nixos-desktop-user.yaml
+  - storage-class-backups-bucket-retain.yaml
+  - backups-bucket.yaml
   - ceph-nfs-bulk.yaml
   - ceph-nfs-bulk-service.yaml
   - rook-config-override.yaml

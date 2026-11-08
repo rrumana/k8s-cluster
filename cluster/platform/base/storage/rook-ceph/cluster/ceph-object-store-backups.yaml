@@ -1,0 +1,66 @@
+apiVersion: ceph.rook.io/v1
+kind: CephObjectStore
+metadata:
+  name: backups
+  namespace: rook-ceph
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  metadataPool:
+    failureDomain: host
+    replicated:
+      size: 3
+      requireSafeReplicaSize: true
+    parameters:
+      pg_autoscale_mode: "on"
+  # A dedicated RGW pool with the existing CephFS EC profile's topology.
+  # Do not reuse cephfs-bulk: RGW owns a separate pool/application namespace.
+  dataPool:
+    failureDomain: host
+    erasureCoded:
+      dataChunks: 2
+      codingChunks: 1
+    parameters:
+      allow_ec_optimizations: "true"
+      bulk: "true"
+      pg_autoscale_mode: "on"
+  preservePoolsOnDelete: true
+  hosting:
+    advertiseEndpoint:
+      dnsName: s3.rcrumana.xyz
+      port: 443
+      useTls: true
+  gateway:
+    # CephCluster uses host networking. RGW must stay behind its ClusterIP and
+    # private ingress instead of binding plaintext HTTP on every storage node.
+    hostNetwork: false
+    port: 80
+    instances: 2
+    placement:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: homelab.rcrumana.xyz/node-plane
+                  operator: In
+                  values:
+                    - storage
+      tolerations:
+        - key: homelab.rcrumana.xyz/storage
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                app: rook-ceph-rgw
+                rook_object_store: backups
+            topologyKey: kubernetes.io/hostname
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        memory: 2Gi

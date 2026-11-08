@@ -7,6 +7,7 @@ resources:
   - argocd.yaml
   - gitea.yaml
   - ceph-dashboard.yaml
+  - ceph-rgw-backups.yaml
   - collabora.yaml
   - grafana.yaml
   - homepage.yaml
