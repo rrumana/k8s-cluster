@@ -122,8 +122,23 @@ identity and current policy first.
 Validation performed before rollout: both Kustomize roots rendered successfully,
 all five new Kubernetes resources passed server-side dry runs against the
 installed CRDs, and an independent review checked the EC topology, retention,
-networking and prefix policy. The workstation migration/backup report records
-actual backup and restore snapshot IDs and results separately.
+networking and prefix policy.
+
+Initial live rollout on 2026-11-08 verified the store Ready and the permanent
+bucket claim Bound. The bucket uses `default-placement`, whose STANDARD data
+pool is `backups.rgw.buckets.data`; live pool properties show EC 2+1,
+`stripe_width 32768` (two 16 KiB data chunks), EC optimizations, and host failure
+domains. The workstation user reports `max_buckets: -1`, operation mask
+`read, write, delete`, and no admin capabilities. Ceph remained `HEALTH_OK`.
+The TLS-advertised endpoint issue above was corrected through GitOps before the
+bucket could be provisioned; startup HTTP 503 errors disappeared after RGW
+readiness. The workstation migration/backup report records actual positive and
+negative S3 access checks, backup/restore snapshot IDs, and results separately.
+
+For direct RGW administration from the toolbox, select this store explicitly:
+`radosgw-admin --rgw-realm backups --rgw-zone backups ...`. The toolbox's default
+realm may differ. Be careful with `user info` and `zone get`: their full JSON
+contains credentials; never paste those outputs into tickets or chat logs.
 
 References:
 [Rook object store](https://rook.io/docs/rook/latest-release/CRDs/Object-Storage/ceph-object-store-crd/),
