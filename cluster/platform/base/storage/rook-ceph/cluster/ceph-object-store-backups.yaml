@@ -26,11 +26,10 @@ spec:
       bulk: "true"
       pg_autoscale_mode: "on"
   preservePoolsOnDelete: true
-  hosting:
-    advertiseEndpoint:
-      dnsName: s3.rcrumana.xyz
-      port: 443
-      useTls: true
+  # Keep Rook provisioning/admin traffic on its internal HTTP endpoint.
+  # Rook 1.21.2's OBC S3 client ignores advertiseEndpoint.useTls when TLS is
+  # terminated by an ingress; advertising HTTPS:443 here sends HTTP to port443.
+  # External path-style clients use https://s3.rcrumana.xyz explicitly.
   gateway:
     # CephCluster uses host networking. RGW must stay behind its ClusterIP and
     # private ingress instead of binding plaintext HTTP on every storage node.
