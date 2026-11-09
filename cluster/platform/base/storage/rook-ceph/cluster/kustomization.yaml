@@ -11,8 +11,8 @@ resources:
   - ceph-filesystem-final.yaml
   - ceph-object-store-backups.yaml
   - backup-nixos-desktop-user.yaml
-  - backup-iphone-ryan-user.yaml
-  - backup-iphone-ryan-recovery.yaml
+  - backup-iphone-kaylee-user.yaml
+  - backup-iphone-kaylee-recovery.yaml
   - storage-class-backups-bucket-retain.yaml
   - backups-bucket.yaml
   - ceph-nfs-bulk.yaml

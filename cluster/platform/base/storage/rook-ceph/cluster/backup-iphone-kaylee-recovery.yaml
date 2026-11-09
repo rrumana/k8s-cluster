@@ -1,7 +1,7 @@
 apiVersion: external-secrets.io/v1alpha1
 kind: PushSecret
 metadata:
-  name: iphone-ryan-rgw-recovery
+  name: iphone-kaylee-rgw-recovery
   namespace: rook-ceph
   annotations:
     argocd.argoproj.io/sync-wave: "30"
@@ -14,15 +14,15 @@ spec:
       kind: ClusterSecretStore
   selector:
     secret:
-      name: rook-ceph-object-user-backups-backup-iphone-ryan
+      name: rook-ceph-object-user-backups-backup-iphone-kaylee
   data:
     - match:
         secretKey: AccessKey
         remoteRef:
-          remoteKey: backups/devices/iphone-ryan/s3
+          remoteKey: backups/devices/iphone-kaylee/s3
           property: AccessKey
     - match:
         secretKey: SecretKey
         remoteRef:
-          remoteKey: backups/devices/iphone-ryan/s3
+          remoteKey: backups/devices/iphone-kaylee/s3
           property: SecretKey

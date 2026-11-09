@@ -3,7 +3,7 @@
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
-  name: iphone-ryan-restic-password
+  name: iphone-kaylee-restic-password
   namespace: security
   annotations:
     argocd.argoproj.io/sync-wave: "-30"
@@ -18,7 +18,7 @@ spec:
 apiVersion: external-secrets.io/v1alpha1
 kind: PushSecret
 metadata:
-  name: iphone-ryan-restic-password
+  name: iphone-kaylee-restic-password
   namespace: security
   annotations:
     argocd.argoproj.io/sync-wave: "-29"
@@ -33,18 +33,18 @@ spec:
     generatorRef:
       apiVersion: generators.external-secrets.io/v1alpha1
       kind: Password
-      name: iphone-ryan-restic-password
+      name: iphone-kaylee-restic-password
   data:
     - match:
         secretKey: password
         remoteRef:
-          remoteKey: backups/devices/iphone-ryan/restic
+          remoteKey: backups/devices/iphone-kaylee/restic
           property: password
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: iphone-ryan-restic-password
+  name: iphone-kaylee-restic-password
   namespace: security
   annotations:
     argocd.argoproj.io/sync-wave: "-28"
@@ -54,11 +54,11 @@ spec:
     name: vault
     kind: ClusterSecretStore
   target:
-    name: iphone-ryan-restic-password
+    name: iphone-kaylee-restic-password
     creationPolicy: Owner
     deletionPolicy: Retain
   data:
     - secretKey: password
       remoteRef:
-        key: backups/devices/iphone-ryan/restic
+        key: backups/devices/iphone-kaylee/restic
         property: password

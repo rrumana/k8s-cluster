@@ -1,14 +1,14 @@
 apiVersion: ceph.rook.io/v1
 kind: CephObjectStoreUser
 metadata:
-  name: backup-iphone-ryan
+  name: backup-iphone-kaylee
   namespace: rook-ceph
   annotations:
     argocd.argoproj.io/sync-wave: "10"
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   store: backups
-  displayName: Ryan iPhone Finder backups
+  displayName: Kaylee iPhone Finder backups
   opMask:
     - read
     - write
