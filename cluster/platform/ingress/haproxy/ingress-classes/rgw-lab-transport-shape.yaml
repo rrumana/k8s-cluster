@@ -79,7 +79,7 @@ spec:
           command: [/usr/bin/python3, -u, /experiment/trial.py]
           env:
             - name: LAB_CEPH_CEIL
-              value: "4000mbit"
+              value: "3000mbit"
             - name: NODE_NAME
               valueFrom:
                 fieldRef:
