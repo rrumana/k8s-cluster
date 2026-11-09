@@ -6,7 +6,6 @@ resources:
   - haproxy.yaml
   - ingress-exposure-policy.yaml
   - restricted-internal.yaml
-  - rgw-lab-service.yaml
 
 labels:
 - pairs:
