@@ -1,0 +1,138 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rgw-lab-transport-shape
+  namespace: ingress-haproxy
+data:
+  trial.py: |
+    import datetime,json,os,pathlib,signal,subprocess,threading,time
+    NODE=os.environ['NODE_NAME'];IFACE='enp5s0f0np0' if NODE=='eva-4' else 'enp5s0f1np1';TC='/host-sw/bin/tc';CAP=os.environ.get('LAB_CEPH_CEIL','4000mbit');assert CAP in ('3000mbit','4000mbit','6000mbit');DIR=pathlib.Path('/var/lib/rgw-lab-phase2-20261109');FILE=DIR/('tc-ceph-'+CAP+'.jsonl');STOP=threading.Event();ABS_END=datetime.datetime.fromisoformat('2026-11-09T19:15:00+00:00').timestamp()
+    signal.signal(signal.SIGTERM,lambda *_:STOP.set());signal.signal(signal.SIGINT,lambda *_:STOP.set())
+    def run(*args,check=True):
+     r=subprocess.run([TC,*args],capture_output=True,text=True,timeout=15)
+     if check and r.returncode:raise RuntimeError('tc '+str(args)+' exit '+str(r.returncode)+': '+r.stderr[:250])
+     return r
+    def state():return {k:json.loads(run('-s','-j',k,'show','dev',IFACE,*(['parent','1:'] if k=='filter' else [])).stdout or '[]') for k in ('qdisc','class','filter')}
+    existing=[json.loads(l) for l in FILE.read_text().splitlines()] if FILE.exists() else [];DIR.mkdir(mode=0o700,exist_ok=True);os.chmod(DIR,0o700);fd=os.open(FILE,os.O_CREAT|os.O_APPEND|os.O_WRONLY,0o600);journal=os.fdopen(fd,'a',buffering=1)
+    def log(action,**data):
+     row={'at_epoch':time.time(),'action':action,'node':NODE,'helper_pid':os.getpid(),**data};journal.write(json.dumps(row)+'\n');journal.flush();os.fsync(journal.fileno());print(json.dumps(row),flush=True)
+    attempted=any(x['action']=='change_planned' for x in existing)
+    def restore():
+     if not attempted:return
+     log('restore_planned',classid='1:30',filter_pref=7,handles=['0x321','0x322','0x323'])
+     for handle in ('0x321','0x322','0x323'):run('filter','del','dev',IFACE,'parent','1:','protocol','ip','pref','7','handle',handle,'flower',check=False)
+     run('qdisc','del','dev',IFACE,'parent','1:30','handle','30:',check=False);run('class','del','dev',IFACE,'classid','1:30',check=False)
+     s=state();assert not any(x.get('handle')=='1:30' for x in s['class']);assert not any(x.get('handle')=='30:' for x in s['qdisc']);assert not any(x.get('pref')==7 for x in s['filter']);log('restore_verified',state=s)
+    try:
+     if existing:log('restart_restore_only')
+     elif time.time()>=ABS_END:log('expired_without_change')
+     else:
+      s=state();assert any(x.get('kind')=='htb' and x.get('handle')=='1:' for x in s['qdisc']);assert any(x.get('handle')=='1:1' for x in s['class']);assert not any(x.get('handle')=='1:30' for x in s['class']);assert not any(x.get('pref')==7 for x in s['filter'])
+      log('change_planned',original=s,flower_module_previously_loaded=any(l.startswith('cls_flower ') for l in pathlib.Path('/proc/modules').read_text().splitlines()),interface=IFACE,ceil=CAP,burst='64k',scope='TCP source port 6800-7300 and RGW pod source IPs on TCP source port 8080; all other traffic remains in its original class.',max_active_seconds=600);attempted=True
+      run('class','add','dev',IFACE,'parent','1:1','classid','1:30','htb','rate',CAP,'ceil',CAP,'burst','64k','cburst','64k','prio','7','quantum','15140')
+      run('qdisc','add','dev',IFACE,'parent','1:30','handle','30:','fq_codel')
+      run('filter','add','dev',IFACE,'parent','1:','protocol','ip','pref','7','handle','0x321','flower','skip_hw','ip_proto','tcp','src_port','6800-7300','classid','1:30')
+      for handle,ip in [('0x322','10.44.5.61'),('0x323','10.44.0.37')]:run('filter','add','dev',IFACE,'parent','1:','protocol','ip','pref','7','handle',handle,'flower','skip_hw','ip_proto','tcp','src_ip',ip,'src_port','8080','classid','1:30')
+      log('change_verified',state=state());pathlib.Path('/runner/ready').write_text('active\n');STOP.wait(min(600,max(0,ABS_END-time.time())))
+    except Exception as e:log('trial_error',error=type(e).__name__,detail=str(e)[:350])
+    finally:
+     try:restore();log('restore_complete',success=True)
+     except Exception as e:log('restore_error',success=False,error=type(e).__name__,detail=str(e)[:350])
+     pathlib.Path('/runner/ready').write_text('restored\n')
+    while not STOP.wait(60):pass
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: rgw-lab-transport-shape
+  namespace: ingress-haproxy
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rgw-lab-transport-shape
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rgw-lab-transport-shape
+      annotations:
+        linkerd.io/inject: disabled
+    spec:
+      hostNetwork: true
+      automountServiceAccountToken: false
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: [eva-1, eva-2, eva-3, eva-4]
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: ceph-shaper
+          image: quay.io/ceph/ceph:v20.2.5
+          imagePullPolicy: IfNotPresent
+          command: [/usr/bin/python3, -u, /experiment/trial.py]
+          env:
+            - name: LAB_CEPH_CEIL
+              value: "4000mbit"
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          securityContext:
+            runAsUser: 0
+            readOnlyRootFilesystem: true
+            capabilities:
+              add: [NET_ADMIN]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          readinessProbe:
+            exec:
+              command: [/usr/bin/test, -f, /runner/ready]
+            periodSeconds: 3
+          volumeMounts:
+            - name: script
+              mountPath: /experiment
+              readOnly: true
+            - name: journal
+              mountPath: /var/lib/rgw-lab-phase2-20261109
+            - name: runner
+              mountPath: /runner
+            - name: nix
+              mountPath: /nix/store
+              readOnly: true
+            - name: host-sw
+              mountPath: /host-sw
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: rgw-lab-transport-shape
+            defaultMode: 0444
+        - name: journal
+          hostPath:
+            path: /var/lib/rgw-lab-phase2-20261109
+            type: DirectoryOrCreate
+        - name: runner
+          emptyDir:
+            sizeLimit: 1Mi
+        - name: nix
+          hostPath:
+            path: /nix/store
+            type: Directory
+        - name: host-sw
+          hostPath:
+            path: /run/current-system/sw
+            type: Directory
