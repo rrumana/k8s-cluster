@@ -1,0 +1,144 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rgw-lab-offload
+  namespace: ingress-haproxy
+data:
+  trial.py: |
+    import json,os,pathlib,re,signal,subprocess,threading,time,urllib.request
+    STOP=threading.Event();signal.signal(signal.SIGTERM,lambda *_:STOP.set());signal.signal(signal.SIGINT,lambda *_:STOP.set());ET='/host-sw/bin/ethtool';DIR=pathlib.Path('/journal');NODE=os.environ['NODE_NAME'];IFACE='enp5s0f0np0' if NODE=='eva-4' else 'enp5s0f1np1';J=DIR/'offload-gso.jsonl';old=[json.loads(l) for l in J.read_text().splitlines()] if J.exists() else [];fd=os.open(J,os.O_CREAT|os.O_APPEND|os.O_WRONLY,0o600);F=os.fdopen(fd,'a',buffering=1);original=None;attempted=False;owned=[];DEADLINE=1794272400
+
+    def log(action,**kw):
+     x={'at_epoch':time.time(),'node':NODE,'iface':IFACE,'action':action,**kw};F.write(json.dumps(x)+'\n');F.flush();os.fsync(F.fileno());print(json.dumps(x),flush=True)
+    def run(args):
+     r=subprocess.run(args,capture_output=True,text=True,timeout=10)
+     if r.returncode:raise RuntimeError(str(args[:4])+': '+r.stderr[:160])
+     return r.stdout
+    def features():
+     raw=run([ET,'-k',IFACE]);d={}
+     for line in raw.splitlines():
+      m=re.match(r'\s*([a-z0-9_-]+):\s+(on|off)(.*)$',line)
+      if m:d[m[1]]={'value':m[2],'fixed':'[fixed]' in m[3]}
+     return d
+    try:
+     if old:
+      original=next((x['features'] for x in old if x['action']=='offload_change_planned'),None);attempted=any(x['action']=='offload_change_attempted' for x in old);owned=next((x['owned_features'] for x in old if x['action']=='offload_active_verified'),[]);log('restart_restore_only')
+     elif time.time()>=DEADLINE:log('expired_no_change')
+     else:
+      STOP.wait({'eva-1':0,'eva-2':8,'eva-3':16,'eva-4':24}[NODE])
+      if STOP.is_set():raise InterruptedError('stoppedbeforechange')
+      doc=urllib.request.urlopen('http://192.168.1.21:9283/metrics',timeout=4).read().decode();metric=lambda k:sum(float(m[1]) for m in re.finditer(r'^'+k+r'(?:\{[^}]*\})?\s+([0-9.e+-]+)$',doc,re.M));assert metric('ceph_osd_up')==12 and metric('ceph_pg_active')==metric('ceph_pg_clean')==metric('ceph_pg_total') and metric('ceph_pg_total')>0,'Storagehealthnotready'
+      original=features();assert original['generic-segmentation-offload']['value']=='on' and original['tcp-segmentation-offload']['value']=='on';log('offload_change_planned',features=original,deadline=DEADLINE,active_max_seconds=600,scope='OnlyTSO/GSOoff, no RX/TXring, rate, qdisc, route, address, coalescing or IRQchanges.')
+      log('offload_change_attempted');attempted=True;run([ET,'-K',IFACE,'tso','off','gso','off']);now=features();owned=[k for k in original if k in now and original[k]!=now[k]];assert now['generic-segmentation-offload']['value']=='off' and now['tcp-segmentation-offload']['value']=='off';log('offload_active_verified',owned_features=owned,features=now);pathlib.Path('/runner/ready').touch();end=min(DEADLINE,time.time()+600)
+      while time.time()<end and not STOP.wait(2):pass
+    except Exception as e:log('trial_error',error=type(e).__name__,detail=str(e))
+    finally:
+     pathlib.Path('/runner/ready').unlink(missing_ok=True)
+     if original and attempted:
+      try:
+       if not owned:owned=[k for k,v in features().items() if k in original and v!=original[k]]
+       log('offload_restore_planned',owned_features=owned)
+       run([ET,'-K',IFACE,'gso',original['generic-segmentation-offload']['value'],'tso',original['tcp-segmentation-offload']['value']])
+       for retry in range(3):
+        now=features();todo=[k for k in owned if k in now and now[k]['value']!=original[k]['value'] and not now[k]['fixed']]
+        if not todo:break
+        args=[ET,'-K',IFACE]
+        for k in todo:args.extend([k,original[k]['value']])
+        run(args)
+       now=features();assert all(now[k]==original[k] for k in owned);log('offload_restore_verified',features=now,owned_features=owned)
+      except Exception as e:log('restore_error',detail=str(e))
+     log('trial_complete')
+    while not STOP.wait(30):pass
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: rgw-lab-offload
+  namespace: ingress-haproxy
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rgw-lab-offload
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rgw-lab-offload
+      annotations:
+        linkerd.io/inject: disabled
+    spec:
+      hostNetwork: true
+      automountServiceAccountToken: false
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: [eva-1, eva-2, eva-3, eva-4]
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: offload-trial
+          image: quay.io/ceph/ceph:v20.2.5
+          imagePullPolicy: IfNotPresent
+          command: [/usr/bin/python3, -u, /experiment/trial.py]
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          securityContext:
+            runAsUser: 0
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [NET_ADMIN]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          readinessProbe:
+            exec:
+              command: [/usr/bin/test, -f, /runner/ready]
+            periodSeconds: 3
+          volumeMounts:
+            - name: script
+              mountPath: /experiment
+              readOnly: true
+            - name: journal
+              mountPath: /journal
+            - name: runner
+              mountPath: /runner
+            - name: nix
+              mountPath: /nix/store
+              readOnly: true
+            - name: host-sw
+              mountPath: /host-sw
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: rgw-lab-offload
+            defaultMode: 0444
+        - name: journal
+          hostPath:
+            path: /var/lib/rgw-lab-phase4-20261109
+            type: DirectoryOrCreate
+        - name: runner
+          emptyDir:
+            sizeLimit: 1Mi
+        - name: nix
+          hostPath:
+            path: /nix/store
+            type: Directory
+        - name: host-sw
+          hostPath:
+            path: /run/current-system/sw
+            type: Directory
