@@ -1,0 +1,55 @@
+{
+  "checked_at_utc": "2026-11-09T18:34:54.845711+00:00",
+  "scope": "Running Linkerd images on x86 Eva nodes compared with isolated x86 lab; read-only",
+  "production": {
+    "cni-plugin:v1.7.1": [
+      "sha256:07c426b4ef739cc0254a94305396f7557dcc8f12c568ddbc30f51797322c91cc"
+    ],
+    "controller:edge-26.11.1": [
+      "sha256:3af2736ab256d49c5c8df7263c65f30fe90e4b18fc192fe3d90eb4a7f323992a"
+    ],
+    "proxy:edge-26.11.1": [
+      "sha256:1334bb108f2dfb54389e6147b48cb6cd6f99789e9b759a71252d53caf11d016e"
+    ]
+  },
+  "lab": {
+    "cni-plugin:v1.7.1": [
+      "sha256:07c426b4ef739cc0254a94305396f7557dcc8f12c568ddbc30f51797322c91cc"
+    ],
+    "controller:edge-26.11.1": [
+      "sha256:3af2736ab256d49c5c8df7263c65f30fe90e4b18fc192fe3d90eb4a7f323992a"
+    ],
+    "proxy:edge-26.11.1": [
+      "sha256:1334bb108f2dfb54389e6147b48cb6cd6f99789e9b759a71252d53caf11d016e"
+    ]
+  },
+  "comparisons": {
+    "cni-plugin:v1.7.1": {
+      "matches": true,
+      "production_digests": [
+        "sha256:07c426b4ef739cc0254a94305396f7557dcc8f12c568ddbc30f51797322c91cc"
+      ],
+      "lab_digests": [
+        "sha256:07c426b4ef739cc0254a94305396f7557dcc8f12c568ddbc30f51797322c91cc"
+      ]
+    },
+    "controller:edge-26.11.1": {
+      "matches": true,
+      "production_digests": [
+        "sha256:3af2736ab256d49c5c8df7263c65f30fe90e4b18fc192fe3d90eb4a7f323992a"
+      ],
+      "lab_digests": [
+        "sha256:3af2736ab256d49c5c8df7263c65f30fe90e4b18fc192fe3d90eb4a7f323992a"
+      ]
+    },
+    "proxy:edge-26.11.1": {
+      "matches": true,
+      "production_digests": [
+        "sha256:1334bb108f2dfb54389e6147b48cb6cd6f99789e9b759a71252d53caf11d016e"
+      ],
+      "lab_digests": [
+        "sha256:1334bb108f2dfb54389e6147b48cb6cd6f99789e9b759a71252d53caf11d016e"
+      ]
+    }
+  }
+}

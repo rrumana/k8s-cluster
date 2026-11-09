@@ -8,7 +8,8 @@
     "ssh_node_maintenance_accepted": true,
     "evas": "No restarts, upgrades, host configuration or workload changes during owner test",
     "sparks": "Temporary package validation allowed; installed kubelets must wait for control-plane upgrade",
-    "cluster_applications": "GitOps; mutating kubectl remains prohibited"
+    "cluster_applications": "GitOps; mutating kubectl remains prohibited",
+    "linkerd_distribution": "Community; qualify the installed release before deciding whether to wait for a newer edge release"
   },
   "checks": {
     "linkerd_tagged_test_matrix": {
@@ -56,25 +57,41 @@
         "spark-2-candidate.json"
       ],
       "meaning": "Signed apt metadata, package SHA256, ARM64 binary execution and offline Spark swap configuration parsing; no installed package, service or workload changes. This is not a runtime upgrade rehearsal."
+    },
+    "linkerd_runtime_qualification": {
+      "result": "passed",
+      "receipt": "linkerd137-runtime.json",
+      "environment": "linkerd137-environment.json",
+      "image_comparison": "linkerd137-image-comparison.json",
+      "meaning": "Core mesh compatibility passed on Kubernetes 1.37.2 with the installed release image digests. Production promotion remains subject to the recorded limitations and owner Eva test hold."
+    },
+    "kubernetes_137_certificate_apis": {
+      "result": "passed",
+      "receipt": "linkerd137-certificate-apis.txt",
+      "apis": [
+        "certificates.k8s.io/v1/PodCertificateRequest",
+        "certificates.k8s.io/v1/ClusterTrustBundle"
+      ]
     }
   },
   "open_gates": [
-    "Kubernetes 1.37 with Linkerd edge-26.11.1 runtime qualification",
+    "Reconcile live Gateway API CRD inventory with the tested prerequisites before production promotion",
+    "Full 1.36.6 to 1.37.2 kubeadm/etcd upgrade and recovery rehearsal; live Evas remain on owner test hold",
     "Substrate gVisor on Eva NixOS/containerd",
     "Verified CNPG private-CA TLS from Substrate",
     "Independent backup destination and restore rehearsal",
     "Full network, CSI and GPU compatibility plus sequential node rollout",
-    "Release-specific rendering and certificate API discovery on isolated Kubernetes 1.37",
+    "Render and validate pinned kagent/Substrate artifacts against the isolated Kubernetes 1.37 APIs",
     "Memory embeddings/pgvector; account OAuth and remote channel in later phases"
   ],
   "final_observation": {
-    "checked_at_utc": "2026-11-09T18:08:09.374902+00:00",
+    "checked_at_utc": "2026-11-09T18:37:56.420304+00:00",
     "nodes": [
       {
         "name": "eva-1",
         "kubelet": "v1.36.6",
         "ready": {
-          "lastHeartbeatTime": "2026-11-09T18:03:47Z",
+          "lastHeartbeatTime": "2026-11-09T18:34:25Z",
           "lastTransitionTime": "2026-11-06T10:46:01Z",
           "message": "kubelet is posting ready status",
           "reason": "KubeletReady",
@@ -86,7 +103,7 @@
         "name": "eva-2",
         "kubelet": "v1.36.6",
         "ready": {
-          "lastHeartbeatTime": "2026-11-09T18:03:19Z",
+          "lastHeartbeatTime": "2026-11-09T18:33:55Z",
           "lastTransitionTime": "2026-11-03T19:42:38Z",
           "message": "kubelet is posting ready status",
           "reason": "KubeletReady",
@@ -98,11 +115,11 @@
         "name": "eva-3",
         "kubelet": "v1.36.6",
         "ready": {
-          "lastHeartbeatTime": "2026-11-09T18:06:18Z",
-          "lastTransitionTime": "2026-11-09T18:07:47Z",
-          "message": "Kubelet stopped posting node status.",
-          "reason": "NodeStatusUnknown",
-          "status": "Unknown",
+          "lastHeartbeatTime": "2026-11-09T18:36:25Z",
+          "lastTransitionTime": "2026-11-09T18:09:21Z",
+          "message": "kubelet is posting ready status",
+          "reason": "KubeletReady",
+          "status": "True",
           "type": "Ready"
         }
       },
@@ -110,7 +127,7 @@
         "name": "eva-4",
         "kubelet": "v1.36.6",
         "ready": {
-          "lastHeartbeatTime": "2026-11-09T18:06:27Z",
+          "lastHeartbeatTime": "2026-11-09T18:37:02Z",
           "lastTransitionTime": "2026-11-06T09:54:16Z",
           "message": "kubelet is posting ready status",
           "reason": "KubeletReady",
@@ -122,7 +139,7 @@
         "name": "spark-1",
         "kubelet": "v1.36.6",
         "ready": {
-          "lastHeartbeatTime": "2026-11-09T18:04:21Z",
+          "lastHeartbeatTime": "2026-11-09T18:34:57Z",
           "lastTransitionTime": "2026-11-08T04:19:38Z",
           "message": "kubelet is posting ready status",
           "reason": "KubeletReady",
@@ -134,7 +151,7 @@
         "name": "spark-2",
         "kubelet": "v1.36.6",
         "ready": {
-          "lastHeartbeatTime": "2026-11-09T18:06:32Z",
+          "lastHeartbeatTime": "2026-11-09T18:37:11Z",
           "lastTransitionTime": "2026-11-08T03:10:45Z",
           "message": "kubelet is posting ready status",
           "reason": "KubeletReady",
@@ -149,6 +166,8 @@
       "reason": "Kubelet stopped posting node status",
       "task_response": "Recorded without intervention; cause not established. Owner has an active Eva test."
     },
-    "live_changes_by_this_task": false
-  }
+    "live_changes_by_this_task": false,
+    "eva3_recovered": true
+  },
+  "updated_at_utc": "2026-11-09T18:37:56.420304+00:00"
 }
