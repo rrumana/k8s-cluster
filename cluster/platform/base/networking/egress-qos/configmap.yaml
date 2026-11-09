@@ -15,6 +15,8 @@ data:
     : "${BULK_CEIL:=1950mbit}"
     : "${BULK_BURST:=64k}"
     : "${VPN_UDP_PORT:=51820}"
+    : "${X710_RX_RING:=2048}"
+    : "${CEPH_METRICS_URL:=http://rook-ceph-mgr.rook-ceph.svc.cluster.local:9283/metrics}"
     : "${SYNC_INTERVAL:=5}"
     : "${LABEL_SELECTOR:=traffic-tier=bulk-seed}"
     : "${IPSET_NAME:=bulkseed-pods}"
@@ -28,7 +30,7 @@ data:
     ACTIVE_BULK_CEIL=""
 
     install_tools() {
-      apk add --no-cache iproute2 iptables ipset jq curl >/dev/null
+      apk add --no-cache iproute2 iptables ipset jq curl ethtool >/dev/null
       if ! command -v kubectl >/dev/null 2>&1; then
         echo "Fetching kubectl ${KUBECTL_VERSION}"
         case "$(uname -m)" in
@@ -75,6 +77,32 @@ data:
           ;;
       esac
       printf '%smbit\n' "$speed"
+    }
+
+    reconcile_rx_ring() {
+      # Only the four Intel X710/i40e hosts participated in this trial.
+      case "${MY_NODE_NAME:-}" in eva-1|eva-2|eva-3|eva-4) ;; *) return 0 ;; esac
+      ring_iface="$(detect_iface)" || return 1
+      ring_driver="$(ethtool -i "$ring_iface" 2>/dev/null | awk '$1 == "driver:" {print $2}')" || return 1
+      [ "$ring_driver" = "i40e" ] || return 0
+      ring_state="$(ethtool -g "$ring_iface" 2>/dev/null)" || return 1
+      ring_rx="$(printf '%s\n' "$ring_state" | awk '/Current hardware settings:/ {current=1; next} current && $1 == "RX:" {print $2; exit}')"
+      case "$ring_rx" in ''|*[!0-9]*) echo "egress-qos: cannot read RX ring on ${ring_iface}; retaining it" >&2; return 1 ;; esac
+      [ "$ring_rx" = "$X710_RX_RING" ] && return 0
+      # Resizing may briefly interrupt RX. Wait for the existing Ceph manager
+      # endpoint to report HEALTH_OK, then let the one-at-a-time DS rollout
+      # and this settling interval keep storage hosts apart.
+      if ! ring_health="$(curl -fsS --max-time 3 "$CEPH_METRICS_URL")"; then
+        echo "egress-qos: cannot check Ceph health; deferring RX ring change" >&2
+        return 1
+      fi
+      if ! printf '%s\n' "$ring_health" | awk '$1 == "ceph_health_status" && $2 == 0 {ok=1} END {exit !ok}'; then
+        echo "egress-qos: Ceph is not HEALTH_OK; deferring RX ring change" >&2
+        return 1
+      fi
+      echo "egress-qos: changing ${ring_iface} RX ring ${ring_rx} -> ${X710_RX_RING}; TX unchanged"
+      ethtool -G "$ring_iface" rx "$X710_RX_RING" || return 1
+      sleep 20
     }
 
     ensure_ipset() {
@@ -183,9 +211,12 @@ data:
     load_modules
     ensure_ipset
     ensure_fwmark_rule
+    until reconcile_rx_ring; do sleep 5; done
     reconcile_iface
+    touch /tmp/egress-qos-ready
 
     while true; do
+      reconcile_rx_ring || true
       reconcile_iface || true
       refresh_ipset || true
       sleep "${SYNC_INTERVAL}"

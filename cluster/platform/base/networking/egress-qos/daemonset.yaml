@@ -9,10 +9,14 @@ spec:
   selector:
     matchLabels:
       app: egress-qos
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
   template:
     metadata:
       annotations:
-        egress-qos.rcrumana.xyz/config-version: "9"
+        egress-qos.rcrumana.xyz/config-version: "10"
       labels:
         app: egress-qos
     spec:
@@ -55,6 +59,8 @@ spec:
               value: "64k"            # prevent multi-gigabit microbursts
             - name: VPN_UDP_PORT
               value: "51820"           # classify the post-Cilium WireGuard flow
+            - name: X710_RX_RING
+              value: "2048"           # Eva 1–4 i40e only; TX remains unchanged
             - name: SYNC_INTERVAL
               value: "5"              # seconds between ipset refresh
             - name: LABEL_SELECTOR
@@ -67,6 +73,10 @@ spec:
               # renovate: datasource=github-releases depName=kubernetes/kubernetes versioning=loose
               value: "v1.36.2"
           command: ["/bin/sh", "/etc/egress-qos/setup.sh"]
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "test -f /tmp/egress-qos-ready"]
+            periodSeconds: 2
           volumeMounts:
             - name: script
               mountPath: /etc/egress-qos/setup.sh
