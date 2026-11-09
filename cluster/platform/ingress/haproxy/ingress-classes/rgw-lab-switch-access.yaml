@@ -16,6 +16,7 @@ spec:
         app.kubernetes.io/name: rgw-lab-switch-access
       annotations:
         linkerd.io/inject: disabled
+        rgw-lab/access-renewed: "2026-11-09T18:42:00Z"
     spec:
       nodeSelector:
         kubernetes.io/hostname: eva-4

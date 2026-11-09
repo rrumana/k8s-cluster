@@ -6,7 +6,7 @@ metadata:
 data:
   trial.py: |
     import datetime,json,os,pathlib,signal,subprocess,threading,time
-    NODE=os.environ['NODE_NAME'];IFACE='enp5s0f0np0' if NODE=='eva-4' else 'enp5s0f1np1';TC='/host-sw/bin/tc';CAP=os.environ.get('LAB_CEPH_CEIL','4000mbit');assert CAP in ('3000mbit','4000mbit','6000mbit');DIR=pathlib.Path('/var/lib/rgw-lab-phase2-20261109');FILE=DIR/('tc-ceph-'+CAP+'.jsonl');STOP=threading.Event();ABS_END=datetime.datetime.fromisoformat('2026-11-09T19:15:00+00:00').timestamp()
+    NODE=os.environ['NODE_NAME'];IFACE='enp5s0f0np0' if NODE=='eva-4' else 'enp5s0f1np1';TC='/host-sw/bin/tc';CAP=os.environ.get('LAB_CEPH_CEIL','4000mbit');assert CAP in ('2000mbit','3000mbit','4000mbit','6000mbit');DIR=pathlib.Path('/var/lib/rgw-lab-phase2-20261109');FILE=DIR/('tc-ceph-'+CAP+'.jsonl');STOP=threading.Event();ABS_END=datetime.datetime.fromisoformat('2026-11-09T19:15:00+00:00').timestamp()
     signal.signal(signal.SIGTERM,lambda *_:STOP.set());signal.signal(signal.SIGINT,lambda *_:STOP.set())
     def run(*args,check=True):
      r=subprocess.run([TC,*args],capture_output=True,text=True,timeout=15)
@@ -79,7 +79,7 @@ spec:
           command: [/usr/bin/python3, -u, /experiment/trial.py]
           env:
             - name: LAB_CEPH_CEIL
-              value: "3000mbit"
+              value: "2000mbit"
             - name: NODE_NAME
               valueFrom:
                 fieldRef:
