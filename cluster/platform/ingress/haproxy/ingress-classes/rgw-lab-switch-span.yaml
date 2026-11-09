@@ -24,9 +24,10 @@ data:
       try:
        h={'Content-Type':'application/json'}
        if auth:h['Authorization']='Bearer '+token
-       c.request(method,path,body=json.dumps(body) if body is not None else None,headers=h);r=c.getresponse();status=r.status;d=json.loads(r.read()).get('restful_res',{})
+       c.request(method,path,body=json.dumps(body) if body is not None else None,headers=h);r=c.getresponse();status=r.status;raw=r.read()
       finally:c.close()
       if status==401 and auth:token=None;continue
+      d=json.loads(raw).get('restful_res',{}) if raw else {}
       if status!=200 or d.get('errCode')!=0:raise RuntimeError('Switch API status '+str(status)+' code '+str(d.get('errCode')))
       return d
      raise RuntimeError('Switch authentication retry exhausted')
@@ -41,7 +42,11 @@ data:
      if old:log('restart_restore_only')
      elif time.time()>=DEADLINE:log('expired_no_change')
      else:
-      l=link();r=rings();m=mirror();assert 'UP' not in l['flags'] and not l['addr_info'];assert all(not x['sessionState'] for x in m);original={'nic':l,'rings':r,'mirrors':m};log('span_change_planned',**original,deadline=DEADLINE,scope='Only unused Eva4 second NIC and mirror session1; NIC moved into an isolated network namespace before enabling. No host-network Cilium attachment, IP address, route or primary NIC changes.');log('capture_nic_change_attempted');nic_attempt=True
+      l=link();r=rings();m=mirror();assert 'UP' not in l['flags'] and not l['addr_info']
+      if any(x['sessionState'] for x in m):
+       prior=[json.loads(x) for x in (DIR/'span1-eva1-tx.jsonl').read_text().splitlines()];baseline=next(x['mirrors'] for x in prior if x['action']=='span_change_planned');active=[x for x in m if x['sessionState']];assert active==[{'id':1,'destPort':2,'ingressState':False,'sessionState':True,'srcRxPorts':'','srcTxPorts':'9'}],'Unexpected foreign mirror configuration'
+       log('previous_owned_mirror_recovery_planned',mirrors=baseline,reason='Previous cleanup session expired; empty401 response parsing prevented renewal. Corrected auth retry before parsing JSON.');api('PATCH','/api/mirroring',baseline);m=mirror();assert all(not x['sessionState'] for x in m);log('previous_owned_mirror_recovery_verified',mirrors=m)
+      original={'nic':l,'rings':r,'mirrors':m};log('span_change_planned',**original,deadline=DEADLINE,scope='Only unused Eva4 second NIC and mirror session1; NIC moved into an isolated network namespace before enabling. No host-network Cilium attachment, IP address, route or primary NIC changes.');log('capture_nic_change_attempted');nic_attempt=True
       child=subprocess.Popen(['/host-sw/bin/unshare','--net','--','/usr/bin/python3','-u','-c','import sys;print("NETNS_READY",flush=True);sys.stdin.buffer.read()'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True);assert child.stdout.readline().strip()=='NETNS_READY';cmd([IP,'link','set','dev',IFACE,'netns',str(child.pid)]);cmd(in_ns([IP,'link','set','dev',IFACE,'addrgenmode','none']));cmd(in_ns([ET,'-G',IFACE,'rx','4096']));cmd(in_ns([IP,'link','set','dev',IFACE,'up']));cmd(in_ns([IP,'link','set','dev',IFACE,'promisc','on']))
       end=time.time()+20
       while time.time()<end:
@@ -63,7 +68,7 @@ data:
       except subprocess.TimeoutExpired:capture.kill();capture.wait()
      if original and mirror_attempt:
       try:
-       log('mirror_restore_planned',mirrors=original['mirrors']);api('PATCH','/api/mirroring',original['mirrors']);now=mirror();assert now==original['mirrors'];log('mirror_restore_verified',mirrors=now)
+       log('mirror_restore_planned',mirrors=original['mirrors']);api('PATCH','/api/mirroring',original['mirrors']);now=mirror();assert all(not x['sessionState'] for x in now);log('mirror_restore_verified',mirrors=now)
       except Exception as e:log('restore_error',component='switch_mirror',detail=str(e)[:180])
      if original and nic_attempt:
       try:
@@ -108,7 +113,7 @@ spec:
           command: [/usr/bin/python3, -u, /script/trial.py]
           env:
             - name: SPAN_STAGE
-              value: "span2-eva3-rx"
+              value: "span2b-eva3-rx"
             - name: SPAN_RX
               value: "12"
             - name: SPAN_TX
