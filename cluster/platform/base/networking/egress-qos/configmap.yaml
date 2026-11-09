@@ -119,7 +119,10 @@ data:
       tc class replace dev "${ACTIVE_IFACE}" parent 1:1 classid 1:10 htb rate "${ACTIVE_LINK_CEIL}" ceil "${ACTIVE_LINK_CEIL}" burst 1m cburst 1m quantum 15140
       tc class replace dev "${ACTIVE_IFACE}" parent 1:1 classid 1:20 htb rate "${BULK_RATE}" ceil "${ACTIVE_BULK_CEIL}" burst "${BULK_BURST}" cburst "${BULK_BURST}" quantum 15140
 
-      tc qdisc replace dev "${ACTIVE_IFACE}" parent 1:10 handle 10: fq_codel
+      # TCP sockets can retain SK_PACING_FQ after a root-qdisc replacement.
+      # Honor their departure timestamps on the Ceph/LAN class. fq_codel
+      # does not pace, which can release those packets early in bursts.
+      tc qdisc replace dev "${ACTIVE_IFACE}" parent 1:10 handle 10: fq
       tc qdisc replace dev "${ACTIVE_IFACE}" parent 1:20 handle 20: fq_codel
 
       # Cilium masquerades pod traffic before it reaches the physical egress
@@ -173,7 +176,7 @@ data:
 
     install_tools
     load_modules() {
-      for mod in sch_htb sch_fq_codel cls_fw; do
+      for mod in sch_htb sch_fq sch_fq_codel cls_fw; do
         modprobe "$mod" 2>/dev/null || true
       done
     }
