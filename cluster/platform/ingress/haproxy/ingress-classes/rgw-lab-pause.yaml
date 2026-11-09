@@ -56,6 +56,8 @@ metadata:
   name: rgw-lab-pause
   namespace: ingress-haproxy
 spec:
+  updateStrategy:
+    type: OnDelete
   selector:
     matchLabels:
       app.kubernetes.io/name: rgw-lab-pause
@@ -75,7 +77,7 @@ spec:
               - matchExpressions:
                   - key: kubernetes.io/hostname
                     operator: In
-                    values: [eva-1, eva-2, eva-3, eva-4]
+                    values: [eva-2, eva-3, eva-4]
       tolerations:
         - key: node-role.kubernetes.io/control-plane
           operator: Exists
