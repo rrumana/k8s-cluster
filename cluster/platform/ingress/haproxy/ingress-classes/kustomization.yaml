@@ -6,8 +6,6 @@ resources:
   - haproxy.yaml
   - ingress-exposure-policy.yaml
   - restricted-internal.yaml
-  - rgw-lab-switch-access.yaml
-  - rgw-lab-transport-shape.yaml
 
 labels:
 - pairs:
