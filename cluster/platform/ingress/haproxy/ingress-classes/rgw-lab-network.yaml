@@ -7,6 +7,7 @@ data:
   trial.py: |
     import os,pathlib,json,subprocess,time,threading,signal,re,urllib.request
     NODE=os.environ['NODE_NAME'];STAGE=os.environ['LAB_STAGE'];assert re.fullmatch('[a-z0-9-]{1,48}',STAGE)
+    DSCP=os.environ.get('LAB_DSCP','false')=='true';assert not DSCP or os.environ.get('LAB_CRITICAL')=='true'
     CRITICAL=os.environ.get('LAB_CRITICAL','false')=='true';BIDIRECTIONAL=os.environ.get('LAB_BIDIRECTIONAL','false')=='true';RX=int(os.environ['LAB_RX']);assert RX in [512,2048];CAP=os.environ['LAB_CAP'];assert CAP in ['none','2000mbit','3000mbit','4000mbit','6000mbit'];BURST=os.environ.get('LAB_BURST','64k');assert BURST in ['16k','32k','64k'];IPS=json.loads(os.environ['LAB_RGW_IPS']);assert len(IPS)==2 and all(re.fullmatch(r'10\.44\.\d+\.\d+',ip) for ip in IPS)
     IFACE='enp5s0f0np0' if NODE=='eva-4' else 'enp5s0f1np1';TC='/host-sw/bin/tc';ET='/host-sw/bin/ethtool';DIR=pathlib.Path('/var/lib/rgw-lab-phase3-20261109');FILE=DIR/(STAGE+'.jsonl');STOP=threading.Event();DEADLINE=1794263700 # 2026-11-09 22:35 UTC
     signal.signal(signal.SIGTERM,lambda *_:STOP.set());signal.signal(signal.SIGINT,lambda *_:STOP.set())
@@ -42,6 +43,11 @@ data:
       cmd([TC,'qdisc','del','dev',IFACE,'parent','1:30','handle','30:'],False);cmd([TC,'class','del','dev',IFACE,'classid','1:30'],False)
      if ring_attempt and rings()!=original['rings']:cmd([ET,'-G',IFACE,'rx',str(original['rings']['RX']),'tx',str(original['rings']['TX'])])
      s=state();assert not any(x.get('handle')=='1:30' for x in s['class']);assert not any(x.get('pref') in [6,7] for x in s['filter']);assert not any(x.get('handle')=='1:5' for x in s['class']);assert rings()==original['rings'];default=next(x for x in s['class'] if x.get('handle')=='1:10');assert not critical_attempt or (default['rate']==default['ceil']==1250000000 and default.get('prio')==0 and default.get('quantum')==15140);log('restore_verified',rings=rings(),state=s)
+     if critical_attempt:
+      for name in ['act_csum','act_pedit']:
+       modules=[l.split() for l in pathlib.Path('/proc/modules').read_text().splitlines() if l.startswith(name+' ')]
+       if name not in original.get('action_modules_loaded',[]) and modules and int(modules[0][2])==0:
+        log('module_unload_planned',module=name);cmd(['/host-sw/bin/rmmod',name]);log('module_unload_verified',module=name)
      if shape_attempt and not original['flower_loaded']:
       modules=[l.split() for l in pathlib.Path('/proc/modules').read_text().splitlines() if l.startswith('cls_flower ')]
       if modules and int(modules[0][2])==0:
@@ -51,7 +57,7 @@ data:
      elif time.time()>=DEADLINE:log('expired_no_change')
      else:
       s=state();r=rings();assert r=={'RX':512,'TX':512},'Unexpected ring baseline';assert any(x.get('kind')=='htb' and x.get('handle')=='1:' for x in s['qdisc']);assert not any(x.get('handle')=='1:30' for x in s['class']);assert not any(x.get('pref') in [6,7] for x in s['filter']);assert not any(x.get('handle')=='1:5' for x in s['class'])
-      original={'rings':r,'state':s,'flower_loaded':any(l.startswith('cls_flower ') for l in pathlib.Path('/proc/modules').read_text().splitlines())};log('change_planned',**original,target_rx=RX,cap=CAP,burst=BURST,deadline=DEADLINE)
+      original={'rings':r,'state':s,'flower_loaded':any(l.startswith('cls_flower ') for l in pathlib.Path('/proc/modules').read_text().splitlines()),'action_modules_loaded':[m for m in ['act_csum','act_pedit'] if any(l.startswith(m+' ') for l in pathlib.Path('/proc/modules').read_text().splitlines())]};log('change_planned',**original,target_rx=RX,cap=CAP,burst=BURST,deadline=DEADLINE)
       if RX!=r['RX']:
        log('ring_change_planned',rx=RX);ring_attempt=True;cmd([ET,'-G',IFACE,'rx',str(RX)]);assert rings()=={'RX':RX,'TX':r['TX']}
       if CAP!='none':
@@ -68,10 +74,11 @@ data:
        cmd([TC,'class','change','dev',IFACE,'parent','1:1','classid','1:10','htb','rate',str(8000-int(CAP.removesuffix('mbit')))+'mbit','ceil','10000mbit','burst','1m','cburst','1m','prio','2','quantum','15140'])
        cmd([TC,'class','add','dev',IFACE,'parent','1:1','classid','1:5','htb','rate','200mbit','ceil','10000mbit','burst','32k','cburst','32k','prio','0','quantum','1514']);cmd([TC,'qdisc','add','dev',IFACE,'parent','1:5','handle','5:','fq_codel'])
        n=0
+       actions=['action','pedit','ex','munge','ip','dsfield','set','0xc0','retain','0xfc','pipe','action','csum','ip4h','pass'] if DSCP else []
        for proto,ports in [('udp',[53]),('tcp',[53,5432,6443,3300,6789,2379,2380])]:
         for port in ports:
          for direction in ['src_port','dst_port']:
-          cmd([TC,'filter','add','dev',IFACE,'parent','1:','protocol','ip','pref','6','handle',hex(0x401+n),'flower','skip_hw','ip_proto',proto,direction,str(port),'classid','1:5']);n+=1
+          cmd([TC,'filter','add','dev',IFACE,'parent','1:','protocol','ip','pref','6','handle',hex(0x401+n),'flower','skip_hw','ip_proto',proto,direction,str(port),'classid','1:5',*actions]);n+=1
       # Roll one node at a time and require healthy Ceph before allowing rollout to advance.
       healthy=0;end=time.time()+180
       while time.time()<end and not STOP.is_set():
@@ -82,7 +89,7 @@ data:
        except Exception:healthy=0
        if healthy>=3:break
        STOP.wait(5)
-      assert healthy>=3 and not STOP.is_set(),'Ceph did not remain healthy';log('change_verified',rings=rings(),cap=CAP,burst=BURST,critical=CRITICAL,bidirectional=BIDIRECTIONAL,state=state());pathlib.Path('/runner/ready').write_text('active\n');STOP.wait(max(0,min(10800,DEADLINE-time.time())))
+      assert healthy>=3 and not STOP.is_set(),'Ceph did not remain healthy';log('change_verified',rings=rings(),cap=CAP,burst=BURST,critical=CRITICAL,bidirectional=BIDIRECTIONAL,dscp=DSCP,state=state());pathlib.Path('/runner/ready').write_text('active\n');STOP.wait(max(0,min(10800,DEADLINE-time.time())))
     except Exception as e:log('trial_error',error=type(e).__name__,detail=str(e)[:250])
     finally:
      try:restore();log('restore_complete')
@@ -128,11 +135,13 @@ spec:
           command: [/usr/bin/python3, -u, /experiment/trial.py]
           env:
             - name: LAB_CRITICAL
-              value: "false"
+              value: "true"
             - name: LAB_BIDIRECTIONAL
               value: "false"
+            - name: LAB_DSCP
+              value: "false"
             - name: LAB_STAGE
-              value: "burst32-r2048"
+              value: "critical32-r2048"
             - name: LAB_RX
               value: "2048"
             - name: LAB_CAP
