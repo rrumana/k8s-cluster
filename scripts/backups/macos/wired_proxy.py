@@ -9,6 +9,21 @@ import sys
 
 HOST = 's3.rcrumana.xyz'
 
+def connect_wired(address):
+    remote = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if sys.platform == 'darwin':
+            # macOS routes by destination even after binding a local address.
+            # IP_BOUND_IF pins the outgoing packets to the Ethernet interface.
+            remote.setsockopt(socket.IPPROTO_IP, 25, socket.if_nametoindex('en7'))
+        remote.settimeout(15)
+        remote.bind((address, 0))
+        remote.connect((HOST, 443))
+        return remote
+    except BaseException:
+        remote.close()
+        raise
+
 class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -26,8 +41,7 @@ class Handler(socketserver.StreamRequestHandler):
                     break
             else:
                 return
-            with socket.create_connection((HOST, 443), timeout=15,
-                                          source_address=(self.server.outgoing_ip, 0)) as remote:
+            with connect_wired(self.server.outgoing_ip) as remote:
                 remote.settimeout(None)
                 self.connection.sendall(b'HTTP/1.1 200 Connection established\r\n\r\n')
                 sockets = [self.connection, remote]
