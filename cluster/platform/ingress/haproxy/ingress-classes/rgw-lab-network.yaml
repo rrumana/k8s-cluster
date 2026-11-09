@@ -109,11 +109,11 @@ spec:
           command: [/usr/bin/python3, -u, /experiment/trial.py]
           env:
             - name: LAB_STAGE
-              value: "matrix-u2048"
+              value: "matrix-p512"
             - name: LAB_RX
-              value: "2048"
+              value: "512"
             - name: LAB_CAP
-              value: "none"
+              value: "4000mbit"
             - name: LAB_BURST
               value: "64k"
             - name: LAB_RGW_IPS
