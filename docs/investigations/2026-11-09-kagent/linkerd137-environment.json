@@ -1,0 +1,135 @@
+{
+  "checked_at_utc": "2026-11-09T18:37:24.154014+00:00",
+  "environment": "Disposable NixOS KVM VM on administration workstation, with three kind nodes and no production credentials",
+  "vm": {
+    "vcpus": 8,
+    "memory_mib": 24576,
+    "disk_mib": 65536,
+    "ssh_bind": "127.0.0.1:30222",
+    "kernel": "6.18.60",
+    "nixpkgs_source": "/nix/store/4rwf9a42lpij7vhpwxjz8nzb3cpkf4zx-source",
+    "nixpkgs_nar_hash": "sha256-Wojg9lIH/hDH91iDVH2/EPw8oDSpxjxhXONbU1yf4Zg=",
+    "final_state": "powered_off; disk retained under owner-only local cache for later isolated work"
+  },
+  "tools": {
+    "kind": "0.33.0",
+    "helm": "4.3.1",
+    "kubectl": "1.37.2",
+    "linkerd_cli": "edge-26.11.1",
+    "linkerd_cli_sha256": "f69701bec37964905d1cb06097e201ddf71e136824c3817f9a94a405fcbb6a07"
+  },
+  "node_image": {
+    "tag": "linkerd-lab-node:v1.37.2",
+    "build_command": "kind build node-image --type release v1.37.2 --image linkerd-lab-node:v1.37.2",
+    "source": "https://dl.k8s.io/v1.37.2/kubernetes-server-linux-amd64.tar.gz"
+  },
+  "gateway_api": {
+    "version": "1.5.1",
+    "channel": "standard",
+    "url": "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.5.1/standard-install.yaml"
+  },
+  "releases": [
+    {
+      "name": "cert-manager",
+      "namespace": "cert-manager",
+      "revision": "1",
+      "updated": "2026-11-09 18:25:17.602015293 +0000 UTC",
+      "status": "deployed",
+      "chart": "cert-manager-v1.21.3",
+      "app_version": "v1.21.3"
+    },
+    {
+      "name": "cilium",
+      "namespace": "kube-system",
+      "revision": "1",
+      "updated": "2026-11-09 18:24:28.96514782 +0000 UTC",
+      "status": "deployed",
+      "chart": "cilium-1.20.4",
+      "app_version": "1.20.4"
+    },
+    {
+      "name": "linkerd-control-plane",
+      "namespace": "service-mesh",
+      "revision": "1",
+      "updated": "2026-11-09 18:26:05.740685476 +0000 UTC",
+      "status": "deployed",
+      "chart": "linkerd-control-plane-2026.11.1",
+      "app_version": "edge-26.11.1"
+    },
+    {
+      "name": "linkerd-crds",
+      "namespace": "service-mesh",
+      "revision": "1",
+      "updated": "2026-11-09 18:25:44.939975269 +0000 UTC",
+      "status": "deployed",
+      "chart": "linkerd-crds-2026.11.1",
+      "app_version": ""
+    },
+    {
+      "name": "linkerd2-cni",
+      "namespace": "service-mesh",
+      "revision": "1",
+      "updated": "2026-11-09 18:25:46.564898634 +0000 UTC",
+      "status": "deployed",
+      "chart": "linkerd2-cni-2026.11.1",
+      "app_version": "edge-26.11.1"
+    }
+  ],
+  "cilium_values": {
+    "autoDirectNodeRoutes": true,
+    "bpf": {
+      "masquerade": true
+    },
+    "cni": {
+      "customConf": true,
+      "exclusive": false
+    },
+    "hubble": {
+      "enabled": false
+    },
+    "ipam": {
+      "mode": "kubernetes"
+    },
+    "ipv4NativeRoutingCIDR": "10.210.0.0/16",
+    "k8sServiceHost": "172.18.0.4",
+    "k8sServicePort": 6443,
+    "kubeProxyReplacement": true,
+    "loadBalancer": {
+      "dsrDispatch": "opt",
+      "mode": "dsr"
+    },
+    "operator": {
+      "replicas": 2
+    },
+    "routingMode": "native"
+  },
+  "fixture_sha256": {
+    "scripts/ai/kagent/linkerd137/verify.py": "8d26f1ab99768a9deaed690048583e5025f7b95bccd9675537bba7768e30dd84",
+    "scripts/ai/kagent/linkerd137/policy.yaml": "7ba337402f0e7d6d1327dfd1ecdce9a38c40c3b802abc6ff785d8b1e668c17da",
+    "scripts/ai/kagent/linkerd137/workloads.yaml": "659579dd7134f65ecc564e7cb2b927f6ae8537d7c7ee15b3490e8779cecf6781",
+    "scripts/ai/kagent/linkerd137/lab-overrides.yaml": "4916173ebd072246752c32c2605144d9e7e0b53d1328230f6d8d0eea737991dc",
+    "scripts/ai/kagent/linkerd137/setup.sh": "461d694d72ec4799487ab21046229cbd6965895454dca3c9c8e36cac301fd774",
+    "scripts/ai/kagent/linkerd137/kind.yaml": "591296f01fad20dffb5f4ae74028ec38a7ee225d202e9cd2851c9c0c426b4f52",
+    "scripts/ai/kagent/linkerd137/vm.nix": "74020189a2d43ff9b389b7b18ba7f94fcce8b1e3b0961758dbaef502f830745b"
+  },
+  "adaptations": [
+    "Fresh identity and webhook signing keys; no production secret material copied",
+    "Public upstream images; running x86 controller, proxy and CNI digests match the live cluster",
+    "One actual Kubernetes control plane and two workers; one worker has the control-plane placement label solely as a stand-in for a second Eva",
+    "Synthetic namespaces, service accounts, workloads and non-overlapping pod/service subnets",
+    "Hubble, Cilium authentication policies, storage, GPU, ingress and observability integrations were not deployed"
+  ],
+  "test_notes": [
+    "HTTP health probe uses /healthz; protected negative requests use / to avoid the intentional probe authorization exemption",
+    "Validation webhook negative case uses the invalid-timeout condition checked by pkg/profiles/profiles.go in this exact release",
+    "Two incorrect negative-fixture assumptions were corrected: overlapping Servers and malformed path regexes are not rejected by the tested validators"
+  ],
+  "limitations": [
+    "Fresh Kubernetes 1.37.2 deployment, not a full 1.36.6 to 1.37.2 control-plane/etcd upgrade rehearsal",
+    "One actual API server; two replicas of each Linkerd controller exercise controller availability, not API-server quorum failover",
+    "Guest kernel/runtime differ from the physical Eva and Spark hosts",
+    "Gateway API 1.5.1 in the lab differs from the live mixed CRD inventory; reconcile and qualify that change separately",
+    "Official edge-26.11.1 upstream CI still stops at Kubernetes 1.36; these are local qualification results"
+  ],
+  "upstream_validator_source": "https://github.com/linkerd/linkerd2/blob/edge-26.11.1/pkg/profiles/profiles.go"
+}

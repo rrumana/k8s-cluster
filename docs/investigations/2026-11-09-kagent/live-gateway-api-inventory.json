@@ -1,0 +1,147 @@
+{
+  "checked_at_utc": "2026-11-09T18:29:49.078499+00:00",
+  "scope": "Read-only live CRD inventory; no live changes",
+  "crds": [
+    {
+      "name": "gatewayclasses.gateway.networking.k8s.io",
+      "bundle_version_annotation": "v0.5.1",
+      "channel_annotation": "experimental",
+      "versions": [
+        {
+          "name": "v1alpha2",
+          "served": true,
+          "storage": false
+        },
+        {
+          "name": "v1beta1",
+          "served": true,
+          "storage": false
+        },
+        {
+          "name": "v1",
+          "served": true,
+          "storage": true
+        }
+      ],
+      "stored_versions": [
+        "v1"
+      ]
+    },
+    {
+      "name": "gateways.gateway.networking.k8s.io",
+      "bundle_version_annotation": "v0.5.1",
+      "channel_annotation": "experimental",
+      "versions": [
+        {
+          "name": "v1alpha2",
+          "served": true,
+          "storage": false
+        },
+        {
+          "name": "v1beta1",
+          "served": true,
+          "storage": false
+        },
+        {
+          "name": "v1",
+          "served": true,
+          "storage": true
+        }
+      ],
+      "stored_versions": [
+        "v1"
+      ]
+    },
+    {
+      "name": "httproutes.gateway.networking.k8s.io",
+      "bundle_version_annotation": "v0.5.1",
+      "channel_annotation": "experimental",
+      "versions": [
+        {
+          "name": "v1alpha2",
+          "served": true,
+          "storage": false
+        },
+        {
+          "name": "v1beta1",
+          "served": true,
+          "storage": false
+        },
+        {
+          "name": "v1",
+          "served": true,
+          "storage": true
+        }
+      ],
+      "stored_versions": [
+        "v1"
+      ]
+    },
+    {
+      "name": "referencegrants.gateway.networking.k8s.io",
+      "bundle_version_annotation": "v0.5.1",
+      "channel_annotation": "experimental",
+      "versions": [
+        {
+          "name": "v1alpha2",
+          "served": true,
+          "storage": false
+        },
+        {
+          "name": "v1beta1",
+          "served": true,
+          "storage": false
+        },
+        {
+          "name": "v1",
+          "served": true,
+          "storage": true
+        }
+      ],
+      "stored_versions": [
+        "v1"
+      ]
+    },
+    {
+      "name": "tcproutes.gateway.networking.k8s.io",
+      "bundle_version_annotation": "v0.5.1",
+      "channel_annotation": "experimental",
+      "versions": [
+        {
+          "name": "v1alpha2",
+          "served": true,
+          "storage": true
+        },
+        {
+          "name": "v1beta1",
+          "served": true,
+          "storage": false
+        }
+      ],
+      "stored_versions": [
+        "v1alpha2"
+      ]
+    },
+    {
+      "name": "tlsroutes.gateway.networking.k8s.io",
+      "bundle_version_annotation": "v0.5.1",
+      "channel_annotation": "experimental",
+      "versions": [
+        {
+          "name": "v1alpha2",
+          "served": true,
+          "storage": true
+        },
+        {
+          "name": "v1beta1",
+          "served": true,
+          "storage": false
+        }
+      ],
+      "stored_versions": [
+        "v1alpha2"
+      ]
+    }
+  ],
+  "note": "Bundle annotations do not reliably identify the schema version: these CRDs serve v1 despite v0.5.1 annotations. Lab results use the upstream tested v1.5.1 bundle; reconcile this pre-existing discrepancy separately before production qualification."
+}
