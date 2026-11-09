@@ -109,11 +109,11 @@ spec:
           command: [/usr/bin/python3, -u, /experiment/trial.py]
           env:
             - name: LAB_STAGE
-              value: "matrix-p512"
+              value: "controller-fix-baseline"
             - name: LAB_RX
               value: "512"
             - name: LAB_CAP
-              value: "4000mbit"
+              value: "none"
             - name: LAB_BURST
               value: "64k"
             - name: LAB_RGW_IPS

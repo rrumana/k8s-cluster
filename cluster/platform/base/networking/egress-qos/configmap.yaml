@@ -31,7 +31,12 @@ data:
       apk add --no-cache iproute2 iptables ipset jq curl >/dev/null
       if ! command -v kubectl >/dev/null 2>&1; then
         echo "Fetching kubectl ${KUBECTL_VERSION}"
-        curl -fsSL -o /usr/local/bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+        case "$(uname -m)" in
+          x86_64) kubectl_arch=amd64 ;;
+          aarch64|arm64) kubectl_arch=arm64 ;;
+          *) echo "Unsupported kubectl architecture" >&2; return 1 ;;
+        esac
+        curl -fsSL -o /usr/local/bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${kubectl_arch}/kubectl"
         chmod +x /usr/local/bin/kubectl
       fi
     }
@@ -130,9 +135,24 @@ data:
 
     reconcile_iface() {
       detected_iface="$(detect_iface)" || return 1
-      if [ "$detected_iface" = "$ACTIVE_IFACE" ] \
-        && tc qdisc show dev "$ACTIVE_IFACE" 2>/dev/null | grep -q '^qdisc htb 1:'; then
-        return
+      if [ "$detected_iface" = "$ACTIVE_IFACE" ]; then
+        # A transient netlink error or a short-circuited pipe must not delete
+        # a healthy root and all of its queues. Confirm absence twice.
+        for attempt in 1 2; do
+          if ! root_state="$(tc -j qdisc show dev "$ACTIVE_IFACE" 2>&1)"; then
+            echo "egress-qos: root query failed; preserving ${ACTIVE_IFACE}: ${root_state}" >&2
+            return 1
+          fi
+          if ! printf '%s\n' "$root_state" | jq -e 'type == "array"' >/dev/null 2>&1; then
+            echo "egress-qos: invalid root query; preserving ${ACTIVE_IFACE}" >&2
+            return 1
+          fi
+          if printf '%s\n' "$root_state" | jq -e 'any(.[]; .kind == "htb" and .handle == "1:")' >/dev/null; then
+            return
+          fi
+          [ "$attempt" = 2 ] || sleep 0.2
+        done
+        echo "egress-qos: confirmed root absent on ${ACTIVE_IFACE}; reconfiguring" >&2
       fi
 
       previous_iface="$ACTIVE_IFACE"
