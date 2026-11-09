@@ -5,7 +5,7 @@ metadata:
   labels:
     app: hypermind
 spec:
-  replicas: 0
+  replicas: 1
   strategy:
     type: Recreate
   selector:
@@ -17,9 +17,10 @@ spec:
         app: hypermind
     spec:
       serviceAccountName: hypermind
-      # Upstream expects host networking so Hyperswarm/DHT can bind directly.
-      hostNetwork: true
-      dnsPolicy: ClusterFirstWithHostNet
+      # Keep Hyperswarm ephemeral UDP ports out of the host namespace, where
+      # they collide with Cilium transparent DNS forwarding for other Pods.
+      hostNetwork: false
+      dnsPolicy: ClusterFirst
       containers:
         - name: hypermind
           image: harbor.rcrumana.xyz/mirror/lklynet/hypermind:2026-03-31
