@@ -8,7 +8,8 @@ arguments or credential files. Dependencies are Homebrew Python 3 and restic.
 
 Create a Finder backup of Kaylee's existing phone normally. The per-user launch
 agent `xyz.rcrumana.backup.iphone-kaylee` checks every ten minutes while logged
-in. It accepts only the enrolled phone, requires Finder's `finished` status and
+in. Per the household preference, it accepts every iPhone Finder backup on this
+Mac, requires Finder's `finished` status and
 the complete metadata files, and waits ten minutes without file changes.
 
 The worker moves the completed backup into its private pending queue, uploads
@@ -26,8 +27,8 @@ The launch agent uses `caffeinate` to prevent idle sleep while working.
 
 Private configuration, pending jobs, and receipts are under
 `~/Library/Application Support/HouseholdBackups/iphone-kaylee/`. The configuration
-records the enrolled phone identifier. Enroll a replacement phone explicitly
-before expecting it to archive automatically. Failures appear in
+uses `device_identifiers: null` for all iPhone backups; setting a list restricts
+archiving to those phone identifiers. iPad backups are excluded. Failures appear in
 `auto-archive.log`; pending data remains in `jobs/<job-id>/Backup/`.
 
 ```sh

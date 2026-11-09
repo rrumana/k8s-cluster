@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import stat
 import subprocess
@@ -62,7 +63,10 @@ def compare(root, manifest, hashes):
 def completed(folder, identifiers, quiet_seconds):
     if folder.is_symlink() or not folder.is_dir():
         return False
-    if not any(folder.name == identifier or folder.name.startswith(identifier + '-') for identifier in identifiers):
+    if identifiers is None:
+        if not re.fullmatch(r'(?:[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}|[0-9A-Fa-f]{40})(?:-\d{8}-\d{6})?', folder.name):
+            return False
+    elif not any(folder.name == identifier or folder.name.startswith(identifier + '-') for identifier in identifiers):
         return False
     required = [folder / name for name in ['Status.plist', 'Info.plist', 'Manifest.plist', 'Manifest.db']]
     if not all(p.is_file() and not p.is_symlink() for p in required):
@@ -71,6 +75,10 @@ def completed(folder, identifiers, quiet_seconds):
         status = plistlib.loads(required[0].read_bytes())
         if status.get('SnapshotState') != 'finished':
             return False
+        if identifiers is None:
+            info = plistlib.loads(required[1].read_bytes())
+            if not info.get('Product Type', '').startswith('iPhone'):
+                return False
         latest = max(x['mtime_ns'] for x in entries(folder, False)) / 1e9
         return time.time() - latest >= quiet_seconds
     except (OSError, ValueError, plistlib.InvalidFileException):
@@ -171,10 +179,13 @@ def main():
                       if completed(folder, config['device_identifiers'], config['quiet_seconds'])] if SOURCE.exists() else []
         if '--status' in sys.argv:
             from keychain import get
-            print(json.dumps({'enabled': config.get('enabled'), 'keychain_accessible': get() is not None,
+            status = {'enabled': config.get('enabled'), 'keychain_accessible': get() is not None,
                               'source_exists': SOURCE.exists(),
                               'source_folders': len(list(SOURCE.iterdir())) if SOURCE.exists() else 0,
-                              'completed_candidates': len(candidates), 'pending_jobs': len(list(jobs.iterdir()))}), flush=True)
+                              'completed_candidates': len(candidates), 'pending_jobs': len(list(jobs.iterdir())),
+                              'tested_utc': now(), 'worker_pid': os.getpid(), 'parent_pid': os.getppid()}
+            write_json(BASE / 'background-access-status.json', status)
+            print(json.dumps(status), flush=True)
             return
         wired_ip = None
         ip = subprocess.run(['/usr/sbin/ipconfig', 'getifaddr', 'en7'], capture_output=True, text=True)

@@ -36,12 +36,18 @@ with tempfile.TemporaryDirectory(prefix='iphone-archive-test-') as temporary:
         (root / 'job.json').write_text(json.dumps({'job_id': root.name, 'finder_folder': identifier}))
         return root, source
 
-    first, source = job('test-phone')
-    assert archive.completed(source, ['test-phone'], 600)
+    first, source = job('00008120-000E18110104201E')
+    assert archive.completed(source, ['00008120-000E18110104201E'], 600)
     assert not archive.completed(source, ['different-phone'], 600)
-    assert not archive.completed(source, ['test-phone'], 1800)
+    assert not archive.completed(source, None, 600)
+    info = source / 'Info.plist'
+    info.write_bytes(plistlib.dumps({'Product Type': 'iPhone-TestFixture'}))
+    old = time.time() - 1200
+    os.utime(info, (old, old))
+    assert archive.completed(source, None, 600)
+    assert not archive.completed(source, ['00008120-000E18110104201E'], 1800)
     (source / 'Status.plist').write_bytes(plistlib.dumps({'SnapshotState': 'uploading'}))
-    assert not archive.completed(source, ['test-phone'], 0)
+    assert not archive.completed(source, ['00008120-000E18110104201E'], 0)
     (source / 'Status.plist').write_bytes(plistlib.dumps({'SnapshotState': 'finished'}))
     result = archive.archive_job(first, supplied_env=env)
     assert result['full_restore_compared'] and result['local_backup_removed'] and not first.exists()
@@ -49,7 +55,7 @@ with tempfile.TemporaryDirectory(prefix='iphone-archive-test-') as temporary:
     assert receipt['state'] == 'complete' and len(receipt['snapshot_id']) == 64
     retrieval = base / 'retrieval'
     assert fetch([receipt['snapshot_id'], str(retrieval)], env) == 0
-    assert (retrieval / 'test-phone' / 'Manifest.db').stat().st_size == 128 * 1024
+    assert (retrieval / '00008120-000E18110104201E' / 'Manifest.db').stat().st_size == 128 * 1024
     try:
         fetch([receipt['snapshot_id'], str(retrieval)], env)
     except SystemExit:
@@ -57,7 +63,7 @@ with tempfile.TemporaryDirectory(prefix='iphone-archive-test-') as temporary:
     else:
         raise AssertionError('Fetch accepted a nonempty restore target')
 
-    second, source = job('test-phone')
+    second, source = job('00008120-000E18110104201E')
     original_command = archive.command
     def corrupt_restore(args, environment, log):
         output = original_command(args, environment, log)
