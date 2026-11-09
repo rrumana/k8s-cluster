@@ -24,7 +24,9 @@ data:
      run('qdisc','del','dev',IFACE,'parent','1:30','handle','30:',check=False);run('class','del','dev',IFACE,'classid','1:30',check=False)
      s=state();assert not any(x.get('handle')=='1:30' for x in s['class']);assert not any(x.get('handle')=='30:' for x in s['qdisc']);assert not any(x.get('pref')==7 for x in s['filter']);log('restore_verified',state=s)
     try:
-     if existing:log('restart_restore_only')
+     if os.environ.get('LAB_RESTORE_MODULE')=='true':
+      s=state();assert not any(x.get('handle')=='1:30' for x in s['class']);assert not any(x.get('handle')=='30:' for x in s['qdisc']);assert not any(x.get('pref')==7 for x in s['filter']);attempted=False;log('module_cleanup_mode_no_shaping')
+     elif existing:log('restart_restore_only')
      elif time.time()>=ABS_END:log('expired_without_change')
      else:
       s=state();assert any(x.get('kind')=='htb' and x.get('handle')=='1:' for x in s['qdisc']);assert any(x.get('handle')=='1:1' for x in s['class']);assert not any(x.get('handle')=='1:30' for x in s['class']);assert not any(x.get('pref')==7 for x in s['filter'])
@@ -38,6 +40,14 @@ data:
     finally:
      try:restore();log('restore_complete',success=True)
      except Exception as e:log('restore_error',success=False,error=type(e).__name__,detail=str(e)[:350])
+     if os.environ.get('LAB_RESTORE_MODULE')=='true':
+      try:
+       original=[json.loads(l) for l in (DIR/'tc-ceph-4000mbit.jsonl').read_text().splitlines()];before=next(x for x in original if x['action']=='change_planned');assert before['flower_module_previously_loaded'] is False
+       modules=[l.split() for l in pathlib.Path('/proc/modules').read_text().splitlines() if l.startswith('cls_flower ')]
+       if modules:
+        assert int(modules[0][2])==0,'Module is in use; preserve it';log('module_unload_planned',module='cls_flower',reference_count=0,originally_loaded=False);r=subprocess.run(['/host-sw/bin/rmmod','cls_flower'],capture_output=True,text=True,timeout=10);assert r.returncode==0,r.stderr;assert not any(l.startswith('cls_flower ') for l in pathlib.Path('/proc/modules').read_text().splitlines());log('module_unload_verified',module='cls_flower')
+       else:log('module_already_absent',module='cls_flower')
+      except Exception as e:log('module_cleanup_error',error=type(e).__name__,detail=str(e)[:250])
      pathlib.Path('/runner/ready').write_text('restored\n')
     while not STOP.wait(60):pass
 ---
@@ -80,6 +90,8 @@ spec:
           env:
             - name: LAB_CEPH_CEIL
               value: "2000mbit"
+            - name: LAB_RESTORE_MODULE
+              value: "true"
             - name: NODE_NAME
               valueFrom:
                 fieldRef:
@@ -90,7 +102,7 @@ spec:
             runAsUser: 0
             readOnlyRootFilesystem: true
             capabilities:
-              add: [NET_ADMIN]
+              add: [NET_ADMIN, SYS_MODULE]
           resources:
             requests:
               cpu: 20m
