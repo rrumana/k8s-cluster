@@ -2,7 +2,6 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
-  - rgw-lab-switch-qos.yaml
   - externalsecret.yaml
   - haproxy.yaml
   - ingress-exposure-policy.yaml
