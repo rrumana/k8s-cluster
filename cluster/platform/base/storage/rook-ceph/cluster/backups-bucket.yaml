@@ -47,14 +47,14 @@ spec:
             "Resource": ["arn:aws:s3:::backups/restic/nixos-desktop/*"]
           },
           {
-            "Sid": "IPhoneRyanRepositoryLocation",
+            "Sid": "IPhoneKayleeRepositoryLocation",
             "Effect": "Allow",
             "Principal": {"AWS": ["arn:aws:iam:::user/backup-iphone-kaylee"]},
             "Action": ["s3:GetBucketLocation"],
             "Resource": ["arn:aws:s3:::backups"]
           },
           {
-            "Sid": "IPhoneRyanRepositoryListing",
+            "Sid": "IPhoneKayleeRepositoryListing",
             "Effect": "Allow",
             "Principal": {"AWS": ["arn:aws:iam:::user/backup-iphone-kaylee"]},
             "Action": ["s3:ListBucket", "s3:ListBucketMultipartUploads"],
@@ -66,7 +66,7 @@ spec:
             }
           },
           {
-            "Sid": "IPhoneRyanRepositoryObjects",
+            "Sid": "IPhoneKayleeRepositoryObjects",
             "Effect": "Allow",
             "Principal": {"AWS": ["arn:aws:iam:::user/backup-iphone-kaylee"]},
             "Action": [
