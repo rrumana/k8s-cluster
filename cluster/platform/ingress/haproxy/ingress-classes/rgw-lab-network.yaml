@@ -109,9 +109,9 @@ spec:
           command: [/usr/bin/python3, -u, /experiment/trial.py]
           env:
             - name: LAB_STAGE
-              value: "unpaced-r512"
+              value: "matrix-u2048"
             - name: LAB_RX
-              value: "512"
+              value: "2048"
             - name: LAB_CAP
               value: "none"
             - name: LAB_BURST
