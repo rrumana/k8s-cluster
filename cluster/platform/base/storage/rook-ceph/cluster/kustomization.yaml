@@ -12,6 +12,8 @@ resources:
   - ceph-object-store-backups.yaml
   - backup-nixos-desktop-user.yaml
   - backup-iphone-kaylee-user.yaml
+  # Transitional: allow Argo to prune the unused pre-rename user.
+  - backup-iphone-ryan-user.yaml
   - backup-iphone-kaylee-recovery.yaml
   - storage-class-backups-bucket-retain.yaml
   - backups-bucket.yaml
