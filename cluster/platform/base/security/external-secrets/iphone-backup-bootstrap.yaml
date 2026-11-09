@@ -1,0 +1,64 @@
+# Generate once into Vault; restoring the client Secret always reads that same
+# durable password instead of generating a new password for an existing repo.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: iphone-ryan-restic-password
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+spec:
+  length: 64
+  digits: 16
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+  encoding: hex
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: iphone-ryan-restic-password
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-29"
+spec:
+  refreshInterval: 1h
+  updatePolicy: IfNotExists
+  deletionPolicy: None
+  secretStoreRefs:
+    - name: vault
+      kind: ClusterSecretStore
+  selector:
+    generatorRef:
+      apiVersion: generators.external-secrets.io/v1alpha1
+      kind: Password
+      name: iphone-ryan-restic-password
+  data:
+    - match:
+        secretKey: password
+        remoteRef:
+          remoteKey: backups/devices/iphone-ryan/restic
+          property: password
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: iphone-ryan-restic-password
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-28"
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: vault
+    kind: ClusterSecretStore
+  target:
+    name: iphone-ryan-restic-password
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: password
+      remoteRef:
+        key: backups/devices/iphone-ryan/restic
+        property: password

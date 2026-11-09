@@ -6,5 +6,6 @@ resources:
   - harbor-pull-creds.yaml
   - gitea-bootstrap.yaml
   - ai-bootstrap.yaml
+  - iphone-backup-bootstrap.yaml
   - ai-data-ca-store.yaml
   - opensearch-ca-store.yaml

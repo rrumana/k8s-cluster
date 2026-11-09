@@ -54,7 +54,8 @@ avoided here.
 | Device/use | Repository prefix | RGW identity |
 | --- | --- | --- |
 | This workstation (Arch now, NixOS later) | `restic/nixos-desktop/` | `backup-nixos-desktop` |
-| Household phones | Reserve distinct prefixes per device | Add identities when selecting a supported backup client |
+| Ryan iPhone Finder backups on macOS | `restic/iphone-ryan/` | `backup-iphone-ryan` |
+| Other household phones | Reserve distinct prefixes per device | Add identities when selecting a supported backup client |
 | Wife's laptop | Reserve its own prefix | Add a separate identity and Restic password |
 | OPNsense | Reserve a config-export prefix/repository | Add a separate identity for encrypted configuration exports |
 
@@ -145,3 +146,26 @@ References:
 [OBC policy and retention](https://rook.io/docs/rook/latest-release/Storage-Configuration/Object-Storage-RGW/ceph-object-bucket-claim/),
 [Ceph max-buckets semantics](https://docs.ceph.com/en/tentacle/man/8/radosgw-admin/#cmdoption-max-buckets),
 [pinned Rook bound-policy update test](https://github.com/rook/rook/blob/v1.21.2/tests/integration/object/bucket/policy/policy.go).
+
+## Ryan iPhone backup enrollment
+
+The macOS Finder/MobileSync backup dataset uses an independent encrypted Restic
+repository at `s3:https://s3.rcrumana.xyz/backups/restic/iphone-ryan`.
+The Rook-generated Secret is
+`rook-ceph/rook-ceph-object-user-backups-backup-iphone-ryan` (`AccessKey`,
+`SecretKey`). The client must use path-style S3 addressing and `us-east-1`.
+Its policy grants only repository-scoped object operations and listing, with no
+bucket creation or administrative capabilities. The desktop statements remain
+unchanged.
+
+Client credentials belong in the macOS login Keychain and a recovery record at
+Vault `kv/backups/devices/iphone-ryan/s3` for the RGW keys and
+`kv/backups/devices/iphone-ryan/restic` for the independent repository password.
+The existing External Secrets controller seeds the password with `IfNotExists`,
+reads that durable value back into a client Secret, and preserves the RGW
+recovery keys without deleting Vault data. Reconciliation does not rotate the
+repository password. No Vault root token is required for client enrollment.
+Never commit credential values or recovery passwords. Preserve completed archived
+Finder backups and record unfinished/empty folders separately; uploading an
+unfinished folder does not make it a restorable Apple backup. Keep local originals
+until full repository verification and a content/metadata restore comparison pass.
