@@ -47,7 +47,8 @@ Pausing takes effect before the next job; it does not interrupt a running upload
 
 `fetch` downloads the Finder backup directory from either an automatic or initial
 snapshot and verifies the restored content. A specific snapshot ID may replace
-`latest`. The target must be new or empty. To put a backup directly back into
+`latest`. Automatic snapshots include a `phone-<identifier>` tag so multiple
+phones can be distinguished in the snapshot list. The target must be new or empty. To put a backup directly back into
 Finder's empty backup directory:
 
 ```sh

@@ -123,8 +123,11 @@ def archive_job(job, supplied_env=None, wired_ip=None):
         if not state.get('snapshot_id'):
             found = json.loads(command(['snapshots', '--tag', tag], env, log))
             if not found:
+                phone = re.match(r'([0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}|[0-9A-Fa-f]{40})', state['finder_folder'])
+                phone_tag = 'phone-' + (phone.group(1) if phone else state['finder_folder'])
                 command(['backup', '--host', 'macos-iphone-kaylee', '--tag', 'iphone-kaylee',
-                         '--tag', 'finder-auto', '--tag', tag, str(source), str(manifest)], env, log)
+                         '--tag', 'finder-auto', '--tag', phone_tag, '--tag', tag,
+                         str(source), str(manifest)], env, log)
                 found = json.loads(command(['snapshots', '--tag', tag], env, log))
             assert len(found) == 1, 'Cannot uniquely identify the uploaded snapshot'
             state['snapshot_id'] = found[0]['id']
