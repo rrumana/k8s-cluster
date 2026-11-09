@@ -7,7 +7,6 @@ resources:
   - ingress-exposure-policy.yaml
   - restricted-internal.yaml
   - rgw-lab-service.yaml
-  - rgw-lab-cc.yaml
 
 labels:
 - pairs:
