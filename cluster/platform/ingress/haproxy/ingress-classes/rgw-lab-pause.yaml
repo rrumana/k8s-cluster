@@ -77,7 +77,7 @@ spec:
               - matchExpressions:
                   - key: kubernetes.io/hostname
                     operator: In
-                    values: [eva-2, eva-3, eva-4]
+                    values: [eva-3, eva-4]
       tolerations:
         - key: node-role.kubernetes.io/control-plane
           operator: Exists
