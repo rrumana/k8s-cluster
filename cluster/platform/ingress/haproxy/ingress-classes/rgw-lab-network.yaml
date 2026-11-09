@@ -109,9 +109,9 @@ spec:
           command: [/usr/bin/python3, -u, /experiment/trial.py]
           env:
             - name: LAB_STAGE
-              value: "matrix-p512-repeat"
+              value: "matrix-p2048"
             - name: LAB_RX
-              value: "512"
+              value: "2048"
             - name: LAB_CAP
               value: "4000mbit"
             - name: LAB_BURST
