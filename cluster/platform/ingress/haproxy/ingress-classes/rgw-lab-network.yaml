@@ -139,9 +139,9 @@ spec:
             - name: LAB_BIDIRECTIONAL
               value: "false"
             - name: LAB_DSCP
-              value: "false"
+              value: "true"
             - name: LAB_STAGE
-              value: "critical32-r2048"
+              value: "switch-critical32-r2048"
             - name: LAB_RX
               value: "2048"
             - name: LAB_CAP
