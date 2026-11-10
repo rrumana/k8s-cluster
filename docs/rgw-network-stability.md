@@ -1,22 +1,186 @@
-# RGW network stability: operating baseline and investigation
+# RGW network stability: findings and operating baseline
 
-The owner approved Experiment 1 (combined fixes, no storage source cap) as the operating baseline on 2026-11-09/10. Promotion is being verified; this document will contain the final rollout result and consolidated findings. Do not interpret it as proof that every residual failure is resolved.
+Investigation: **2026-11-09–10 UTC**. Owner decision: retain **Experiment 1, combined fixes without a storage source cap**, and defer further experiments. Production implementation: `497b0a8`; Authentik automatic reconciliation: `a3f879e`. This is the consolidated record replacing the session's raw benchmark directories, phase reports, captures, and harnesses.
 
-## Active policy
+The combined fixes substantially improved availability during backup traffic. A clean five-minute read delivered **5.93 Gb/s**, with zero failures in **875 authenticated dashboard requests, 56 core API requests, and 732 direct Authentik probes**. Residual transport and authentication failures remain; these tests do not establish an availability guarantee. The owner accepted this uncapped configuration for approximately 2 Gb/s WAN upload, ordinary 1/2.5 Gb/s LAN clients, and Wi-Fi on a 1 Gb/s connection. Workstation and inter-node 10 Gb/s bulk transfers remain the exceptional workload.
 
-- Retain Hypermind pod networking, fq default-class TCP pacing, safe queue reconciliation/native ARM tooling, and the existing health-gated RX2048/TX512 policy on Eva1–4.
-- `cluster/platform/base/networking/egress-qos/lan-tcp-policy.py` reconciles eligible OSD data and RGW/HAProxy LAN user-process TCP sockets to CUBIC. The dedicated `lan-tcp-policy` DaemonSet is managed by the existing egress-qos Argo application. Host TCP defaults, kernel-owned CephFS/RBD sockets, and public WAN sockets are not changed. LAN client scope includes the node LAN192.168.1.0/24 and pod network10.44.0.0/16. The tested workstation case is generalized to other LAN clients.
-- The controller is persistent, stateless, and reconciles after process/socket replacement every0.5s. There is no experiment expiry, per-socket history, host journal, or source-rate class. Brief BBR windows on newly created sockets remain as in the experiment. Privileged host-PID access is required for safe pidfd-based socket access; the controller has no Kubernetes API token or writable host mounts.
-- A declared CNPG additional primary Service, `databases/pg-platform-authentik-rw` at10.45.0.32, tracks the current platform primary. Native Authentik `global.hostAliases` maps only `pg-platform-rw.databases.svc.cluster.local` to this Service in server/worker Pods. It does not pin a database Pod IP.
-- Original NIC offloads, MTU, coalescing, channels, and PAUSE-off settings remain. Existing WAN seed shaping remains; no Ceph/OSD/RGW source cap is deployed. The workstation RX2048 setting remains the user-applied runtime setting; workstation boot configuration is outside cluster GitOps.
-- Authentik's chart/image version and one-second proxy connect timeout remain unchanged. Its automatic Argo sync stays disabled. Only its server/worker Deployments are selectively synced for native host aliases, avoiding migration hooks.
+## Persistent configuration
 
-## Rollback
+All retained **cluster** changes are declared in this repository. Argo CD restores workloads after rebuilds, and the network controllers reapply host settings/socket policy after reboots or process replacement. RX resizing waits for healthy Ceph. The workstation is explicitly outside scope: its user-applied runtime RX-ring change is not a cluster persistence requirement. No NixOS repository changes were made during promotion.
 
-Pre-promotion main is40418189d0dcfd0d413d2b913a10814881308a9b.
+| Retained change | Declarative owner | Behavior |
+|---|---|---|
+| Hypermind pod networking | [Deployment](../cluster/apps/other/hypermind/deployment.yaml), `dbd5c21` | One replica, `hostNetwork: false`, `ClusterFirst`; removes the demonstrated host UDP socket conflict. |
+| TCP pacing | [egress-qos ConfigMap](../cluster/platform/base/networking/egress-qos/configmap.yaml), `6aa27fc` | Default leaf `fq`, retaining 10 Gb/s rate/ceiling. |
+| Reconciliation and ARM tooling | Same ConfigMap and [DaemonSet](../cluster/platform/base/networking/egress-qos/daemonset.yaml), `3680301` | Failed/malformed queries preserve queues; root absence checked twice; native kubectl architecture. |
+| Eva receive rings | Same controller, `b8e63a8` | Eva 1–4, `i40e` only: RX2048, TX unchanged at 512; skip unchanged settings, require HEALTH_OK, settle 20 s with sequential readiness gate. |
+| Scoped CUBIC | [controller](../cluster/platform/base/networking/egress-qos/lan-tcp-policy.py), [DaemonSet](../cluster/platform/base/networking/egress-qos/lan-tcp-policy.yaml), `497b0a8` | Persistent bounded reconciliation of eligible user-process LAN TCP sockets on the Evas. |
+| Authentik DB DNS bypass | [CNPG Cluster](../cluster/platform/base/data/data-definitions/postgres/pg-platform/cluster.yaml), [Authentik values](../cluster/apps/identity/authentik/values.yaml), `497b0a8` | CNPG-managed primary Service `pg-platform-authentik-rw`, declared ClusterIP `10.45.0.32`; native server/worker host aliases. |
+| Authentik automatic sync | [Application](../cluster/platform/gitops/argocd/apps/authentik-app.yaml), `a3f879e` | Automatic sync, pruning, self-healing; pinned chart/image 2026.8.5 retained. |
 
-1. Change `POLICY_CC` in the lan-tcp-policy DaemonSet to `bbr`, push through GitOps, and verify its read-only `--audit` reports BBR for eligible sockets. Then remove the policy DaemonSet, generated ConfigMap, and Kustomization entries. Deleting the controller alone intentionally leaves existing sockets' chosen algorithm until they close.
-2. Remove Authentik hostAliases, selectively sync server/worker Deployments from the new Git revision, and verify they resolve the normal Service10.45.35.190. Only then remove the CNPG additional Service block; the operator deletes the extra Service. Preserve the existing primary Service.
-3. Prior approved Hypermind/fq/RX-ring repairs predate this promotion and remain separate. Do not restore fq_codel as the default leaf: that reintroduces the demonstrated pacing handoff defect.
+The CUBIC controller selects established sockets owned by OSD data connections on ports 6800–7300, RGW, HAProxy, and Linkerd proxies sharing RGW/HAProxy namespaces. LAN scope is `192.168.1.0/24`, pod network `10.44.0.0/16`, and the declared node peers; production generalizes the tested workstation address to other LAN clients. Monitor ports 3300/6789, loopback, same-node OSD connections, unrelated processes, and public WAN peers are excluded. **Host default remains BBR. Kernel-owned CephFS/RBD sockets are outside this user-FD policy.**
 
-No mutating kubectl commands are permitted. Configuration and rollback use GitOps. Diagnostic requests, socket audits, and health reads are read-only.
+Reconciliation runs every0.5 s; new sockets can briefly retain BBR. PID/start-time and duplicated-FD inode checks prevent process/socket reuse errors; socket closure races are tolerated. Only BBR/CUBIC are managed; independently selected algorithms are preserved. There is no expiry, unbounded socket history, host journal, Kubernetes API token, or writable host mount. Privileged host-PID access is needed for `pidfd_getfd`; the image is digest-pinned with read-only root and bounded resources. Read-only `--audit`, aggregate logs, and readiness freshness expose failures. Restarting the controller leaves existing desired settings intact.
+
+Authentik maps only `pg-platform-rw.databases.svc.cluster.local` to the additional Service. This is a **declared Service VIP, not a Pod IP**; CNPG follows the current primary. Its opaque-port annotation matches the original Service. The normal `pg-platform-rw` Service at `10.45.35.190` remains. Rebuilds must recreate/reserve `10.45.0.32` for the additional Service before Authentik starts. Credentials, TLS mode, database data, chart/image version, and the one-second Linkerd timeout are unchanged.
+
+There is **no Ceph/OSD/RGW source cap or HTB class 1:30**. Existing WAN seed shaping remains at1.7 Gb/s guarantee /1.95 Gb/s ceiling. Original NIC offloads, MTU1500, channel/coalescing configuration, and RX-off/TX-off Ethernet PAUSE remain. No switch mirror/RMON experiment, DSCP experiment, or repeated socket-recycling helper is retained.
+
+## Topology and capacity
+
+Eva 1–3 each host four NVMe OSDs and a control-plane member. Eva 4 has no OSDs and hosts an RGW replica; the other RGW is on Eva 2. RGW's EC2+1 pool and ARR's separate EC-backed CephFS pool share OSDs and links. Ingress VIP `192.168.1.230` and the nine-container ARR stack remained on Eva 3. After early cable-induced failover, the platform primary stayed `pg-platform-4` on Eva 1 through the final comparisons.
+
+| Endpoint | Address | Actual switch port |
+|---|---|---:|
+| Eva 1 |192.168.1.16|9|
+| Eva 2 |192.168.1.17|11|
+| Eva 3 |192.168.1.18|12|
+| Eva 4 |192.168.1.21|10|
+| Test workstation |192.168.1.10|5|
+| Router |—|1|
+| Eva 4 second NIC, temporary capture cable |No IP; now DOWN|2|
+
+The TRENDnet TL2-F7120 v1.0R, firmware1.01.00, answers at `192.168.10.200` over local Ethernet. The vendor specifies a **2 MB packet buffer**. Sustaining >20 Gb/s aggregate rebuild traffic does not test the same limit as short many-to-one bursts. For scale, 20 Gb/s of excess fan-in fills2 MB in about0.8 ms; actual per-port allocation is unknown. [Vendor specification](https://www.trendnet.com/langen/support/support-detail.asp?prod=120_TL2-F7120).
+
+During the clean5.93 Gb/s client read, Eva 3 transmitted **9.79 Gb/s** into switch port 12; traffic toward Eva 3 averaged7.76 Gb/s. The shared ingress/OSD transmitter was near its10 Gb/s ceiling. Near10 Gb/s of useful client payload needs different placement/capacity. At2.35 Gb/s client load, Eva 3 transmitted only about4.3 Gb/s: sustained saturation does not explain the earlier failures. Client payload omits backend shard and serving traffic, and interval averages hide bursts.
+
+## Causal findings
+
+### DNS socket collision
+
+Hypermind's host-network Hyperswarm process held roughly20 wildcard UDP sockets. Cilium transparent DNS attempted to bind original pod source addresses/ports in that host namespace, logging `address already in use`. Forced queries on occupied ports failed30/30; free-port controls passed30/30. After Hypermind stopped, the same previously occupied ports passed30/30. Pod networking removed this demonstrated collision; the restored replica established direct peers. Other DNS stalls persisted.
+
+### Broken TCP pacing handoff
+
+Long-lived sockets could retain `SK_PACING_FQ` after the QoS controller replaced `fq` with `fq_codel`. TCP then delegated pacing to a queue that ignored departure timestamps. Traces saw73/5732 Eva 1 and47/3218 Eva 3 multi-segment OSD skbs depart >50 microseconds early; worst leads were11.1/29.2 ms.
+
+A loopback-only namespace reproduced the mechanism without Ceph/NIC/switch: the same BBR socket, paced at4 MiB/s, transferred8 MiB in1.998 s with `fq`, then0.00205 s after `fq_codel` replacement. Restoring `fq` took3.890 s including pacing debt. After the repair,21,136 observed OSD skbs had zero early departures. Availability still failed in a later uncapped2.327 Gb/s test:11/662 authenticated requests failed and switch discards remained16,225/s. This real repair was insufficient alone.
+
+### Switch admission loss and host receive pressure
+
+Temporary RMON calibration matched drop events to receive discards exactly across the Eva ports:74,50,97,4256; CRC/alignment increments were zero. This supports resource/admission loss without identifying a specific queue/buffer threshold.
+
+RX2048 eliminated1774 Eva 3 receive misses in one matched interval while switch loss barely changed. Later RX2048 intervals still had misses. Eva 1 recorded413 `rx_missed_errors` in the final paced upload: historical receive drops stepped6120→6533 between02:42:50–02:42:55 UTC November10. The later Authentik503 was at02:44:00.57, **not a temporally matched cause-and-effect event**. The PC separately recorded1331 misses over about184.5 million packets in one paced read. Rings help but do not eliminate every receive-pressure episode.
+
+No sustained global CPU/RAM, softnet, conntrack, or Cilium-map exhaustion was established. Brief scheduling, queue/refill, interrupt, or I/O pressure remains possible. Authentik/HAProxy quota samples around the final three503 s showed zero CPU throttling; PG/RGW had no quotas. Those samples do not rule out every transient host-pressure mechanism.
+
+### Authentik's DNS dependency
+
+Tenant middleware queries PostgreSQL before even the nominal liveness view. Fresh DB connections (`CONN_MAX_AGE=0`) depend on DNS with `ndots:5`; lookups sometimes stalled about5 s, including without RGW traffic. Same-hostname/TLS controls with numeric `hostaddr` completed421/421 connections under12 ms while hostname-only controls still stalled.
+
+Loaded local probes changed from11/116→1/102 liveness failures and11/116→0/102 readiness failures with a DB-name bypass. All600 bypassed lookups were below1 ms. Discards and some DB transport errors continued. Trailing dots and `single-request-reopen` did not repair the stalls. Diagnostic TCP DNS removed5 s stalls but retained roughly1.05 s recoveries; no global resolver change was adopted. The narrow Service-backed alias removes Authentik's DB DNS dependency, not all cluster DNS failures.
+
+### TCP recovery exceeds the proxy budget
+
+Five read-only TLS PG probes using existing proxy-exempt UID2102 recovered after identical-sequence SYN retries in1.018925,1.054978,1.016510,1.043199,1.048592 s. Retransmissions were positively captured at both client and primary. The primary's first SYN-ACK followed the original SYN by12.87,25.99,10.97,18.12,20.98 microseconds. Prompt primary kernel responses coexisted with recoverable handshakes lasting just over one second.
+
+Authentik's outbound Linkerd connect budget is **1000 ms**, shorter than those recoveries. It is a concrete failure amplifier, consistent with roughly1.03 s database connection-closed errors behind three independent final Authentik503 s. Those exact503 s were not captured end to end, so their precise attribution remains an inference. Earlier role-connection-limit rejections are a separate possible contributor; PG need not crash or exhaust connections for the demonstrated failure.
+
+## Measured improvements
+
+There is no defensible single percentage for “all errors since the session started.” Conditions/exposure changed, component improvements cannot be multiplied, and browser intervention contaminated some observations.
+
+| Intervention | Strongest observed comparison | Interpretation limit |
+|---|---|---|
+| Hypermind pod networking |Forced-port DNS failures30/30→0/30: **100% reduction**|The occupied-port mechanism only.|
+| `fq` repair |Zero early departures in21,136 post-fix skbs: **100% observed removal**|Not a wire-loss or uptime percentage; different trace sample sizes.|
+| RX512→2048 |1774→0 NIC misses: **100% reduction** in that matched interval|Later2048-ring intervals still had misses; switch loss remained.|
+| Complete scoped CUBIC |Discards19,012→3574/s: **81.2% lower**; host TCP ratio2.491%→0.258%: **89.6% lower**|90 s reversal near2.27 Gb/s; Authentik stalls remained.|
+| DB-name bypass |Local liveness fraction11/116→1/102: **89.7% lower**; readiness11/116→0/102|Short loaded samples; transport errors remained.|
+| Add4 Gb/s storage class to bundle |Read discards/TCP ratio **84.4% /76.0% lower**; upload **79.3% /82.2% lower**|Rate/burst policy tested, then removed.|
+| Reconciliation/ARM fixes |Queue preservation and correct binary execution verified|No valid network/application error-reduction percentage.|
+
+### Final combined experiments
+
+Both bundles used scoped CUBIC, RX2048/TX512 on Evas/test PC, Hypermind pod networking, `fq`, controller repairs, and DB DNS bypass; ARR ran. Experiment2 added a **4 Gb/s aggregate storage ceiling per Eva**,32 KiB burst/cburst, priority7, and `fq` leaf for Ceph TCP6800–7300 and RGW8080 responses. It was not an end-to-end4 Gb/s S3 cap. Ordinary traffic could borrow to10 Gb/s with4.3 Gb/s guarantee; WAN policy stayed unchanged.
+
+Read profiles used five persistent streams, random16 MiB ranges over512 disposable32 MiB objects, and a280 MiB/s client limiter (about2.35 Gb/s). Full uploads selected uniformly among512 keys, bounding live data at16 GiB. Maximum reads removed the client limiter. Rates are decimal Gb/s; failures are failures/samples. Browser checks covered authenticated root fetches, selected core APIs, and periodic navigation, not every widget/app.
+
+| Profile | Seconds | Payload Gb/s | Dashboard failures | Core API failures | Direct Authentik failures |
+|---|---:|---:|---:|---:|---:|
+| Short fresh BBR baseline |13.8|2.322|1/27|0/2|5/18|
+| Uncapped read |900|2.347|0/2641|0/170|2/2238|
+| Uncapped full upload |600|2.048|0/1763|0/114|0/1488|
+| Uncapped max read, manual browser interference |300|5.661|36/794|6/56|0/720|
+| Uncapped max read, clean repeat |300|5.929|0/875|0/56|0/732|
+| Paced read |900|2.348|0/2640|0/170|0/2262|
+| Paced full upload |601|1.989|0/1766|0/114|1/1494|
+| Paced max read |300|4.143|0/880|0/57|0/738|
+
+All listed intervals had zero S3 request exceptions. The user disclosed manual reload/navigation during the interfered maximum read and an earlier failed test. Those browser errors and one observer exception cannot establish cluster outages. The original full run completed, followed by an identical clean five-minute repeat after60 s recovery. Use that repeat for maximum-read availability. The13.8 s baseline stopped on an application guard and cannot establish a baseline uptime rate; its five independently collected two-second Authentik timeouts remain real observations outside Firefox.
+
+| Profile | Switch discards/s | Host TCP retransmission ratio | Cluster RX misses | PC RX misses |
+|---|---:|---:|---:|---:|
+| Short BBR baseline |21637.4|2.7205%|0|0|
+| Uncapped read |768.0|0.1078%|0|0|
+| Uncapped upload |408.8|0.0849%|0|0|
+| Uncapped max, clean repeat |2077.1|0.1248%|0|0|
+| Paced read |119.6|0.0258%|0|1331|
+| Paced upload |84.6|0.0151%|413|0|
+| Paced max read |127.3|0.0098%|0|0|
+
+Pacing preserved target read throughput, cost2.9% upload throughput, and cost30.1% maximum-read throughput. Uncapped read had two independent Authentik503 s; paced upload had one, all associated with DB errors around one second on the then-Eva 4 server. Pacing was useful but not a complete/free fix, and was removed.
+
+Host TCP percentages are `Tcp_RetransSegs/Tcp_OutSegs` in host namespaces, not wire packet-loss probabilities or a census of all pods. Switch values aggregate reported receive discards over the four Eva ports. NIC misses are separate receiver-local counters. None converts directly into an application uptime percentage.
+
+## Negative controls and limits
+
+- **ARR not necessary:** stopped all nine containers; RGW alone at2.345 Gb/s still produced18,626 switch discards/s,3.656% host TCP retransmissions, three fresh PG failures, and Authentik stalls. ARR was restored. Paired DNS saw6560 idle queries with all replies, versus eight missing replies among2908 loaded queries, with zero capture drops.
+- **Ingress/PC not necessary:** reads consumed inside the RGW pod reproduced loss/DB failures. Distributed ingress reduced concentration but left Auth failures. Memory-only4.29 Gb/s controls were healthy: generic throughput does not reproduce this Ceph pattern.
+- **No single bad cable/port proved:** spare Eva 3 DAC left loss; same NIC/cable moved12→3→12 reproduced failure on both switch ports. The spare stays by owner choice. Early disconnect briefly affected node health and triggered normal PG failovers; healthy primaries were not forced back.
+- **TSO/GSO-off did not help:** more discards at similar payload; driver saw single segments while pre-qdisc OSD skbs still reached32–64 KiB. Full original features were restored, including `tx-tcp-mangleid-segmentation: off`, missed by a first coarse restoration. Upstream batching remained.
+- **Ethernet PAUSE unsuitable:** suppressed loss but stalled payload near0.52 Gb/s and worsened Authentik failures/restarts. XOFF/XON counters proved backpressure. All NICs restored RX-off/TX-off.
+- **CS6/trust insufficient:** packet marks and switch configuration verified, but Auth stalls continued. Without queue counters, ASIC treatment was not proved. Marks/trust restored; this does not disprove every switch QoS design.
+- **Tiny MSS secondary:** eight RGW sockets had MSS48, seven more below1024, despite fresh MSS1448 and working DF1500 controls. Pod black-hole probing permits48-byte fallback. Reconnecting only15 degraded flows fixed MSS but loss remained; no MTU change/recycling daemon retained. Cable/PAUSE disruption may have contributed to onset.
+- **Thermals contextual:** full uploads reached P310 management thresholds81/83 °C; SMART warning/critical were86/88 °C without media errors. User added airflow and requested continuing through normal throttling. Both final uploads used the corrected512-key distribution. Failing reads also occurred around63–67 °C without thermal management: throttling was not necessary. Cooling/key changes prevent an isolated cooling-effect percentage; permanent airflow remains a hardware follow-up.
+
+Zero-drop SPAN comparisons narrowed missing DNS replies to the sender-NIC/switch-admission boundary:4551 idle replies all appeared; loaded comparisons missed8/2579 and8/3273 after sender transmit observation. Host TX capture precedes the wire and switch mirror tap placement is undocumented, so this does not conclusively assign NIC versus ASIC blame. Later broad TCP captures had kernel capture drops; packet absence cannot localize loss there. The SYN-recovery finding uses positively observed retransmissions and matched probes instead. Service translation and transparent-proxy loopback traffic require normalization during matching.
+
+No defective DAC, X710, switch ASIC, or firmware bug was proved. Burst admission loss and brief receiver pressure can coexist with average CPU/network headroom. Router root access was unnecessary; the investigation made no router changes.
+
+## Promotion and final verification
+
+Temporary experiment configuration was restored first (`4041818`), then selected behavior was implemented permanently in `497b0a8`. The additional DB Service was verified before selectively syncing Authentik server/worker Deployments at04:39 UTC November10; version remained2026.8.5. The ordinary rolling scheduler placed servers/workers on Eva 2/Eva 3 without changing affinity. Loaded acceptance used earlier server placement, so it is not a post-rollout load test of the new placement.
+
+Read-only checks after promotion verified:
+
+- Four CUBIC controller Pods Ready, zero audit errors;750 eligible sockets CUBIC and one newly observed HAProxy socket BBR during the polling window. All four host defaults remained BBR.
+- All four primary NICs RX2048/TX512, ordinary class ceiling10 Gb/s, no storage class 1:30.
+- Two Auth servers and two workers Ready. Each container resolved the normal DB name to10.45.0.32 and completed a fresh TLS/read-only query against the writable `authentik` primary database.
+- Six nodes Ready; Ceph HEALTH_OK; five PG clusters with three ready instances each; Hypermind off host networking.
+- Authentik auto-sync/prune/self-heal enabled and live Application Synced/Healthy at `a3f879e`.
+
+The auto-sync hold predated this session: initial bootstrap was manual; `56339ee` explicitly disabled sync for the previous upgrade. The completed migration and pinned version no longer justify a permanent hold. Future major upgrades still need a deliberate migration window/temporary hold; routine configuration now reconciles automatically.
+
+Six permanent controller tests passed: read-only audit, algorithm rollback, closed sockets, visible permission errors, PID reuse, FD inode reuse. Affected Kustomizations rendered successfully. Final health checks are not another benchmark or a claim that every residual fault is fixed.
+
+## Cleanup and change record
+
+Configuration changes/restoration used GitOps; **no mutating kubectl commands**. Temporary helpers journaled originals and had bounded lifetimes. Historical experiment commits remain as the audit trail; shared main was not rewritten.
+
+Source caps, reserved classes, DSCP filters/trust, offload/PAUSE trials, mirrors/RMON entries, management aliases, host-file append helpers, capture namespaces, and one-shot repair helpers were removed/restored. Eva 4 capture NIC is back in the host namespace, DOWN/no IP; its cable to switch 2 can be unplugged. Eva 3 is on switch 12 with the retained spare DAC. Temporary fans remain user-managed. The user's separately disabled OPNsense LAN-to-RFC1918 rule was outside our changes and was not restored by us.
+
+Only each experiment's exact recorded disposable S3 keys were deleted after verifying versioning off; test prefixes finished empty. Existing backups were not deletion targets. Physical stripes are reclaimed by normal asynchronous RGW GC. Isolated Firefox profiles/sessions, switch tokens, observers/captures, tunnels/listeners, and owned temporary node directories were removed.
+
+At the owner's request, the raw `docs/investigations/2026-11-09-rgw/` tree, local RGW benchmark harnesses, `/tmp/rgw-investigation`, private promotion tooling/kubeconfig, and isolated production worktree were removed after consolidation. Production code/tests and unrelated local work were preserved. This single report retains conclusions, representative numbers, limitations, deployed policy, and rollback rather than a reproducible raw-data archive. Credentials and authenticated sessions are not retained here.
+
+## Rollback through GitOps
+
+Pre-promotion main: `40418189d0dcfd0d413d2b913a10814881308a9b`. Do not simply delete the socket controller or DB Service while clients depend on them.
+
+1. Change `POLICY_CC` to `bbr`, commit/push, wait for reconciliation, and verify read-only `--audit` shows eligible surviving sockets BBR. Then remove the DaemonSet, generated ConfigMap, and Kustomization entries. Controller deletion alone intentionally leaves existing algorithm settings until sockets close.
+2. Remove Authentik `global.hostAliases`, commit/push, and verify rolled server/worker Pods resolve the normal Service 10.45.35.190 and connect successfully. Only then remove the CNPG additional Service block. Preserve the original primary Service.
+3. Earlier Hypermind/fq/RX/controller repairs are independent. To shrink rings, set controller desired `X710_RX_RING` to 512 and complete its health-gated rollout before removing policy; reverting manifests alone does not resize existing rings. Restoring default `fq_codel` reintroduces the proven pacing defect and is not recommended.
+4. Authentik auto-sync is independent. A future major migration may temporarily disable it in Git; restore after verification. Preserve pinned versions and migration backups.
+
+Git reverts do not reverse physical DAC/fan changes or the excluded workstation's runtime setting. The accepted configuration requires no reboot, forced failover, or database migration.
+
+## Next experiments for another window
+
+1. **Auth connection budget:** hold the uncapped bundle constant; test only `config.linkerd.io/proxy-outbound-connect-timeout: "3 s"` on Authentik. Independently measure health errors, fresh DB recovery, and latency. This permits the observed first TCP retry; proposed, not applied/validated. [Official Linkerd configuration](https://linkerd.io/docs/reference/proxy-configuration/).
+2. **Recover link headroom:** move the VIP to non-OSD Eva 4, holding other placement stable. Compare authenticated availability and both hosts' wire rates. Eva 3's measured9.79 Gb/s transmitter provides a concrete capacity hypothesis.
+3. **Separate hosts from switching:** direct DAC between spare ports in isolated namespaces, comparing the same reproducible burst pattern against the switch path. Include small UDP/TCP probes, adequately buffered synchronized captures, and per-queue NIC counters. Generic iperf alone is insufficient; moving a real Ceph path requires a reviewed reversible routing/Cilium plan.
+4. **Locate admission/batching pressure:** obtain vendor discard semantics, mirror tap position, queue/buffer watermarks. If testing smaller GSO/TSO batching, verify pre-qdisc/driver sizes at fixed MTU/rates/placement and observe kernel Ceph clients too. Avoid blind permutations or unsubstantiated hardware replacement.
+5. **Residual DNS:** correlate remaining lost replies with forwarding/receive events after the socket-collision fix. Evaluate local caching/TCP upstreams only with Cilium DNS/FQDN policy behavior preserved. The narrow Auth alias deliberately leaves this wider issue open.
+
+Future acceptance should combine an untouched logged-in browser, independent direct Auth probes, fresh TLS DB connections, host/pod retransmissions, switch discards, and receiver misses. Complete bounded read/write profiles, recording partial runs/manual interventions explicitly. Payload success, application availability, and exact loss localization are separate measurements.
