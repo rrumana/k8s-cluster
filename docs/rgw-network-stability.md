@@ -228,3 +228,19 @@ This is native controller block-erase sanitize, verified through the [NVMe sanit
 The GitOps change adds only these three by-id paths to Eva 4 in the existing CephCluster inventory, retaining the original 12 devices, explicit selection, 8 GiB per-OSD memory policy, and recovery settings. Expected result is 15 OSDs across four hosts, adding 10.002 TB raw capacity. The fourth future drive is not declared. No rate-cap or network experiment is introduced.
 
 Removal after enrollment must follow Ceph/Rook OSD retirement: evacuate one OSD at a time, wait for safe-to-destroy and healthy placement, then remove/purge through a reviewed GitOps maintenance operation and update the device inventory. A plain Git revert does not safely remove already-created OSDs, and re-erasing a joined device would destroy live cluster data.
+
+Enrollment completed through GitOps revision `5efe332c7ef1c5fcfe7df2c832143ee753f5e6dc`; the normal Argo refresh applied it at 05:28:46 UTC. Authorized `kubectl uncordon eva-4` succeeded before provisioning, and the node is Ready/schedulable. Rook completed its Eva 4 preparation job and started these three BlueStore OSDs, with metadata independently matched to the exact drives:
+
+|OSD|Serial|Raw device bytes|Device class|
+|---|---|---:|---|
+|11|S7DSNJ0Y802754R|4000787030016|nvme|
+|13|S7DSNJ0Y706883K|4000787030016|nvme|
+|14|S73WNU0XA05664Y|2000398934016|nvme|
+
+Verification at 2026-11-10T05:32:43.464137+00:00: Ceph HEALTH_OK, 15/15 OSDs up/in across four hosts, all 601 PGs active, and raw capacity 46,057,098,092,544 bytes (about 46.06 TB), up by 10,001,972,994,048 bytes (about 10.002 TB). All OSD Pods were Ready; all application Pods were Ready; all six nodes were Ready; all five PostgreSQL clusters retained three Ready members. The Rook Argo application was Synced/Healthy.
+
+Rebalancing was still in progress: 276 remapped PGs (240 waiting, 36 backfilling); 325 were clean, including three deep-scrubbing PGs. There were no health warnings, inactive PGs, or down/out OSDs. Recovery was moving about 1.16 GB/s in that sample. This is a successful enrollment check, not a claim that redistribution had finished. Native Ceph recovery continues automatically; no recovery flags or limits were changed. No artificial load test was run.
+
+The existing Eva network policy applied after reboot and OSD creation: RX2048/TX512; the read-only CUBIC audit found 183 eligible OSD sockets on CUBIC and zero errors; all four policy Pods Ready. The WD boot disk retained its mounted vfat/btrfs partitions and is absent from OSD metadata. Each Samsung now reports `ceph_bluestore`; old Windows partition/signature data is gone. Post-enrollment SMART warnings/media errors remained zero, with temperatures 38–49°C.
+
+The by-id inventory is persistent; sanitize was a one-time, explicitly authorized destructive preparation step and must never run during reboot/reconciliation or against an enrolled OSD. Temporary local erase/monitor tooling, receipts, and the isolated worktree were removed after this record was committed. The native recovery process is unaffected by stopping the temporary read-only observer. User work outside these changes was preserved.
