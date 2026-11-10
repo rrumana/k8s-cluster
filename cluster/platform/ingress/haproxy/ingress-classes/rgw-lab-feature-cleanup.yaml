@@ -1,0 +1,114 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rgw-lab-feature-cleanup
+  namespace: ingress-haproxy
+data:
+  expected.json: "{\"eva-1\": \"Features for enp5s0f1np1:\\nrx-checksumming: on\\ntx-checksumming: on\\n\\ttx-checksum-ipv4: off [fixed]\\n\\ttx-checksum-ip-generic: on\\n\\ttx-checksum-ipv6: off [fixed]\\n\\ttx-checksum-fcoe-crc: off [fixed]\\n\\ttx-checksum-sctp: on\\nscatter-gather: on\\n\\ttx-scatter-gather: on\\n\\ttx-scatter-gather-fraglist: off [fixed]\\ntcp-segmentation-offload: on\\n\\ttx-tcp-segmentation: on\\n\\ttx-tcp-ecn-segmentation: on\\n\\ttx-tcp-mangleid-segmentation: off\\n\\ttx-tcp6-segmentation: on\\n\\ttx-tcp-accecn-segmentation: off [fixed]\\ngeneric-segmentation-offload: on\\ngeneric-receive-offload: on\\nlarge-receive-offload: off [fixed]\\nrx-vlan-offload: on\\ntx-vlan-offload: on\\nntuple-filters: on\\nreceive-hashing: on\\nhighdma: on\\nrx-vlan-filter: on [fixed]\\nvlan-challenged: off [fixed]\\ntx-gso-robust: off [fixed]\\ntx-fcoe-segmentation: off [fixed]\\ntx-gre-segmentation: on\\ntx-gre-csum-segmentation: on\\ntx-ipxip4-segmentation: on\\ntx-ipxip6-segmentation: on\\ntx-udp_tnl-segmentation: on\\ntx-udp_tnl-csum-segmentation: on\\ntx-gso-partial: on\\ntx-tunnel-remcsum-segmentation: off [fixed]\\ntx-sctp-segmentation: off [fixed]\\ntx-esp-segmentation: off [fixed]\\ntx-udp-segmentation: on\\ntx-gso-list: off [fixed]\\ntx-nocache-copy: off\\nloopback: off\\nrx-fcs: off [fixed]\\nrx-all: off [fixed]\\ntx-vlan-stag-hw-insert: off [fixed]\\nrx-vlan-stag-hw-parse: off [fixed]\\nrx-vlan-stag-filter: off [fixed]\\nl2-fwd-offload: off\\nhw-tc-offload: off\\nesp-hw-offload: off [fixed]\\nesp-tx-csum-hw-offload: off [fixed]\\nrx-udp_tunnel-port-offload: on\\ntls-hw-tx-offload: off [fixed]\\ntls-hw-rx-offload: off [fixed]\\nrx-gro-hw: off [fixed]\\nrx-gro-list: off\\nmacsec-hw-offload: off [fixed]\\nrx-udp-gro-forwarding: off\\nhsr-tag-ins-offload: off [fixed]\\nhsr-tag-rm-offload: off [fixed]\\nhsr-fwd-offload: off [fixed]\\nhsr-dup-offload: off [fixed]\\n\", \"eva-4\": \"Features for enp5s0f0np0:\\nrx-checksumming: on\\ntx-checksumming: on\\n\\ttx-checksum-ipv4: off [fixed]\\n\\ttx-checksum-ip-generic: on\\n\\ttx-checksum-ipv6: off [fixed]\\n\\ttx-checksum-fcoe-crc: off [fixed]\\n\\ttx-checksum-sctp: on\\nscatter-gather: on\\n\\ttx-scatter-gather: on\\n\\ttx-scatter-gather-fraglist: off [fixed]\\ntcp-segmentation-offload: on\\n\\ttx-tcp-segmentation: on\\n\\ttx-tcp-ecn-segmentation: on\\n\\ttx-tcp-mangleid-segmentation: off\\n\\ttx-tcp6-segmentation: on\\n\\ttx-tcp-accecn-segmentation: off [fixed]\\ngeneric-segmentation-offload: on\\ngeneric-receive-offload: on\\nlarge-receive-offload: off [fixed]\\nrx-vlan-offload: on\\ntx-vlan-offload: on\\nntuple-filters: on\\nreceive-hashing: on\\nhighdma: on\\nrx-vlan-filter: on [fixed]\\nvlan-challenged: off [fixed]\\ntx-gso-robust: off [fixed]\\ntx-fcoe-segmentation: off [fixed]\\ntx-gre-segmentation: on\\ntx-gre-csum-segmentation: on\\ntx-ipxip4-segmentation: on\\ntx-ipxip6-segmentation: on\\ntx-udp_tnl-segmentation: on\\ntx-udp_tnl-csum-segmentation: on\\ntx-gso-partial: on\\ntx-tunnel-remcsum-segmentation: off [fixed]\\ntx-sctp-segmentation: off [fixed]\\ntx-esp-segmentation: off [fixed]\\ntx-udp-segmentation: on\\ntx-gso-list: off [fixed]\\ntx-nocache-copy: off\\nloopback: off\\nrx-fcs: off [fixed]\\nrx-all: off [fixed]\\ntx-vlan-stag-hw-insert: off [fixed]\\nrx-vlan-stag-hw-parse: off [fixed]\\nrx-vlan-stag-filter: off [fixed]\\nl2-fwd-offload: off\\nhw-tc-offload: off\\nesp-hw-offload: off [fixed]\\nesp-tx-csum-hw-offload: off [fixed]\\nrx-udp_tunnel-port-offload: on\\ntls-hw-tx-offload: off [fixed]\\ntls-hw-rx-offload: off [fixed]\\nrx-gro-hw: off [fixed]\\nrx-gro-list: off\\nmacsec-hw-offload: off [fixed]\\nrx-udp-gro-forwarding: off\\nhsr-tag-ins-offload: off [fixed]\\nhsr-tag-rm-offload: off [fixed]\\nhsr-fwd-offload: off [fixed]\\nhsr-dup-offload: off [fixed]\\n\", \"eva-2\": \"Features for enp5s0f1np1:\\nrx-checksumming: on\\ntx-checksumming: on\\n\\ttx-checksum-ipv4: off [fixed]\\n\\ttx-checksum-ip-generic: on\\n\\ttx-checksum-ipv6: off [fixed]\\n\\ttx-checksum-fcoe-crc: off [fixed]\\n\\ttx-checksum-sctp: on\\nscatter-gather: on\\n\\ttx-scatter-gather: on\\n\\ttx-scatter-gather-fraglist: off [fixed]\\ntcp-segmentation-offload: on\\n\\ttx-tcp-segmentation: on\\n\\ttx-tcp-ecn-segmentation: on\\n\\ttx-tcp-mangleid-segmentation: off\\n\\ttx-tcp6-segmentation: on\\n\\ttx-tcp-accecn-segmentation: off [fixed]\\ngeneric-segmentation-offload: on\\ngeneric-receive-offload: on\\nlarge-receive-offload: off [fixed]\\nrx-vlan-offload: on\\ntx-vlan-offload: on\\nntuple-filters: on\\nreceive-hashing: on\\nhighdma: on\\nrx-vlan-filter: on [fixed]\\nvlan-challenged: off [fixed]\\ntx-gso-robust: off [fixed]\\ntx-fcoe-segmentation: off [fixed]\\ntx-gre-segmentation: on\\ntx-gre-csum-segmentation: on\\ntx-ipxip4-segmentation: on\\ntx-ipxip6-segmentation: on\\ntx-udp_tnl-segmentation: on\\ntx-udp_tnl-csum-segmentation: on\\ntx-gso-partial: on\\ntx-tunnel-remcsum-segmentation: off [fixed]\\ntx-sctp-segmentation: off [fixed]\\ntx-esp-segmentation: off [fixed]\\ntx-udp-segmentation: on\\ntx-gso-list: off [fixed]\\ntx-nocache-copy: off\\nloopback: off\\nrx-fcs: off [fixed]\\nrx-all: off [fixed]\\ntx-vlan-stag-hw-insert: off [fixed]\\nrx-vlan-stag-hw-parse: off [fixed]\\nrx-vlan-stag-filter: off [fixed]\\nl2-fwd-offload: off\\nhw-tc-offload: off\\nesp-hw-offload: off [fixed]\\nesp-tx-csum-hw-offload: off [fixed]\\nrx-udp_tunnel-port-offload: on\\ntls-hw-tx-offload: off [fixed]\\ntls-hw-rx-offload: off [fixed]\\nrx-gro-hw: off [fixed]\\nrx-gro-list: off\\nmacsec-hw-offload: off [fixed]\\nrx-udp-gro-forwarding: off\\nhsr-tag-ins-offload: off [fixed]\\nhsr-tag-rm-offload: off [fixed]\\nhsr-fwd-offload: off [fixed]\\nhsr-dup-offload: off [fixed]\\n\", \"eva-3\": \"Features for enp5s0f1np1:\\nrx-checksumming: on\\ntx-checksumming: on\\n\\ttx-checksum-ipv4: off [fixed]\\n\\ttx-checksum-ip-generic: on\\n\\ttx-checksum-ipv6: off [fixed]\\n\\ttx-checksum-fcoe-crc: off [fixed]\\n\\ttx-checksum-sctp: on\\nscatter-gather: on\\n\\ttx-scatter-gather: on\\n\\ttx-scatter-gather-fraglist: off [fixed]\\ntcp-segmentation-offload: on\\n\\ttx-tcp-segmentation: on\\n\\ttx-tcp-ecn-segmentation: on\\n\\ttx-tcp-mangleid-segmentation: off\\n\\ttx-tcp6-segmentation: on\\n\\ttx-tcp-accecn-segmentation: off [fixed]\\ngeneric-segmentation-offload: on\\ngeneric-receive-offload: on\\nlarge-receive-offload: off [fixed]\\nrx-vlan-offload: on\\ntx-vlan-offload: on\\nntuple-filters: on\\nreceive-hashing: on\\nhighdma: on\\nrx-vlan-filter: on [fixed]\\nvlan-challenged: off [fixed]\\ntx-gso-robust: off [fixed]\\ntx-fcoe-segmentation: off [fixed]\\ntx-gre-segmentation: on\\ntx-gre-csum-segmentation: on\\ntx-ipxip4-segmentation: on\\ntx-ipxip6-segmentation: on\\ntx-udp_tnl-segmentation: on\\ntx-udp_tnl-csum-segmentation: on\\ntx-gso-partial: on\\ntx-tunnel-remcsum-segmentation: off [fixed]\\ntx-sctp-segmentation: off [fixed]\\ntx-esp-segmentation: off [fixed]\\ntx-udp-segmentation: on\\ntx-gso-list: off [fixed]\\ntx-nocache-copy: off\\nloopback: off\\nrx-fcs: off [fixed]\\nrx-all: off [fixed]\\ntx-vlan-stag-hw-insert: off [fixed]\\nrx-vlan-stag-hw-parse: off [fixed]\\nrx-vlan-stag-filter: off [fixed]\\nl2-fwd-offload: off\\nhw-tc-offload: off\\nesp-hw-offload: off [fixed]\\nesp-tx-csum-hw-offload: off [fixed]\\nrx-udp_tunnel-port-offload: on\\ntls-hw-tx-offload: off [fixed]\\ntls-hw-rx-offload: off [fixed]\\nrx-gro-hw: off [fixed]\\nrx-gro-list: off\\nmacsec-hw-offload: off [fixed]\\nrx-udp-gro-forwarding: off\\nhsr-tag-ins-offload: off [fixed]\\nhsr-tag-rm-offload: off [fixed]\\nhsr-fwd-offload: off [fixed]\\nhsr-dup-offload: off [fixed]\\n\"}"
+  trial.py: |
+    import json,os,pathlib,subprocess,time
+    NODE=os.environ['NODE_NAME'];IF='enp5s0f0np0' if NODE=='eva-4' else 'enp5s0f1np1';E=json.loads(pathlib.Path('/experiment/expected.json').read_text())[NODE];ET='/host-sw/bin/ethtool';D=pathlib.Path('/journal');J=D/'feature-cleanup.jsonl'
+    def run(args):return subprocess.check_output(args,text=True,timeout=10)
+    def log(action,**kw):
+     r={'at_epoch':time.time(),'node':NODE,'action':action,**kw};fd=os.open(J,os.O_CREAT|os.O_APPEND|os.O_WRONLY,0o600)
+     with os.fdopen(fd,'a') as f:f.write(json.dumps(r)+'\n');f.flush();os.fsync(f.fileno())
+     print(json.dumps(r),flush=True)
+    a=run([ET,'-k',IF]);alternative=E.replace('\ttx-tcp-mangleid-segmentation: off\n','\ttx-tcp-mangleid-segmentation: on\n');assert a in [E,alternative],'Unexpected feature difference; refuse broader modification'
+    if a!=E:
+     log('original_feature_restoration_planned',feature='tx-tcp-mangleid-segmentation',current='on',original='off',reason='Coarse TSO-on restoration also enables this child feature. Final complete feature comparison caught divergence. Cleanup restores only original off value.');subprocess.run([ET,'-K',IF,'tx-tcp-mangleid-segmentation','off'],check=True,timeout=10)
+    b=run([ET,'-k',IF]);assert b==E;log('all_original_features_verified',features=b);pathlib.Path('/runner/ready').touch()
+    while True:time.sleep(60)
+
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: rgw-lab-feature-cleanup
+  namespace: ingress-haproxy
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rgw-lab-feature-cleanup
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rgw-lab-feature-cleanup
+      annotations:
+        linkerd.io/inject: disabled
+    spec:
+      hostNetwork: true
+      automountServiceAccountToken: false
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: [eva-1, eva-2, eva-3, eva-4]
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: feature-cleanup
+          image: quay.io/ceph/ceph:v20.2.5
+          imagePullPolicy: IfNotPresent
+          command: [/usr/bin/python3, -u, /experiment/trial.py]
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          securityContext:
+            runAsUser: 0
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [NET_ADMIN]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          readinessProbe:
+            exec:
+              command: [/usr/bin/test, -f, /runner/ready]
+            periodSeconds: 3
+          volumeMounts:
+            - name: script
+              mountPath: /experiment
+              readOnly: true
+            - name: journal
+              mountPath: /journal
+            - name: runner
+              mountPath: /runner
+            - name: nix
+              mountPath: /nix/store
+              readOnly: true
+            - name: host-sw
+              mountPath: /host-sw
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: rgw-lab-feature-cleanup
+            defaultMode: 0444
+        - name: journal
+          hostPath:
+            path: /var/lib/rgw-lab-phase4-20261109
+            type: DirectoryOrCreate
+        - name: runner
+          emptyDir:
+            sizeLimit: 1Mi
+        - name: nix
+          hostPath:
+            path: /nix/store
+            type: Directory
+        - name: host-sw
+          hostPath:
+            path: /run/current-system/sw
+            type: Directory
