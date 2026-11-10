@@ -15,6 +15,10 @@ rules:
   - apiGroups: [""]
     resources: [pods]
     verbs: [get, list]
+  - apiGroups: [batch]
+    resources: [jobs]
+    resourceNames: [ceph-post-rebalance-20261110-r2]
+    verbs: [get]
   - apiGroups: [apps]
     resources: [deployments]
     resourceNames:

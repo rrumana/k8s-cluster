@@ -15,6 +15,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+import urllib.error
 
 RUN = "20261110"
 FSID = "30000b52-f7e2-4045-91c1-22032522ab99"
@@ -23,9 +24,6 @@ INIT = "post-rebalance-trim-20261110"
 HOLD = "ceph.rook.io/do-not-reconcile"
 EXPECTED = set(range(15))
 POLL = 20
-# Bound explicit requests as well as visible scrubs. Native automatic scrubs can
-# still run; the cluster's existing osd_max_scrubs=4 is left unchanged.
-SCRUB_REQUESTS = 2
 ALLOWED_WARNINGS = {"BLUESTORE_SLOW_OP_ALERT", "PG_NOT_SCRUBBED", "PG_NOT_DEEP_SCRUBBED"}
 
 # Executed in an init container AFTER Rook's raw activation/BlueFS expansion.
@@ -209,11 +207,38 @@ class Runtime:
         self.api = "https://" + os.environ["KUBERNETES_SERVICE_HOST"] + ":" + os.environ.get("KUBERNETES_SERVICE_PORT_HTTPS", "443")
         self.ns = "/api/v1/namespaces/rook-ceph/"
         self.apps = "/apis/apps/v1/namespaces/rook-ceph/deployments/"
+        self.jobs = "/apis/batch/v1/namespaces/rook-ceph/jobs/"
+        self.wait_previous_coordinator()
         raw = self.http("GET", self.ns + "configmaps/" + STATE)["data"]["state.json"]
         self.checkpoint_raw = raw
         self.state = json.loads(raw)
         if self.state.get("run") != RUN or self.state.get("fsid") != FSID:
             raise RuntimeError("invalid maintenance checkpoint identity")
+
+    def wait_previous_coordinator(self):
+        previous = os.environ.get("PREVIOUS_COORDINATOR_JOB")
+        if not previous:
+            return
+        expected_uid = os.environ["PREVIOUS_COORDINATOR_UID"]
+        for attempt in range(30):
+            try:
+                old = self.http("GET", self.jobs + previous)
+            except urllib.error.HTTPError as error:
+                if error.code != 404:
+                    raise
+                old = None
+            if old and old["metadata"]["uid"] != expected_uid:
+                raise RuntimeError("previous coordinator Job identity changed")
+            pods = self.http("GET", self.ns + "pods?" + urllib.parse.urlencode({
+                "labelSelector": "app.kubernetes.io/name=ceph-post-rebalance-maintenance"}))["items"]
+            running = any(p.get("status", {}).get("phase") not in {"Failed", "Succeeded"}
+                          and any(o.get("uid") == expected_uid for o in p["metadata"].get("ownerReferences", []))
+                          for p in pods)
+            if not running and (old is None or old["spec"].get("suspend")):
+                return
+            event("waiting for previous coordinator to stop", job=previous)
+            time.sleep(POLL)
+        raise RuntimeError("previous coordinator did not stop; refusing concurrent writers")
 
     def http(self, method, path, body=None, patch="application/merge-patch+json"):
         headers = {"Authorization": "Bearer " + self.token.read_text().strip()}
@@ -298,20 +323,23 @@ class Runtime:
                 return
             active_ids = {p["pgid"] for p in pgs if "scrubbing" in p["state"].split("+")}
             active = len(active_ids)
-            slots = max(0, SCRUB_REQUESTS - len(active_ids | set(pending)))
             for p in todo:
                 pgid = p["pgid"]
-                if slots and pgid not in pending and "scrubbing" not in p["state"].split("+"):
+                if pgid not in pending and pgid not in active_ids:
                     # Persist intent before requesting; resume can safely requeue.
                     pending[pgid] = time.time()
                     self.save()
-                    self.ceph("pg", "deep-scrub", pgid, json_result=False)
-                    event("requested deep scrub", pg=pgid)
-                    slots -= 1
-                elif pgid in pending and time.time() - pending[pgid] > 1800 and "scrubbing" not in p["state"].split("+"):
-                    self.ceph("pg", "deep-scrub", pgid, json_result=False)
-                    pending[pgid] = time.time()
-                    self.save()
+                    # Queue every remaining PG as regular work. Forced deep-scrub
+                    # bypasses osd_max_scrubs; schedule-deep-scrub honors Ceph's
+                    # concurrency, reservations, recovery and scheduling policy.
+                    # The installed CLI exposes the periodic scheduling command
+                    # through the primary OSD's admin interface.
+                    self.ceph("tell", "osd." + str(p["acting_primary"]),
+                              "schedule-deep-scrub", pgid, json_result=False)
+                    event("queued native deep scrub", pg=pgid)
+                    # This command backdates the persistent PG history, keeping
+                    # the scrub due across daemon restarts. Do not periodically
+                    # requeue/deprioritize PGs that are waiting in Ceph's queue.
             event("deep scrub progress", total=len(pgs), remaining=len(todo), requested=list(pending), active=active)
             time.sleep(POLL)
 
@@ -435,6 +463,19 @@ class Runtime:
         if self.state.get("phase") == "complete":
             event("maintenance already complete; nothing to repeat")
             return
+        previous = os.environ.get("PREVIOUS_COORDINATOR_JOB")
+        if previous and not self.state.get("native_scheduler_handoff"):
+            error = self.state.get("error")
+            if self.state["phase"] != "deep-scrub" or self.state.get("active") or error not in {
+                None, "maintenance interrupted by signal 15"
+            }:
+                raise RuntimeError("coordinator handoff requires review; refusing to clear unrelated failure")
+            self.state["native_scheduler_handoff"] = dict(
+                previous_job=previous, previous_uid=os.environ["PREVIOUS_COORDINATOR_UID"],
+                previous_error=error, at=datetime.now(timezone.utc).isoformat())
+            self.state.pop("error", None)
+            self.save()
+            event("resumed checkpoint with native scrub scheduling")
         if self.state.get("error"):
             self.restore()
             raise RuntimeError("previous maintenance failure requires review: " + self.state["error"])

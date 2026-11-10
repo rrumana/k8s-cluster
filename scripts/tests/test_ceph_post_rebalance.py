@@ -21,7 +21,7 @@ SINCE = m.stamp('2026-11-10T00:00:00+0000')
 def fixture():
     status = dict(fsid=m.FSID, health=dict(status='HEALTH_WARN', checks={'BLUESTORE_SLOW_OP_ALERT': {}}),
                   quorum=[0, 1, 2], mgrmap={'available': True}, pgmap={'pgs_by_state': []})
-    pgs = [dict(pgid='1.0', state='active+clean', last_deep_scrub_stamp='2026-11-09T00:00:00+0000', stat_sum={})]
+    pgs = [dict(pgid='1.0', state='active+clean', last_deep_scrub_stamp='2026-11-09T00:00:00+0000', stat_sum={}, acting_primary=0)]
     osdmap = dict(pools=[dict(pool_name='data', pg_num=32, pg_num_target=32, pg_placement_num=32, pg_placement_num_target=32)], flags='', osds=[dict(osd=i, up=1, **{'in': 1}, state=['up'], uuid='uuid-' + str(i)) for i in range(15)])
     return status, pgs, osdmap
 
@@ -310,10 +310,11 @@ class QueueBehavior(unittest.TestCase):
     def test_all_pg_completion_required_before_trim_phase(self):
         r = object.__new__(m.Runtime); r.state = {'phase': 'waiting-recovery'}
         old = fixture()
-        old[1][:] = [dict(copy.deepcopy(old[1][0]), pgid='1.' + str(i)) for i in range(3)]
+        old[1][:] = [dict(copy.deepcopy(old[1][0]), pgid='1.' + str(i)) for i in range(12)]
         second = copy.deepcopy(old)
-        for pg in second[1][:2]: pg['last_deep_scrub_stamp'] = '2026-11-10T00:00:01+0000'
-        done = copy.deepcopy(second); done[1][2]['last_deep_scrub_stamp'] = '2026-11-10T00:00:02+0000'
+        for pg in second[1][:4]: pg['last_deep_scrub_stamp'] = '2026-11-10T00:00:01+0000'
+        done = copy.deepcopy(second)
+        for pg in done[1]: pg['last_deep_scrub_stamp'] = '2026-11-10T00:00:02+0000'
         snapshots = iter([old, second, done])
         calls, saves = [], []
         r.snapshot = lambda: next(snapshots)
@@ -322,10 +323,62 @@ class QueueBehavior(unittest.TestCase):
         r.ceph = lambda *a, **k: calls.append(a)
         with patch.object(m.time, 'time', return_value=SINCE), patch.object(m.time, 'sleep'), patch.object(m, 'event'):
             r.scrub()
-        self.assertEqual(calls, [('pg', 'deep-scrub', '1.0'), ('pg', 'deep-scrub', '1.1'), ('pg', 'deep-scrub', '1.2')])
-        self.assertTrue(all(len(s.get('pending', {})) <= 2 for s in saves))
+        self.assertEqual(calls, [('tell', 'osd.0', 'schedule-deep-scrub', '1.' + str(i)) for i in range(12)])
+        self.assertEqual(max(len(s.get('pending', {})) for s in saves), 12)
         self.assertEqual(r.state['phase'], 'trim')
         self.assertEqual(r.state['scrub_progress']['remaining'], 0)
+
+    def test_active_scrubs_do_not_limit_enqueueing_and_pending_is_not_requeued(self):
+        r = object.__new__(m.Runtime); r.state = {'phase': 'deep-scrub', 'scrub_since': SINCE, 'pending': {}}
+        old = fixture()
+        old[1][:] = [dict(copy.deepcopy(old[1][0]), pgid='1.' + str(i)) for i in range(8)]
+        for pg in old[1][:2]: pg['state'] = 'active+clean+scrubbing+deep'
+        done = copy.deepcopy(old)
+        for pg in done[1]: pg.update(state='active+clean', last_deep_scrub_stamp='2026-11-10T00:00:02+0000')
+        snapshots = iter([old, old, done])
+        calls = []
+        r.snapshot = lambda: next(snapshots); r.wait_clean = lambda: done
+        r.save = lambda: None; r.ceph = lambda *a, **k: calls.append(a)
+        with patch.object(m.time, 'time', return_value=SINCE + 4000), patch.object(m.time, 'sleep'), patch.object(m, 'event'):
+            r.scrub()
+        self.assertEqual(calls, [('tell', 'osd.0', 'schedule-deep-scrub', '1.' + str(i)) for i in range(2,8)])
+
+    def test_handoff_waits_until_previous_job_and_pods_are_gone(self):
+        r = object.__new__(m.Runtime); r.jobs = '/jobs/'; r.ns = '/ns/'
+        old = {'metadata': {'uid': 'old-uid'}, 'spec': {}}
+        pod = {'metadata': {'ownerReferences': [{'uid': 'old-uid'}]}, 'status': {'phase': 'Running'}}
+        replies = iter([old, {'items': [pod]}, None, {'items': []}])
+        def http(method, path):
+            reply = next(replies)
+            if reply is None: raise m.urllib.error.HTTPError(path,404,'NotFound',None,None)
+            return reply
+        r.http = http
+        env = {'PREVIOUS_COORDINATOR_JOB':'old-job','PREVIOUS_COORDINATOR_UID':'old-uid'}
+        with patch.dict(os.environ,env), patch.object(m.time,'sleep') as sleep, patch.object(m,'event'):
+            r.wait_previous_coordinator()
+        sleep.assert_called_once()
+
+    def test_handoff_keeps_cutoff_and_acknowledges_only_expected_stop(self):
+        r = object.__new__(m.Runtime)
+        r.state = dict(phase='deep-scrub', scrub_since=SINCE, pending={'1.0':SINCE},
+                       error='maintenance interrupted by signal 15')
+        r.save = lambda: None
+        r.scrub = lambda: r.state.update(phase='trim', trimmed={str(i):{} for i in range(15)})
+        r.wait_clean = fixture
+        env={'PREVIOUS_COORDINATOR_JOB':'old-job','PREVIOUS_COORDINATOR_UID':'old-uid'}
+        with patch.dict(os.environ,env), patch.object(m,'event'): r.run()
+        self.assertEqual(r.state['scrub_since'],SINCE)
+        self.assertEqual(r.state['pending'],{'1.0':SINCE})
+        self.assertEqual(r.state['native_scheduler_handoff']['previous_error'],'maintenance interrupted by signal 15')
+        self.assertNotIn('error',r.state)
+
+    def test_handoff_refuses_to_clear_integrity_error(self):
+        r = object.__new__(m.Runtime)
+        r.state = dict(phase='deep-scrub', error='PG data-integrity error: 1.0')
+        env={'PREVIOUS_COORDINATOR_JOB':'old-job','PREVIOUS_COORDINATOR_UID':'old-uid'}
+        with patch.dict(os.environ,env):
+            with self.assertRaisesRegex(RuntimeError,'unrelated failure'): r.run()
+        self.assertEqual(r.state['error'],'PG data-integrity error: 1.0')
 
     def test_checkpoint_cas_rejects_a_second_writer(self):
         r = object.__new__(m.Runtime)

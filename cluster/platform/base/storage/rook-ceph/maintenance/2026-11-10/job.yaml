@@ -1,7 +1,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: ceph-post-rebalance-20261110-r2
+  name: ceph-post-rebalance-20261110-r3
   labels:
     app.kubernetes.io/name: ceph-post-rebalance-maintenance
   annotations:
@@ -44,6 +44,10 @@ spec:
           imagePullPolicy: IfNotPresent
           command: [/usr/bin/python3, /scripts/maintenance.py]
           env:
+            - name: PREVIOUS_COORDINATOR_JOB
+              value: ceph-post-rebalance-20261110-r2
+            - name: PREVIOUS_COORDINATOR_UID
+              value: 2dd91085-b23d-4794-940b-562b996fa2c0
             - name: PYTHONDONTWRITEBYTECODE
               value: "1"
           resources:
