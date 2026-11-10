@@ -28,15 +28,6 @@ data:
     ACTIVE_IFACE=""
     ACTIVE_LINK_CEIL=""
     ACTIVE_BULK_CEIL=""
-    : "${CEPH_DATA_RATE:=4000mbit}"
-    : "${CEPH_DATA_BURST:=32k}"
-    : "${CEPH_DATA_EXPIRES:=1794283200}"
-    STORAGE_CONFIGURED=0
-    STORAGE_RGW_IPS=""
-    STORAGE_FLOWER_WAS_LOADED=0
-    if awk '$1=="cls_flower" {found=1} END {exit !found}' /proc/modules; then STORAGE_FLOWER_WAS_LOADED=1; fi
-    trap 'cleanup_storage || true' EXIT
-    trap 'exit 0' INT TERM
 
     install_tools() {
       apk add --no-cache iproute2 iptables ipset jq curl ethtool >/dev/null
@@ -148,67 +139,12 @@ data:
       fi
     }
 
-    storage_active() {
-      case "${MY_NODE_NAME:-}" in eva-1|eva-2|eva-3|eva-4) ;; *) return 1 ;; esac
-      [ "${CEPH_DATA_RATE}" != "none" ] && [ "$(date +%s)" -lt "${CEPH_DATA_EXPIRES}" ]
-    }
-
-    cleanup_storage() {
-      [ "$STORAGE_CONFIGURED" = 1 ] || return 0
-      echo "egress-qos: restoring phase5 storage class on ${MY_NODE_NAME}"
-      for h in 0x731 0x732 $(seq 1856 1871); do
-        tc filter del dev "$ACTIVE_IFACE" parent 1: protocol ip pref 7 handle "$(printf '0x%x' "$h")" flower 2>/dev/null || true
-      done
-      tc qdisc del dev "$ACTIVE_IFACE" parent 1:30 handle 30: 2>/dev/null || true
-      tc class del dev "$ACTIVE_IFACE" classid 1:30 2>/dev/null || true
-      tc class change dev "$ACTIVE_IFACE" parent 1:1 classid 1:10 htb rate "$ACTIVE_LINK_CEIL" ceil "$ACTIVE_LINK_CEIL" burst 1m cburst 1m quantum 15140
-      STORAGE_CONFIGURED=0
-      STORAGE_RGW_IPS=""
-      if [ "$STORAGE_FLOWER_WAS_LOADED" = 0 ] && awk '$1=="cls_flower" && $3==0 {found=1} END {exit !found}' /proc/modules; then
-        rmmod cls_flower || true
-      fi
-      echo "egress-qos: phase5 storage policy restored"
-    }
-
-    refresh_storage_filters() {
-      storage_active || return 0
-      if ! storage_pods=$(kubectl get pods -n rook-ceph -l 'app=rook-ceph-rgw,rook_object_store=backups' -o json); then
-        echo "egress-qos: RGW query failed; preserving storage filters" >&2
-        return 1
-      fi
-      if ! storage_new_ips=$(printf '%s\n' "$storage_pods" | jq -er '[.items[] | select(.metadata.deletionTimestamp == null and .status.phase == "Running") | .status.podIP // empty] | unique | sort | if length >= 1 and length <= 16 and all(.[]; test("^10\\.44\\.[0-9]+\\.[0-9]+$")) then .[] else error("invalid RGW addresses") end'); then
-        echo "egress-qos: invalid RGW response; preserving storage filters" >&2
-        return 1
-      fi
-      [ "$storage_new_ips" != "$STORAGE_RGW_IPS" ] || return 0
-      storage_handle=1856
-      for storage_ip in $storage_new_ips; do
-        tc filter replace dev "$ACTIVE_IFACE" parent 1: protocol ip pref 7 handle "$(printf '0x%x' "$storage_handle")" flower skip_hw ip_proto tcp src_ip "$storage_ip" src_port 8080 classid 1:30
-        storage_handle=$((storage_handle + 1))
-      done
-      for storage_stale in $(seq "$storage_handle" 1871); do
-        tc filter del dev "$ACTIVE_IFACE" parent 1: protocol ip pref 7 handle "$(printf '0x%x' "$storage_stale")" flower 2>/dev/null || true
-      done
-      STORAGE_RGW_IPS="$storage_new_ips"
-      echo "egress-qos: RGW storage filter addresses refreshed: $STORAGE_RGW_IPS"
-    }
-
     configure_tc() {
-      storage_default_rate="$ACTIVE_LINK_CEIL"
-      if storage_active; then
-        storage_link_mbit=${ACTIVE_LINK_CEIL%mbit}
-        storage_bulk_mbit=${BULK_RATE%mbit}
-        storage_cap_mbit=${CEPH_DATA_RATE%mbit}
-        case "$storage_link_mbit:$storage_bulk_mbit:$storage_cap_mbit" in *[!0-9:]*|'') echo "egress-qos: invalid storage rate units" >&2; return 1 ;; esac
-        storage_remaining=$((storage_link_mbit - storage_bulk_mbit - storage_cap_mbit))
-        [ "$storage_remaining" -gt 0 ] || { echo "egress-qos: storage rates exceed link budget" >&2; return 1; }
-        storage_default_rate="${storage_remaining}mbit"
-      fi
       tc qdisc del dev "${ACTIVE_IFACE}" root 2>/dev/null || true
       tc qdisc replace dev "${ACTIVE_IFACE}" root handle 1: htb default 10
 
       tc class replace dev "${ACTIVE_IFACE}" parent 1: classid 1:1 htb rate "${ACTIVE_LINK_CEIL}" ceil "${ACTIVE_LINK_CEIL}" burst 1m cburst 1m quantum 15140
-      tc class replace dev "${ACTIVE_IFACE}" parent 1:1 classid 1:10 htb rate "${storage_default_rate}" ceil "${ACTIVE_LINK_CEIL}" burst 1m cburst 1m quantum 15140
+      tc class replace dev "${ACTIVE_IFACE}" parent 1:1 classid 1:10 htb rate "${ACTIVE_LINK_CEIL}" ceil "${ACTIVE_LINK_CEIL}" burst 1m cburst 1m quantum 15140
       tc class replace dev "${ACTIVE_IFACE}" parent 1:1 classid 1:20 htb rate "${BULK_RATE}" ceil "${ACTIVE_BULK_CEIL}" burst "${BULK_BURST}" cburst "${BULK_BURST}" quantum 15140
 
       # TCP sockets can retain SK_PACING_FQ after a root-qdisc replacement.
@@ -216,17 +152,6 @@ data:
       # does not pace, which can release those packets early in bursts.
       tc qdisc replace dev "${ACTIVE_IFACE}" parent 1:10 handle 10: fq
       tc qdisc replace dev "${ACTIVE_IFACE}" parent 1:20 handle 20: fq_codel
-
-      if storage_active; then
-        STORAGE_CONFIGURED=1
-        STORAGE_RGW_IPS=""
-        tc class replace dev "$ACTIVE_IFACE" parent 1:1 classid 1:30 htb rate "$CEPH_DATA_RATE" ceil "$CEPH_DATA_RATE" burst "$CEPH_DATA_BURST" cburst "$CEPH_DATA_BURST" prio 7 quantum 15140
-        tc qdisc replace dev "$ACTIVE_IFACE" parent 1:30 handle 30: fq
-        tc filter replace dev "$ACTIVE_IFACE" parent 1: protocol ip pref 7 handle 0x731 flower skip_hw ip_proto tcp src_port 6800-7300 classid 1:30
-        tc filter replace dev "$ACTIVE_IFACE" parent 1: protocol ip pref 7 handle 0x732 flower skip_hw ip_proto tcp dst_port 6800-7300 classid 1:30
-        refresh_storage_filters
-        echo "egress-qos: phase5 storage rate=$CEPH_DATA_RATE burst=$CEPH_DATA_BURST default-rate=$storage_default_rate, full link ceil=$ACTIVE_LINK_CEIL"
-      fi
 
       # Cilium masquerades pod traffic before it reaches the physical egress
       # qdisc, so the pod source address used by the fwmark classifier is no
@@ -294,7 +219,5 @@ data:
       reconcile_rx_ring || true
       reconcile_iface || true
       refresh_ipset || true
-      if [ "$STORAGE_CONFIGURED" = 1 ] && ! storage_active; then cleanup_storage; fi
-      refresh_storage_filters || true
       sleep "${SYNC_INTERVAL}"
     done
