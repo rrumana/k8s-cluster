@@ -184,3 +184,15 @@ Git reverts do not reverse physical DAC/fan changes or the excluded workstation'
 5. **Residual DNS:** correlate remaining lost replies with forwarding/receive events after the socket-collision fix. Evaluate local caching/TCP upstreams only with Cilium DNS/FQDN policy behavior preserved. The narrow Auth alias deliberately leaves this wider issue open.
 
 Future acceptance should combine an untouched logged-in browser, independent direct Auth probes, fresh TLS DB connections, host/pod retransmissions, switch discards, and receiver misses. Complete bounded read/write profiles, recording partial runs/manual interventions explicitly. Payload success, application availability, and exact loss localization are separate measurements.
+
+## Eva 4 drive-installation maintenance
+
+Started 2026-11-10T04:52:35.263413+00:00. After the investigation, the owner requested cordoning, draining, and shutting down Eva 4 (`192.168.1.21`) to install three new drives, and explicitly authorized the narrow exception to the no-mutating-kubectl rule for this operation. No disk formatting or OSD enrollment is part of the shutdown.
+
+Preflight: Eva 4 had no OSDs, monitors, control-plane member, or PostgreSQL member. Ceph was HEALTH_OK with 12 OSDs up/in and 601 active+clean PGs. Active CephFS MDS, active manager, one RGW, the NFS gateway, and applications must move. Node-local crash/exporter Pods may remain Pending while the host is cordoned. Persistent application claims use shared Ceph storage; Valkey cache is intentionally ephemeral.
+
+Planned operational commands: `kubectl cordon eva-4`; `kubectl drain eva-4 --ignore-daemonsets --delete-emptydir-data --timeout=15m` using normal eviction/PDB checks, then SSH `sudo systemctl poweroff` only after drain and recovery checks. No force eviction or PDB bypass is planned. The cordon is intentionally retained through the hardware work. Return procedure: power on, verify node/disks and cluster health, then explicitly authorize/perform `kubectl uncordon eva-4`; new OSD enrollment is a separate reviewed GitOps change.
+
+Maintenance result: cordon and normal drain succeeded; all non-DaemonSet Pods were removed from Eva 4 and all its VolumeAttachments detached. Ceph returned to HEALTH_OK with 12/12 OSDs up/in,601 active+clean PGs, active/standby CephFS restored, and RGW/NFS/manager replacements Ready. Shutdown command issued at 2026-11-10T04:54:31.623350+00:00. Rook currently declares only Eva 1–3 devices with useAllNodes/useAllDevices false, so inserted disks will not be automatically consumed.
+
+Shutdown completed: SSH `sudo systemctl poweroff` returned success; at 2026-11-10T04:54:43Z the SSH port was unreachable and the Kubernetes cordon remained set. The API still showed its cached Ready condition immediately afterward. Post-shutdown Ceph was HEALTH_OK with 12/12 OSDs up/in and 601 active+clean PGs; all application Pods outside Eva 4 were Ready, including the relocated Nextcloud and Uptime Kuma. No force eviction, PDB bypass, PVC deletion, Ceph maintenance flag, disk change, or persistent workload placement change was used. DaemonSet records remain assigned to the offline node as expected.
