@@ -8,3 +8,9 @@ resources:
   - rbac.yaml
   - configmap.yaml
   - daemonset.yaml
+  - lan-tcp-policy.yaml
+
+configMapGenerator:
+  - name: lan-tcp-policy
+    files:
+      - lan-tcp-policy.py

@@ -2,6 +2,12 @@ global:
   fullnameOverride: authentik
   revisionHistoryLimit: 3
 
+  # Explicit CNPG-managed primary Service; avoid inter-node UDP DNS on DB connect.
+  hostAliases:
+    - ip: "10.45.0.32"
+      hostnames:
+        - pg-platform-rw.databases.svc.cluster.local
+
   image:
     repository: harbor.rcrumana.xyz/mirror/goauthentik/server
     tag: "2026.8.5@sha256:602227a86455d6772e3d16b7d852713c4f864f40df5df894abd1285bb53979a5"

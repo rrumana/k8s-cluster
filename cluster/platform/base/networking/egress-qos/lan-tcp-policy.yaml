@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: lan-tcp-policy
+  namespace: kube-system
+  labels:
+    app: lan-tcp-policy
+spec:
+  selector:
+    matchLabels:
+      app: lan-tcp-policy
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app: lan-tcp-policy
+    spec:
+      automountServiceAccountToken: false
+      hostPID: true
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      tolerations:
+        - operator: Exists
+      terminationGracePeriodSeconds: 10
+      containers:
+        - name: socket-policy
+          image: quay.io/ceph/ceph:v20.2.5@sha256:4337ac8ac81d40df136e5eac92ca53bb52360a5e039f3d1f7935e729eb5ef42c
+          imagePullPolicy: IfNotPresent
+          command: ["/usr/bin/python3", "/policy/lan-tcp-policy.py", "--reconcile"]
+          securityContext:
+            # pidfd_getfd across host processes requires ptrace access.
+            privileged: true
+            readOnlyRootFilesystem: true
+          env:
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: POLICY_CC
+              value: cubic
+            - name: INTERVAL_SECONDS
+              value: "0.5"
+          readinessProbe:
+            exec:
+              command:
+                - /usr/bin/python3
+                - -c
+                - "import pathlib,time; p=pathlib.Path('/run/lan-tcp-policy/ready'); assert p.exists() and time.time()-p.stat().st_mtime<10"
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          volumeMounts:
+            - name: policy
+              mountPath: /policy
+              readOnly: true
+            - name: state
+              mountPath: /run/lan-tcp-policy
+      volumes:
+        - name: policy
+          configMap:
+            name: lan-tcp-policy
+        - name: state
+          emptyDir: {}

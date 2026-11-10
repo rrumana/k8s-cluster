@@ -42,6 +42,22 @@ spec:
   enableSuperuserAccess: true
 
   managed:
+    services:
+      additional:
+        - selectorType: rw
+          serviceTemplate:
+            metadata:
+              name: pg-platform-authentik-rw
+              annotations:
+                config.linkerd.io/opaque-ports: "5432"
+            spec:
+              type: ClusterIP
+              clusterIP: 10.45.0.32
+              ports:
+                - name: postgresql
+                  port: 5432
+                  protocol: TCP
+                  targetPort: 5432
     roles:
       - name: authentik
         ensure: present
