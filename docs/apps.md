@@ -6,7 +6,7 @@ snapshot.
 
 ## Scope and assumptions
 
-- Three control-plane nodes: `eva-1`, `eva-2`, `eva-3`, also hosting storage and applications. `eva-4` remains a worker and accepts general applications; its OSD drives are pending. Melchior, Casper, and Balthasar are retired.
+- Three control-plane nodes: `eva-1`, `eva-2`, `eva-3`, also hosting storage and applications. `eva-4` is a storage/application worker with three NVMe OSDs. Melchior, Casper, and Balthasar are retired.
 - GitOps model: Argo CD root app syncs `cluster/platform/gitops/argocd`, which fans out into platform and workload `Application` objects
 - This guide focuses on active or intended state and ignores removed migration artifacts
 
@@ -146,7 +146,7 @@ snapshot.
 
 ### Primary storage: Rook/Ceph
 
-- Rook deploys a 3-node Ceph cluster with OSDs on two dedicated NVMe devices per node.
+- Rook declares 15 NVMe OSDs across four storage hosts: four each on `eva-1`–`eva-3`, and three on `eva-4`. Boot drives are excluded from the explicit by-id device inventory.
 - Ceph public and replication traffic both use the primary LAN `192.168.1.0/24`.
 - The main storage interfaces exposed to Kubernetes are:
 - `ceph-block-critical`: 3x RBD for critical, non-replicated application data

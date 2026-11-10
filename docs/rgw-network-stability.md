@@ -200,3 +200,31 @@ Shutdown completed: SSH `sudo systemctl poweroff` returned success; at 2026-11-1
 Return check, 2026-11-10 around 05:07 UTC: Eva 4 rebooted and is Ready while still cordoned. Its persistent RX2048/TX512 policy was independently verified after boot. Linux enumerates only two NVMe controllers/drives: WD_BLACK SN850X HS 1 TB, serial 2448BY4A5R09 (mounted NixOS boot/root), and Samsung 990 PRO 2 TB, serial S73WNU0XA05664Y (unmounted existing Windows/NTFS partitions). The other expected new drives are not visible in PCIe/NVMe enumeration; no NVMe timeout/probe failure appeared in the inspected boot log. Both detected drives report zero critical warnings/media errors. No disk was erased, mounted for inspection, or enrolled; no uncordon was performed. Hardware connection/model confirmation is pending.
 
 The owner confirmed the added drives are Samsung 990 PRO: two 4 TB drives on a PCIe-slot adapter and one 2 TB drive. The owner is powering Eva 4 down again to check BIOS bifurcation. Minisforum documents the MS-A2 expansion slot as electrically PCIe 4.0 x8 with support for two x4 links; the intended adapter setting is x4/x4. This is a pending physical/firmware check, not a confirmed cause or completed BIOS change. Expected inventory after correction: the 1 TB boot disk plus 4+4+2 TB data drives. Node remains cordoned; no disk wipe or enrollment has occurred. [Official MS-A2 slot specification](https://store.minisforum.com/products/minisforum-ms-a2-workstation).
+
+### Eva 4 OSD enrollment and secure erase — 2026-11-10
+
+After the BIOS change, Linux detects the expected three Samsungs plus the separate mounted WD boot disk. The owner explicitly authorized secure erasure of the prior-owner Windows data and Ceph enrollment of all three Samsungs, and separately authorized `kubectl uncordon eva-4`. Enrollment uses the GitOps CephCluster explicit by-id inventory; the kubectl exception is only the maintenance scheduling operation.
+
+| Target serial | Model/capacity | Stable by-id name | Preflight |
+|---|---|---|---|
+|S7DSNJ0Y802754R|Samsung SSD 990 PRO with Heatsink 4TB|`/dev/disk/by-id/nvme-Samsung_SSD_990_PRO_with_Heatsink_4TB_S7DSNJ0Y802754R`|SMART warnings/media errors=0; endurance used0%|
+|S73WNU0XA05664Y|Samsung SSD 990 PRO 2TB|`/dev/disk/by-id/nvme-Samsung_SSD_990_PRO_2TB_S73WNU0XA05664Y`|SMART warnings/media errors=0; endurance used7%|
+|S7DSNJ0Y706883K|Samsung SSD 990 PRO with Heatsink 4TB|`/dev/disk/by-id/nvme-Samsung_SSD_990_PRO_with_Heatsink_4TB_S7DSNJ0Y706883K`|SMART warnings/media errors=0; endurance used0%|
+
+The excluded boot/root drive is WD_BLACK SN850X HS1 TB, serial `2448BY4A5R09`. Before erase, each target was checked unmounted with no block holders, matching serial/model/capacity and a single namespace; all advertise block-erase sanitize support. Planned erasure is native `nvme sanitize <verified-controller> --sanact=2`, sequentially, followed by successful sanitize-log status, global-erased bit, partition-table reread, signature checks, and bounded zero-read spot checks. Sanitize is irreversible; no copy of unknown previous-owner data is retained.
+
+Plan recorded before erase at 2026-11-10T05:21:20.721410+00:00. Erase result: all three native block erases completed and were verified; OSD enrollment is next. Existing 12 OSDs and the boot disk are not erase targets. No source-rate cap, recovery-policy change, forced restart, or unrelated workload relocation is part of enrollment.
+
+Sanitize receipts (UTC), verified before any Ceph provisioning:
+
+|Serial|Started|Verified complete|Receipt|
+|---|---|---|---|
+|S73WNU0XA05664Y|2026-11-10T05:21:42.572110+00:00|2026-11-10T05:22:07.620110+00:00|SANACT=2, progress=65535, successful status=1, global-erased=1; no signatures; three 1 MiB zero reads; SMART warnings/media errors=0|
+|S7DSNJ0Y802754R|2026-11-10T05:22:07.768860+00:00|2026-11-10T05:23:02.848906+00:00|SANACT=2, progress=65535, successful status=1, global-erased=1; no signatures; three 1 MiB zero reads; SMART warnings/media errors=0|
+|S7DSNJ0Y706883K|2026-11-10T05:23:03.012830+00:00|2026-11-10T05:23:48.081963+00:00|SANACT=2, progress=65535, successful status=1, global-erased=1; no signatures; three 1 MiB zero reads; SMART warnings/media errors=0|
+
+This is native controller block-erase sanitize, verified through the [NVMe sanitize status log](https://github.com/linux-nvme/nvme-cli/blob/v2.16/Documentation/nvme-sanitize-log.1), not partition deletion alone. After Ceph writes to the devices, the global-erased bit is expected to clear; the above receipts describe the pre-provisioning state. Unknown previous-owner data has no rollback.
+
+The GitOps change adds only these three by-id paths to Eva 4 in the existing CephCluster inventory, retaining the original 12 devices, explicit selection, 8 GiB per-OSD memory policy, and recovery settings. Expected result is 15 OSDs across four hosts, adding 10.002 TB raw capacity. The fourth future drive is not declared. No rate-cap or network experiment is introduced.
+
+Removal after enrollment must follow Ceph/Rook OSD retirement: evacuate one OSD at a time, wait for safe-to-destroy and healthy placement, then remove/purge through a reviewed GitOps maintenance operation and update the device inventory. A plain Git revert does not safely remove already-created OSDs, and re-erasing a joined device would destroy live cluster data.
