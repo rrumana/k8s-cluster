@@ -42,7 +42,7 @@ Eva 1–3 each host four NVMe OSDs and a control-plane member. Eva 4 has no OSDs
 
 The TRENDnet TL2-F7120 v1.0R, firmware1.01.00, answers at `192.168.10.200` over local Ethernet. The vendor specifies a **2 MB packet buffer**. Sustaining >20 Gb/s aggregate rebuild traffic does not test the same limit as short many-to-one bursts. For scale, 20 Gb/s of excess fan-in fills2 MB in about0.8 ms; actual per-port allocation is unknown. [Vendor specification](https://www.trendnet.com/langen/support/support-detail.asp?prod=120_TL2-F7120).
 
-During the clean5.93 Gb/s client read, Eva 3 transmitted **9.79 Gb/s** into switch port 12; traffic toward Eva 3 averaged7.76 Gb/s. The shared ingress/OSD transmitter was near its10 Gb/s ceiling. Near10 Gb/s of useful client payload needs different placement/capacity. At2.35 Gb/s client load, Eva 3 transmitted only about4.3 Gb/s: sustained saturation does not explain the earlier failures. Client payload omits backend shard and serving traffic, and interval averages hide bursts.
+During the clean5.93 Gb/s client read, Eva 3 transmitted **9.79 Gb/s** into switch port 12; traffic toward Eva 3 averaged7.76 Gb/s. The shared ingress/OSD transmitter was near its 10 Gb/s ceiling. Near10 Gb/s of useful client payload needs different placement/capacity. At2.35 Gb/s client load, Eva 3 transmitted only about4.3 Gb/s: sustained saturation does not explain the earlier failures. Client payload omits backend shard and serving traffic, and interval averages hide bursts.
 
 ## Causal findings
 
@@ -244,3 +244,19 @@ Rebalancing was still in progress: 276 remapped PGs (240 waiting, 36 backfilling
 The existing Eva network policy applied after reboot and OSD creation: RX2048/TX512; the read-only CUBIC audit found 183 eligible OSD sockets on CUBIC and zero errors; all four policy Pods Ready. The WD boot disk retained its mounted vfat/btrfs partitions and is absent from OSD metadata. Each Samsung now reports `ceph_bluestore`; old Windows partition/signature data is gone. Post-enrollment SMART warnings/media errors remained zero, with temperatures 38–49°C.
 
 The by-id inventory is persistent; sanitize was a one-time, explicitly authorized destructive preparation step and must never run during reboot/reconciliation or against an enrolled OSD. Temporary local erase/monitor tooling, receipts, and the isolated worktree were removed after this record was committed. The native recovery process is unaffected by stopping the temporary read-only observer. User work outside these changes was preserved.
+
+### Real recovery traffic distribution
+
+A passive 15-second physical-interface counter sample at 2026-11-10 05:35:30–05:35:46 UTC (21:35 PST November 9), after OSD admission, measured the following. It generated no test transfer; Ceph recovery and ordinary workloads continued. The owner reported the dashboard remained responsive during this recovery load.
+
+|Node|Receive Gb/s|Transmit Gb/s|Share of received traffic|
+|---|---:|---:|---:|
+|Eva 1|2.232|3.939|17.0%|
+|Eva 2|1.668|4.099|12.7%|
+|Eva 3|2.873|5.658|21.8%|
+|Eva 4|6.385|0.019|48.5%|
+|Spark 1|0.000112|0.000185|<0.01%|
+|Spark 2|0.000081|0.000133|<0.01%|
+|All six|13.157|13.716|100%|
+
+Eva 4 received about 798 MB/s (761 MiB/s), below its 10 Gb/s link limit. Cluster totals aggregate separate physical links; each other Eva was also receiving traffic. These counters cover all traffic on the primary interfaces, not solely recovery payload or a source/destination flow matrix. Source TX and destination RX both account for an inter-node transfer, so summing both directions double-counts it; differences between the two aggregate directions also include clients outside the sampled nodes and slightly offset sample boundaries. They are not a loss estimate. All four Evas had zero Linux `rx_dropped`/`tx_dropped` increments in this interval; Spark 2 had one RX drop. Switch discards and hardware receive-miss counters were not sampled here. This is an observed recovery distribution and user responsiveness report, not a new authenticated acceptance benchmark.
