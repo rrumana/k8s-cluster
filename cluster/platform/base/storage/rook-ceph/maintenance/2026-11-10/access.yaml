@@ -1,0 +1,49 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ceph-maintenance-20261110
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ceph-maintenance-20261110
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [ceph-maintenance-20261110-state]
+    verbs: [get, patch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames:
+      - rook-ceph-osd-0
+      - rook-ceph-osd-1
+      - rook-ceph-osd-2
+      - rook-ceph-osd-3
+      - rook-ceph-osd-4
+      - rook-ceph-osd-5
+      - rook-ceph-osd-6
+      - rook-ceph-osd-7
+      - rook-ceph-osd-8
+      - rook-ceph-osd-9
+      - rook-ceph-osd-10
+      - rook-ceph-osd-11
+      - rook-ceph-osd-12
+      - rook-ceph-osd-13
+      - rook-ceph-osd-14
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ceph-maintenance-20261110
+subjects:
+  - kind: ServiceAccount
+    name: ceph-maintenance-20261110
+    namespace: rook-ceph
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ceph-maintenance-20261110
