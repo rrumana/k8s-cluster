@@ -42,21 +42,6 @@ spec:
   enableSuperuserAccess: true
 
   managed:
-    # Temporary phase5: stable, failover-aware target for Authentik DNS bypass.
-    services:
-      additional:
-        - selectorType: rw
-          serviceTemplate:
-            metadata:
-              name: pg-platform-rgw-lab-rw
-            spec:
-              type: ClusterIP
-              clusterIP: 10.45.0.32
-              ports:
-                - name: postgresql
-                  port: 5432
-                  protocol: TCP
-                  targetPort: 5432
     roles:
       - name: authentik
         ensure: present
