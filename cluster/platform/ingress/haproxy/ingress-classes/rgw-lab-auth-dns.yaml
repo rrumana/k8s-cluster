@@ -1,0 +1,131 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rgw-lab-auth-dns
+  namespace: ingress-haproxy
+data:
+  targets.json: "{\"eva-4\": [{\"pid\": 1726329, \"born\": \"15936265\", \"pod\": \"authentik-server-57f6f56976-9tljw\", \"uid\": \"596e7945-5974-4548-8dcc-3ccfcad1b546\", \"ip\": \"10.44.0.118\", \"cid\": \"6bf4905eafce1c0c3d8c824188ea0aacaf783fb5a8ae46a4f20bdf979a3e9820\"}, {\"pid\": 11348, \"born\": \"12512\", \"pod\": \"authentik-worker-697699cdd6-sk7lp\", \"uid\": \"0713f5cd-f780-46c2-b6ca-193fd06c4b9b\", \"ip\": \"10.44.0.217\", \"cid\": \"901d1de484605b9ef1d18a2d15c0e553767ab163119d8aa86e88adab0d918541\"}], \"eva-1\": [{\"pid\": 756087, \"born\": \"15964465\", \"pod\": \"authentik-server-57f6f56976-f48qm\", \"uid\": \"f54df4cf-c317-43b6-a021-07b7e35ca7ec\", \"ip\": \"10.44.3.40\", \"cid\": \"79872e374edbd46c8cc2e6607000ad40583ee546975cebd250e4182ad9c6d7a6\"}, {\"pid\": 2297819, \"born\": \"14044535\", \"pod\": \"authentik-worker-697699cdd6-kzrqx\", \"uid\": \"e55cde7c-5877-47e9-8a10-924a6ab67918\", \"ip\": \"10.44.3.153\", \"cid\": \"3de97320f2871f0f4253dff0d1da5ee494e3481d9fa04e526486ff27a5a8937a\"}]}"
+  auth_dns_bundle.py: |
+    import json,os,pathlib,signal,sys,threading,time
+    assert sys.argv[1:]==['--apply'];STOP=threading.Event();signal.signal(signal.SIGTERM,lambda *_:STOP.set());signal.signal(signal.SIGINT,lambda *_:STOP.set());NODE=os.environ['NODE_NAME'];TARGETS=json.loads(pathlib.Path('/experiment/targets.json').read_text())[NODE];NAME='pg-platform-rw.databases.svc.cluster.local';IP='10.45.0.32';D=pathlib.Path('/var/lib/rgw-lab-phase5-20261110');D.mkdir(mode=0o700,exist_ok=True);J=D/'auth-dns-bundle.jsonl';old=[json.loads(l) for l in J.read_text().splitlines()] if J.exists() else [];f=os.fdopen(os.open(J,os.O_CREAT|os.O_APPEND|os.O_WRONLY,0o600),'a',buffering=1);opened=[]
+    def log(action,**kw):
+     x={'at_epoch':time.time(),'node':NODE,'action':action,**kw};f.write(json.dumps(x)+'\n');f.flush();os.fsync(f.fileno());print(json.dumps(x),flush=True)
+    def open_target(t):
+     try:
+      if pathlib.Path('/proc/'+str(t['pid'])+'/stat').read_text().rsplit(')',1)[1].split()[19]!=t['born']:raise FileNotFoundError('PID identity changed')
+      path='/proc/'+str(t['pid'])+'/root/etc/hosts'
+     except FileNotFoundError:path='/proc/1/root/var/lib/kubelet/pods/'+t['uid']+'/etc-hosts'
+     fd=os.open(path,os.O_RDWR|os.O_NOFOLLOW);st=os.fstat(fd);return fd,[st.st_dev,st.st_ino]
+    try:
+     if old:
+      log('restart_restore_only')
+      for r in old:
+       if r['action']!='hosts_change_planned':continue
+       try:
+        fd,identity=open_target(r['target']);assert identity==r['identity'];opened.append((fd,r))
+       except FileNotFoundError:log('original_pod_file_gone',pod=r['target']['pod'])
+     elif time.time()>=1794283200:log('expired_no_action')
+     else:
+      for t in TARGETS:
+       fd,identity=open_target(t);original=os.pread(fd,65536,0).decode();assert t['ip'] in original and NAME not in original and len(original)<16384;modified=original.rstrip('\n')+'\n'+IP+'\t'+NAME+'\n';row={'target':t,'identity':identity,'original':original,'modified':modified};opened.append((fd,row));log('hosts_change_planned',**row,deadline=1794283200);os.pwrite(fd,modified.encode(),0);os.ftruncate(fd,len(modified.encode()));os.fsync(fd);assert os.pread(fd,65536,0).decode()==modified;log('hosts_change_verified',pod=t['pod'],service_ip=IP)
+      pathlib.Path('/runner/ready').touch();STOP.wait(max(0,min(10000,1794283200-time.time())))
+    except Exception as e:log('trial_error',error=type(e).__name__,detail=str(e)[:180])
+    finally:
+     pathlib.Path('/runner/ready').unlink(missing_ok=True)
+     for fd,r in opened:
+      try:
+       current=os.pread(fd,65536,0).decode()
+       if current==r['original']:log('hosts_restore_already_original',pod=r['target']['pod'])
+       elif current==r['modified']:
+        log('hosts_restore_planned',pod=r['target']['pod']);os.pwrite(fd,r['original'].encode(),0);os.ftruncate(fd,len(r['original'].encode()));os.fsync(fd);assert os.pread(fd,65536,0).decode()==r['original'];log('hosts_restore_verified',pod=r['target']['pod'])
+       else:log('hosts_restore_conflict',pod=r['target']['pod'])
+      finally:os.close(fd)
+     log('trial_complete')
+    while not STOP.wait(60):pass
+
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: rgw-lab-auth-dns
+  namespace: ingress-haproxy
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rgw-lab-auth-dns
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rgw-lab-auth-dns
+      annotations:
+        linkerd.io/inject: disabled
+    spec:
+      hostPID: true
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: [eva-4, eva-1]
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: auth-dns
+          image: quay.io/ceph/ceph:v20.2.5
+          imagePullPolicy: IfNotPresent
+          command: [/usr/bin/python3, -u, /experiment/auth_dns_bundle.py, --apply]
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          securityContext:
+            privileged: true
+            runAsUser: 0
+            readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          readinessProbe:
+            exec:
+              command: [/usr/bin/test, -f, /runner/ready]
+            periodSeconds: 2
+            timeoutSeconds: 1
+          volumeMounts:
+            - name: script
+              mountPath: /experiment
+              readOnly: true
+            - name: journal
+              mountPath: /var/lib/rgw-lab-phase5-20261110
+            - name: runner
+              mountPath: /runner
+      volumes:
+        - name: script
+          configMap:
+            name: rgw-lab-auth-dns
+            defaultMode: 0444
+        - name: journal
+          hostPath:
+            path: /var/lib/rgw-lab-phase5-20261110
+            type: DirectoryOrCreate
+        - name: runner
+          emptyDir:
+            sizeLimit: 1Mi

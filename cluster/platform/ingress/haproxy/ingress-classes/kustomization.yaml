@@ -2,6 +2,8 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
+  - rgw-lab-cca.yaml
+  - rgw-lab-auth-dns.yaml
   - rgw-lab-switch-access.yaml
   - externalsecret.yaml
   - haproxy.yaml
