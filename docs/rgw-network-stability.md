@@ -312,3 +312,35 @@ The OSDs alone reserve 60.156 GiB more than their current working set. The exist
 The audit also found 104 running Eva Pods with zero declared memory requests, including PostgreSQL, some Ceph daemons, Argo, mesh components, and control-plane Pods. They consumed 14.863 GiB in a subsequent sample. These consumers are already included in the actual-usage total above, but contribute zero to the request budget. Pod-level resource overrides were checked and absent, so this was not a hidden Pod-level reservation. Some host/system costs may be covered by node reservations; this is not a measured additional failover deficit. However, the proposed 7.073 GiB corrected failover headroom remains request-accounting-only and is not a guarantee of physical capacity or successful placement. Accounting coverage and request sizing need review alongside the failed-host calculation.
 
 A local scheduling-request calculation from the same Pod specs gave 198.978 GiB, versus the rule's 199.728 GiB. The 0.750 GiB difference came from conservative init/native-sidecar handling for the Gitea Actions runner: its alert budget was 2 GiB, while the calculated scheduling peak was 1.25 GiB. This small extra allowance does not explain the large gap between reservations and current use. No runtime requests, limits, alert definitions, or recovery settings were changed in this clarification.
+
+### Current-load memory failover alarm
+
+The owner authorized replacing reservation-based paging with an estimate of whether the current memory footprint can fit after a node loss. The implementation keeps the name `EvaMemoryFailoverCapacity` in [capacity-and-batch-alerts.yaml](../cluster/platform/observability/monitoring/capacity-and-batch-alerts.yaml), but changes its expression and notification. The old request recordings remain available as diagnostics; they no longer page. Pod requests, limits, OSD budgets, and recovery policy are unchanged.
+
+For each hypothetical failed Eva `n`:
+
+```text
+headroom(n) = sum(MemAvailable on other Ready, schedulable Evas)
+              - measured movable Pod memory on n
+```
+
+The survivor side uses Linux's [MemAvailable estimate](https://docs.kernel.org/filesystems/proc.html#meminfo), which accounts for reclaimable file/slab cache and kernel watermarks without assuming swap. Existing OS, control-plane, OSD, and application use on surviving hosts is already reflected in that available-memory reading. The lost-host replacement estimate uses current anonymous RSS plus measured container-kernel memory from kubelet cAdvisor. It excludes file-cache contents from mandatory replacement memory. It includes applications with no requests and running native-init sidecars. Sandbox, terminated containers, and duplicate scrape series are excluded; `/metrics/cadvisor` is selected explicitly. The installed kubelet metric HELP definitions and live fields were checked.
+
+Rook OSD Pods matching its numbered OSD naming convention are host-local; DaemonSets and Node-owned static control-plane Pods are also excluded from the movable footprint. Other Ceph services, including RGW, remain counted. A fourth OSD consumes available capacity while its host survives but contributes no migration memory when that host fails. Cordoned hosts continue consuming their own memory but offer no destination capacity. Only Ready Evas are modeled; if one is already down, the calculation tests a further loss among the remaining Ready hosts. Sparks remain excluded.
+
+A negative headroom sustained for five minutes raises the warning, naming `failed_node` and the estimated deficit. Per-node memory-pressure alerts remain. Missing exporters, missing RSS/kernel samples, missing Kubernetes metadata, or positive cAdvisor memory that cannot be matched to Pod/container metadata produce `EvaMemoryFailoverMetricsUnavailable` after five minutes. Capacity output is withheld when observations are incomplete instead of substituting zero demand. Legitimate zero-memory/no-movable-Pod cases remain valid.
+
+The model is an aggregate estimate of current RAM, not a peak forecast or guarantee that Kubernetes will place every replacement. Application startup, workload redistribution, large shared-memory/tmpfs allocations, and per-node packing/affinity/storage restrictions may change the outcome. Some container-kernel memory may itself be reclaimable, making that component conservative. These limits do not reintroduce request/limit footprints into the alarm.
+
+Predeployment read-only evaluation at 2026-11-10T07:00:40.233347+00:00 matched all 351 running Eva containers across 237 Pods: four valid hosts, zero unmatched observations, and neither proposed alert active. The snapshot was:
+
+|Hypothetical lost host|Its current available memory GiB|Movable memory GiB|Estimated surviving headroom GiB|
+|---|---:|---:|---:|
+|eva-1|22.80|13.66|83.98|
+|eva-2|21.87|16.08|82.49|
+|eva-3|28.69|9.49|82.26|
+|eva-4|47.08|0.02|73.33|
+
+Validation used the live Prometheus 3.16.0 `promtool`. [Permanent tests](../scripts/tests/test_eva_memory_failover.py) exercise 27 real PromQL scenarios: current fit despite high/zero requests, cache/scrape duplication, sidecars and kernel memory, non-migrating and migrating Ceph roles, a fourth OSD, Sparks, cordoned/unavailable hosts, genuine deficits and short spikes, valid zeros, failed scrapes, and missing/partial metadata. All passed; the monitoring Kustomization rendered successfully. These are offline rule tests and passive queries, with no synthetic cluster load or test emails.
+
+Rollout verification is pending the normal Argo refresh. Rollback is a GitOps restoration/revert of the rule change from the pre-change revision `13b3bc9`; this returns the known reservation-based warning. No node or workload restart is required. Temporary copied tooling and passive evaluation data will be removed after verification; production rules and tests remain.

@@ -52,10 +52,21 @@ replacement pods' requests. Actual memory, allocatable memory, requests and
 limits must be shown separately. Leave headroom for the host, control plane,
 Ceph recovery and workload bursts. On 2026-11-10 Eva 4 gained three OSDs,
 reserving 24 GiB under the existing 8 GiB-per-OSD policy; a fourth would add
-another 8 GiB. The current aggregate failover alert conservatively includes
-even disk-bound OSDs and DaemonSets from the hypothetical failed node. Their
-requests do not migrate to surviving hosts. See the measured calculation and
-proposed correction in [the RGW maintenance record](rgw-network-stability.md#memory-failover-alert-after-osd-enrollment).
+another 8 GiB. Memory failover paging now uses current observed memory rather
+than requests. For each Ready Eva, compare the other Ready, schedulable Evas'
+Linux `MemAvailable` with the failed host's movable Pod footprint (anonymous
+RSS plus measured container-kernel memory). Disk-bound OSDs, DaemonSets, and
+Node-owned static Pods do not migrate; surviving instances remain accounted
+for by their hosts' available memory. Sparks are outside this pool.
+
+`EvaMemoryFailoverCapacity` warns after five minutes of negative headroom and
+names the hypothetical failed host. Missing scrape or container metadata raises
+`EvaMemoryFailoverMetricsUnavailable` rather than assuming zero usage. Running
+native sidecars and Pods without requests are included. Request recordings
+remain diagnostic, and per-node memory-pressure warnings remain enabled.
+This is an aggregate current-load estimate; startup growth, shared-memory/tmpfs
+behavior, per-node packing, affinity and storage attachments require separate
+checks. See [the deployed model and verification](rgw-network-stability.md#current-load-memory-failover-alarm).
 
 ## Relocation
 

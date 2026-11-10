@@ -29,17 +29,6 @@ spec:
     - record: eva_pool:memory_failover_capacity_bytes
       expr: sum(kube_node_status_allocatable{job="kube-state-metrics",resource="memory",node=~"eva-[1-4]"})
         - max(kube_node_status_allocatable{job="kube-state-metrics",resource="memory",node=~"eva-[1-4]"})
-    - alert: EvaMemoryFailoverCapacity
-      expr: eva_pool:memory_request_budget_bytes:sum - eva_pool:memory_failover_capacity_bytes
-        > 0
-      for: 15m
-      labels:
-        severity: warning
-      annotations:
-        summary: Eva request budget exceeds capacity after losing the largest Eva
-        description: Conservative Eva memory reservations exceed the three-node budget
-          by {{ $value | humanize1024 }}B. This plans scheduling reservations; inspect
-          actual memory pressure and placement before changing requests.
     # A retained failed CronJob is historical once a newer attempt is scheduled.
     # Check the CronJob schedule timestamp too: successfulJobsHistoryLimit may
     # be zero, so the last successful Job may no longer exist in metrics.
@@ -60,3 +49,146 @@ spec:
           most recently scheduled attempt, rather than retained failures from earlier
           successful recoveries.
         runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubejobfailed/
+
+  # Actual-load failover estimate; request recordings above remain diagnostics.
+  # MemAvailable includes Linux's reclaimable-cache estimate. A replacement's
+  # current footprint is anonymous RSS plus measured container-kernel memory,
+  # not its request, limit, or file cache. Select only cAdvisor and deduplicate
+  # containers; /metrics/resource also exposes working-set data.
+  # Disk-bound Rook OSDs, DaemonSets and Node-owned static Pods do not migrate.
+  # Cordoned hosts keep running workloads but offer no destination capacity.
+  # Evaluate a further failure among currently Ready Evas; Sparks are excluded.
+  # Missing scrape/container metadata raises a separate warning, never zero use.
+  - name: eva-memory-current-load
+    interval: 30s
+    rules:
+    - record: eva_pool:memory_ready_node
+      expr: max by (node) (kube_node_status_condition{job="kube-state-metrics",node=~"eva-[1-4]",condition="Ready",status="true"})
+        == 1
+    - record: eva_pool:memory_metadata_valid
+      expr: |-
+        vector(1)
+        and on() (max(up{job="kube-state-metrics"}) == 1)
+        and on() (count(kube_pod_info{job="kube-state-metrics",node=~"eva-[1-4]"}) > 0)
+        and on() (count(kube_pod_container_status_running{job="kube-state-metrics"}) > 0)
+        and on() (count(kube_pod_init_container_status_running{job="kube-state-metrics"}) > 0)
+        and on() (count(kube_pod_owner{job="kube-state-metrics"}) > 0)
+        and on() (count(max by(node) (kube_node_info{job="kube-state-metrics",node=~"eva-[1-4]"})) > 0)
+        and on() (
+          count(max by(node) (kube_node_info{job="kube-state-metrics",node=~"eva-[1-4]"}))
+          == count(max by(node) (kube_node_status_condition{job="kube-state-metrics",node=~"eva-[1-4]",condition="Ready",status="true"}))
+        )
+    - record: eva_pool:node_memory_available_bytes
+      expr: |-
+        min by(node) (
+          label_replace(
+            node_memory_MemAvailable_bytes{job="node-exporter"}
+              and on(job,instance) (up{job="node-exporter"} == 1),
+            "internal_ip", "$1", "instance", "([^:]+):[0-9]+"
+          )
+          * on(internal_ip) group_left(node)
+            max by(node,internal_ip) (kube_node_info{job="kube-state-metrics",node=~"eva-[1-4]"})
+        ) and on(node) eva_pool:memory_ready_node
+    - record: eva_pool:memory_running_container
+      expr: |-
+        (max by(namespace,pod,container) (kube_pod_container_status_running{job="kube-state-metrics"}) == 1)
+        or on(namespace,pod,container)
+        (max by(namespace,pod,container) (kube_pod_init_container_status_running{job="kube-state-metrics"}) == 1)
+    - record: eva_pool:container_memory_noncached_observation_bytes
+      expr: |-
+        (
+          max by(node,namespace,pod,container) (container_memory_rss{job="kubelet",metrics_path="/metrics/cadvisor",node=~"eva-[1-4]",namespace!="",pod!="",container!="",container!="POD"})
+          + on(node,namespace,pod,container)
+          max by(node,namespace,pod,container) (container_memory_kernel_usage{job="kubelet",metrics_path="/metrics/cadvisor",node=~"eva-[1-4]",namespace!="",pod!="",container!="",container!="POD"})
+        )
+    - record: eva_pool:container_memory_resident_bytes
+      expr: |-
+        eva_pool:container_memory_noncached_observation_bytes
+        and on(namespace,pod,container) eva_pool:memory_running_container
+        and on(node,namespace,pod) max by(node,namespace,pod) (kube_pod_info{job="kube-state-metrics",node=~"eva-[1-4]"})
+        and on(node) eva_pool:memory_ready_node
+    - record: eva_pool:pod_memory_resident_bytes
+      expr: sum by(node,namespace,pod) (eva_pool:container_memory_resident_bytes)
+    - record: eva_pool:node_memory_relocatable_bytes
+      expr: |-
+        sum by(node) (
+          eva_pool:pod_memory_resident_bytes
+          unless on(namespace,pod) (
+            max by(namespace,pod) (kube_pod_owner{job="kube-state-metrics",owner_kind=~"DaemonSet|Node"} == 1)
+            or on(namespace,pod)
+            max by(namespace,pod) (kube_pod_info{job="kube-state-metrics",namespace="rook-ceph",pod=~"rook-ceph-osd-[0-9]+-.+",node=~"eva-[1-4]"})
+          )
+        ) or on(node) (0 * eva_pool:memory_ready_node)
+    - record: eva_pool:node_running_memory_containers
+      expr: |-
+        count by(node) (
+          eva_pool:memory_running_container
+          * on(namespace,pod) group_left(node)
+            max by(namespace,pod,node) (kube_pod_info{job="kube-state-metrics",node=~"eva-[1-4]"})
+        ) or on(node) (0 * eva_pool:memory_ready_node)
+    - record: eva_pool:node_observed_memory_containers
+      expr: |-
+        count by(node) (eva_pool:container_memory_resident_bytes)
+        or on(node) (0 * eva_pool:memory_ready_node)
+    - record: eva_pool:node_unmatched_memory_containers
+      expr: |-
+        count by(node) (
+          ((eva_pool:container_memory_noncached_observation_bytes > 0)
+            unless on(node,namespace,pod)
+            max by(node,namespace,pod) (kube_pod_info{job="kube-state-metrics",node=~"eva-[1-4]"}))
+          or on(node,namespace,pod,container)
+          ((eva_pool:container_memory_noncached_observation_bytes > 0)
+            unless on(namespace,pod,container) (
+              max by(namespace,pod,container) (kube_pod_container_status_running{job="kube-state-metrics"})
+              or on(namespace,pod,container)
+              max by(namespace,pod,container) (kube_pod_init_container_status_running{job="kube-state-metrics"})
+            ))
+        ) or on(node) (0 * eva_pool:memory_ready_node)
+    - record: eva_pool:node_memory_observation_valid
+      expr: |-
+        eva_pool:memory_ready_node
+        and on(node) eva_pool:node_memory_available_bytes
+        and on(node) (max by(node) (up{job="kubelet",metrics_path="/metrics/cadvisor",node=~"eva-[1-4]"}) == 1)
+        and on(node) max by(node) (kube_node_spec_unschedulable{job="kube-state-metrics",node=~"eva-[1-4]"})
+        and on(node) (eva_pool:node_running_memory_containers == on(node) eva_pool:node_observed_memory_containers)
+        and on(node) (eva_pool:node_unmatched_memory_containers == 0)
+    - record: eva_pool:node_schedulable_memory_available_bytes
+      expr: |-
+        (eva_pool:node_memory_available_bytes
+          and on(node) (max by(node) (kube_node_spec_unschedulable{job="kube-state-metrics",node=~"eva-[1-4]"}) == 0))
+        or on(node) (0 * eva_pool:memory_ready_node)
+    - record: eva_pool:memory_current_load_failover_headroom_bytes
+      expr: |-
+        sum by(failed_node) (
+          label_replace(
+            (
+              scalar(sum(eva_pool:node_schedulable_memory_available_bytes))
+              - (eva_pool:node_schedulable_memory_available_bytes + on(node) eva_pool:node_memory_relocatable_bytes)
+            )
+            and on() (count(eva_pool:memory_ready_node) == count(eva_pool:node_memory_observation_valid))
+            and on() eva_pool:memory_metadata_valid,
+            "failed_node", "$1", "node", "(.+)"
+          )
+        )
+    - alert: EvaMemoryFailoverCapacity
+      expr: -eva_pool:memory_current_load_failover_headroom_bytes > 0
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: Current memory load may not fit after losing {{ $labels.failed_node }}
+        description: If {{ $labels.failed_node }} fails now, its movable workloads exceed the other Ready, schedulable
+          Evas' available memory by {{ $value | humanize1024 }}B. This estimates current memory use with reclaimable
+          file cache excluded; host-local OSDs, node agents and static control-plane copies do not move. Scheduling
+          and startup requirements still need separate checks.
+    - alert: EvaMemoryFailoverMetricsUnavailable
+      expr: |-
+        (eva_pool:memory_ready_node unless on(node) eva_pool:node_memory_observation_valid)
+        or label_replace(absent(eva_pool:memory_metadata_valid), "node", "eva-pool", "", "")
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: Eva current-memory failover monitoring has incomplete data
+        description: Memory observations or Kubernetes metadata are incomplete for {{ $labels.node }}. Check node-exporter,
+          kubelet cAdvisor and kube-state-metrics; the current-load failover estimate requires complete data.
