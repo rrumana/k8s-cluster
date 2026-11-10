@@ -1,0 +1,13 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: kagent
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
+spec:
+  name: kagent
+  owner: postgres
+  cluster: {name: pg-ai}
+  ensure: present
+  allowConnections: true
+  databaseReclaimPolicy: retain

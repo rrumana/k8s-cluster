@@ -1,0 +1,62 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kagent-database-bootstrap-v1
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels: {app: kagent-database-bootstrap}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
+      tolerations:
+        - {key: homelab.rcrumana.xyz/storage, operator: Equal, value: "true", effect: NoSchedule}
+      imagePullSecrets: [{name: harbor-pull-creds}]
+      containers:
+        - name: bootstrap
+          image: harbor.rcrumana.xyz/mirror/cloudnative-pg/postgresql:18.6@sha256:899d3ed526b659d77935dde0e6bf2d69dbbf17d3d8c6486ca8cfd04bd3c18533
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              for attempt in $(seq 1 60); do
+                psql -X -Atq -c 'SELECT current_database()' >/dev/null 2>&1 && break
+                sleep 5
+              done
+              exec psql --no-psqlrc --set=ON_ERROR_STOP=1 --single-transaction --file=/bootstrap/bootstrap.sql
+          env:
+            - {name: PGHOST, value: pg-ai-rw.databases.svc.cluster.local}
+            - {name: PGDATABASE, value: kagent}
+            - {name: PGUSER, value: postgres}
+            - {name: PGSSLMODE, value: verify-full}
+            - {name: PGSSLROOTCERT, value: /postgres-ca/ca.crt}
+            - {name: PGAPPNAME, value: kagent-bootstrap}
+            - name: PGOPTIONS
+              value: '-c log_statement=none -c log_min_duration_statement=-1 -c log_min_error_statement=panic -c statement_timeout=120000 -c lock_timeout=30000'
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: {name: pg-ai-superuser, key: password}
+          envFrom: [{secretRef: {name: kagent-bootstrap}}]
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: sql, mountPath: /bootstrap, readOnly: true}
+            - {name: postgres-ca, mountPath: /postgres-ca, readOnly: true}
+      volumes:
+        - name: sql
+          configMap: {name: kagent-database-bootstrap}
+        - name: postgres-ca
+          secret:
+            secretName: pg-ai-ca
+            items: [{key: ca.crt, path: ca.crt}]

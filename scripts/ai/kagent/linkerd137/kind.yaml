@@ -12,8 +12,6 @@ nodes:
   - role: worker
     labels:
       lab.linkerd.io/role: server
-      # Placement stand-in for a second Eva; this does not promote the worker.
-      node-role.kubernetes.io/control-plane: ""
   - role: worker
     labels:
       lab.linkerd.io/role: client
