@@ -293,3 +293,22 @@ Using the same conservative Pod budgets, only removing the hypothetical failed n
 Recommended correction: evaluate each possible failed Eva with `headroom = allocatable(other Evas) - [all active reservations - OSD reservations on failed Eva - DaemonSet reservations on failed Eva]`, then warn on a negative worst-case headroom. Preserve the one-host failure objective, per-node pressure alerts, conservative init accounting, and 8 GiB OSD requests/limits. Raising the threshold to all-four-node capacity or excluding every OSD globally would hide real capacity requirements. This is an aggregate memory model, not proof that all hard-affinity, storage attachment, quorum, or per-node packing constraints permit a particular failover. The worst-case 7.07 GiB buffer is finite and should remain visible as workloads grow.
 
 This diagnostic did not change alert rules, thresholds, requests, or limits. The model correction is proposed, not deployed. Recovery continued with HEALTH_OK, 15 OSDs up/in and all 601 PGs active; the sampled state had 403 clean PGs and 198 remapped PGs with about 1.00 GB/s recovery throughput. The findings are recorded without leaving new diagnostic scripts, tunnels, or data archives.
+
+### Declared reservations versus current memory use
+
+A further read-only audit at 2026-11-10 06:26 UTC clarified the term “demand”: the 199.728 GiB alert value is conservative declared-request bookkeeping, not occupied RAM. Requests guide scheduler placement and do not allocate that memory upfront; limits are a separate enforced ceiling. Live metrics-server Pod working sets summed to 115.373 GiB on the Evas. Different host/Pod scopes, reclaimable-cache definitions, units, and sample times can differ from a dashboard's roughly 120 GB node-usage display.
+
+|Workload group|Alert reservation GiB|Current Pod working set GiB|
+|---|---:|---:|
+|15 Ceph OSDs|120.000|59.844|
+|Search stack, including OpenSearch and Data Prepper|16.842|16.162|
+|Other Ceph services and CSI|12.313|3.531|
+|Valkey|9.375|0.313|
+|All other Eva Pods|41.199|35.523|
+|Total|199.728|115.373|
+
+The OSDs alone reserve 60.156 GiB more than their current working set. The existing 8 GiB per-OSD request/limit was retained through enrollment; earlier seven-day OSD peaks of 3.8–5.6 GiB are recorded in the availability guide. Current snapshots do not establish safe lower reservations, especially during recovery or workload changes. The remaining 79.728 GiB of reservations is real declared configuration, rather than an unexplained capacity multiplier.
+
+The audit also found 104 running Eva Pods with zero declared memory requests, including PostgreSQL, some Ceph daemons, Argo, mesh components, and control-plane Pods. They consumed 14.863 GiB in a subsequent sample. These consumers are already included in the actual-usage total above, but contribute zero to the request budget. Pod-level resource overrides were checked and absent, so this was not a hidden Pod-level reservation. Some host/system costs may be covered by node reservations; this is not a measured additional failover deficit. However, the proposed 7.073 GiB corrected failover headroom remains request-accounting-only and is not a guarantee of physical capacity or successful placement. Accounting coverage and request sizing need review alongside the failed-host calculation.
+
+A local scheduling-request calculation from the same Pod specs gave 198.978 GiB, versus the rule's 199.728 GiB. The 0.750 GiB difference came from conservative init/native-sidecar handling for the Gitea Actions runner: its alert budget was 2 GiB, while the calculated scheduling peak was 1.25 GiB. This small extra allowance does not explain the large gap between reservations and current use. No runtime requests, limits, alert definitions, or recovery settings were changed in this clarification.
