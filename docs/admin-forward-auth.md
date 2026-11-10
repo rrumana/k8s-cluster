@@ -126,10 +126,10 @@ them, to avoid temporarily locking out the panels. Do not publish all the change
 in a single revision and rely on manual sync ordering.
 
 1. **Identity first:** publish the Authentik blueprint/policy changes, leaving the
-   six existing app ingresses untouched. Check the live Authentik application's
-   sync mode: the repository still declares manual sync, while the audited live
-   application had automated sync enabled. If manual, use Argo's normal sync
-   workflow; do not use mutating kubectl commands. Confirm successful blueprint
+   six existing app ingresses untouched. Authentik automatically syncs and
+   self-heals through Argo CD. If a future major migration temporarily holds
+   sync, use Argo's normal sync workflow; do not use mutating kubectl commands.
+   Confirm successful blueprint
    import, all six new providers in the embedded outpost, and the old three
    providers retained. A read-only database query verified that the pinned UUID
    belongs to the active internal `admin` account before rollout. Use Authentik's

@@ -28,9 +28,12 @@ spec:
     namespace: identity
 
   syncPolicy:
-    # Database migrations require verified backups and a deliberate sync.
+    # Reconcile normal configuration automatically. For a major-version
+    # migration, temporarily hold sync while rehearsing and quiescing the DB.
     automated:
-      enabled: false
+      enabled: true
+      prune: true
+      selfHeal: true
     syncOptions:
       - CreateNamespace=true
     managedNamespaceMetadata:

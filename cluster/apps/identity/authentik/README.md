@@ -36,8 +36,11 @@ backup. Both mounted blueprints applied successfully and the six OIDC provider
 signing keys were preserved. The retired WebAuthn `prevent_duplicate_devices`
 setting was removed from both blueprint stages.
 
-Future major migrations require a fresh database backup, an isolated restore
-rehearsal, quiescing both components, and deliberate migration and sync. Retain
+Normal configuration automatically syncs, prunes, and self-heals through Argo CD.
+The temporary migration hold was removed after the completed 2026.8.5 upgrade.
+Future major migrations require temporarily holding automatic sync, a fresh
+database backup, an isolated restore rehearsal, quiescing both components, and
+deliberate migration and sync. Restore automatic sync after verification. Retain
 the signing secret and all durable identity records. Session records expire and
 may be cleaned up normally; investigate differences against the quiesced backup
 before treating them as migration data loss.
