@@ -260,3 +260,36 @@ A passive 15-second physical-interface counter sample at 2026-11-10 05:35:30–0
 |All six|13.157|13.716|100%|
 
 Eva 4 received about 798 MB/s (761 MiB/s), below its 10 Gb/s link limit. Cluster totals aggregate separate physical links; each other Eva was also receiving traffic. These counters cover all traffic on the primary interfaces, not solely recovery payload or a source/destination flow matrix. Source TX and destination RX both account for an inter-node transfer, so summing both directions double-counts it; differences between the two aggregate directions also include clients outside the sampled nodes and slightly offset sample boundaries. They are not a loss estimate. All four Evas had zero Linux `rx_dropped`/`tx_dropped` increments in this interval; Spark 2 had one RX drop. Switch discards and hardware receive-miss counters were not sampled here. This is an observed recovery distribution and user responsiveness report, not a new authenticated acceptance benchmark.
+
+### Memory failover alert after OSD enrollment
+
+Read-only investigation at 2026-11-10 05:50–05:52 UTC traced the owner's email to `EvaMemoryFailoverCapacity` in [capacity-and-batch-alerts.yaml](../cluster/platform/observability/monitoring/capacity-and-batch-alerts.yaml). Prometheus calculates it; Alertmanager delivers the warning. The rule originated in `7dc4775`. It already includes `eva-[1-4]` and intentionally excludes the dedicated Sparks. Its “three-node budget” means four Evas minus the largest Eva, not a stale assumption that only three Evas exist.
+
+The exact current calculation was:
+
+| Quantity | GiB |
+|---|---:|
+| Conservative active Pod reservations before new OSDs, 05:29 UTC |175.728|
+| Three new OSDs, 8 GiB request each |24.000|
+| Active reservations after enrollment, 05:32 UTC and audit |199.728|
+| All four Evas' allocatable memory |241.736|
+| Largest Eva's allocatable memory |60.444|
+| Remaining three-node capacity used by the rule |181.292|
+| Reported excess |18.436|
+
+The condition became active at 05:30:11 UTC as the OSD requests appeared. Its 15-minute hold explains firing around 05:45:11 UTC (21:45 PST November 9). The live alert annotation read 18.44 GiB. The budget uses conservative requested memory, including init/native-sidecar allowances and Pending/Running Pods; it is not current RAM consumption. No runtime memory pressure was reported on any Eva. MemAvailable was approximately 22.0/19.7/27.2/49.4 GiB on Eva 1/2/3/4 respectively.
+
+The current rule assumes every reservation must fit after a host disappears. OSD Pods are explicitly pinned to their physical host (`kubernetes.io/hostname: eva-4` verified on all three new Pods). A failed host's OSDs cannot restart on other nodes without their disks; recovery uses the surviving OSDs and their already-reserved memory. A failed host's DaemonSet instances likewise do not create extra replicas on the surviving hosts. Those lost-node reservations therefore should not be charged to the survivors. Existing surviving OSD and DaemonSet reservations must still be counted.
+
+Using the same conservative Pod budgets, only removing the hypothetical failed node's OSD/DaemonSet reservations, gives:
+
+| Failed host | Its OSD reservations | Its DaemonSet reservations | Remaining aggregate request headroom |
+|---|---:|---:|---:|
+|Eva 1|32.000 GiB|1.510 GiB|15.087 GiB|
+|Eva 2|32.000 GiB|1.510 GiB|15.087 GiB|
+|Eva 3|32.000 GiB|1.510 GiB|15.087 GiB|
+|Eva 4|24.000 GiB|1.510 GiB|7.073 GiB|
+
+Recommended correction: evaluate each possible failed Eva with `headroom = allocatable(other Evas) - [all active reservations - OSD reservations on failed Eva - DaemonSet reservations on failed Eva]`, then warn on a negative worst-case headroom. Preserve the one-host failure objective, per-node pressure alerts, conservative init accounting, and 8 GiB OSD requests/limits. Raising the threshold to all-four-node capacity or excluding every OSD globally would hide real capacity requirements. This is an aggregate memory model, not proof that all hard-affinity, storage attachment, quorum, or per-node packing constraints permit a particular failover. The worst-case 7.07 GiB buffer is finite and should remain visible as workloads grow.
+
+This diagnostic did not change alert rules, thresholds, requests, or limits. The model correction is proposed, not deployed. Recovery continued with HEALTH_OK, 15 OSDs up/in and all 601 PGs active; the sampled state had 403 clean PGs and 198 remapped PGs with about 1.00 GB/s recovery throughput. The findings are recorded without leaving new diagnostic scripts, tunnels, or data archives.

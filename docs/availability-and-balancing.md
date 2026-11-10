@@ -50,8 +50,12 @@ memory, and storage caches need application-specific limits and tuning.
 Before a node reboot, verify the remaining eligible hosts can accommodate the
 replacement pods' requests. Actual memory, allocatable memory, requests and
 limits must be shown separately. Leave headroom for the host, control plane,
-Ceph recovery and workload bursts. Eva 4 currently has no OSD data drives;
-its unusually low memory usage will change when those four OSDs arrive.
+Ceph recovery and workload bursts. On 2026-11-10 Eva 4 gained three OSDs,
+reserving 24 GiB under the existing 8 GiB-per-OSD policy; a fourth would add
+another 8 GiB. The current aggregate failover alert conservatively includes
+even disk-bound OSDs and DaemonSets from the hypothetical failed node. Their
+requests do not migrate to surviving hosts. See the measured calculation and
+proposed correction in [the RGW maintenance record](rgw-network-stability.md#memory-failover-alert-after-osd-enrollment).
 
 ## Relocation
 
