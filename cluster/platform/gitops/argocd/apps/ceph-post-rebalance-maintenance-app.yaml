@@ -22,6 +22,11 @@ spec:
       name: ceph-maintenance-20261110-state
       namespace: rook-ceph
       jsonPointers: [/data]
+    - group: ""
+      kind: ConfigMap
+      name: ceph-maintenance-20261110-r2-state
+      namespace: rook-ceph
+      jsonPointers: [/data]
   syncPolicy:
     automated:
       prune: true

@@ -377,8 +377,8 @@ A failed worker writes a failure receipt and exits successfully **as an init con
 Observe without modifying the cluster:
 
 ```sh
-kubectl -n rook-ceph logs job/ceph-post-rebalance-20261110 --tail=50
-kubectl -n rook-ceph get configmap ceph-maintenance-20261110-state -o jsonpath='{.data.state\.json}'
+kubectl -n rook-ceph logs job/ceph-post-rebalance-20261110-r2 --tail=50
+kubectl -n rook-ceph get configmap ceph-maintenance-20261110-r2-state -o jsonpath='{.data.state\.json}'
 ```
 
 Cancellation is a GitOps change setting this Job's `spec.suspend: true`. Allow its termination handler to restore the active Deployment, then verify the checkpoint has no active OSD, all 15 OSDs are up/in, and no dated init/owned maintenance hold or flag remains before pruning the application. An API/node outage can prevent immediate cleanup; retain the checkpoint and reconcile that recorded OSD before resuming. Do not delete the checkpoint as a retry mechanism. Keep the completed Job and checkpoint until results are archived; no TTL or recurring Argo hook is configured.
@@ -386,3 +386,16 @@ Cancellation is a GitOps change setting this Job's `spec.suspend: true`. Allow i
 Predeployment validation: all 15 live Deployment layouts passed the plan checks; read-only worker/device preflights passed on each Eva; 29 offline tests passed, including recovery/PG-merge gates, integrity failures, scrub completion, interrupted maintenance, concurrent-writer rejection, failed fsck, silent no-discard, partial I/O errors, successful discard receipts, and replay prevention. Both the maintenance and Argo-app Kustomizations rendered successfully. No synthetic network/storage load was generated for this work.
 
 GitOps rollout verified at **2026-11-10 07:45 UTC**, revision `1b4508d6ddc85075555267c7f884ba5bfac7f575`: the parent `root` application was Synced/Healthy with a successful operation, and the separate maintenance application was Synced with the expected Progressing health for its Running Job. Pod `ceph-post-rebalance-20261110-nq7cf` was Running on Eva 4 with zero restarts. The live script exactly matched the repository (SHA-256 `45c469f02dea30a2fb776ea21c8ff388bb32e39b628e467f01eef98689807371`). Its durable checkpoint remained `waiting-recovery`; logs showed 562 active PGs, `cephfs-bulk` at 217 toward 64, and seven backfilling groups in the latest sample. All 15 OSD Deployments still had their normal init layout and no maintenance hold. **No requested scrub or trim had started at this verification**; the deployed Job will advance only when its gates pass. Temporary local source downloads, rendered manifests, diagnostic snapshots, and the isolated worktree were removed after recording the results.
+
+
+### Morning maintenance retry: Python timestamp compatibility
+
+The first Job failed at **2026-11-10 11:57:18 UTC (03:57 PST)**, after recovery/PG convergence allowed it to enter the deep-scrub stage at 11:56:39 UTC. It failed in the first `remaining()` calculation on `2026-11-09T07:18:51.462900+0000`. Ceph's image contains **Python 3.9.25**, whose `datetime.fromisoformat()` rejects the compact `+0000` offset; the newer workstation Python used for the original tests accepted it. The earlier read-only device preflights did not exercise this parser. This was a workflow/runtime validation error, rather than a Ceph recovery or integrity failure.
+
+The failed checkpoint had no pending requests, no scrub-progress record, no active OSD, and no trim receipts. The code path failed before any explicit scrub request or disk maintenance. The morning audit found all 15 OSD Deployments ready, with no temporary trim init/maintenance hold, and no per-OSD flags left behind. Ceph reported **409 active/clean PGs**, no remapped groups or outstanding pool target changes, and only the existing `BLUESTORE_SLOW_OP_ALERT`.
+
+The parser now uses explicit `strptime` formats with `%z` for offset handling, including timestamps with or without fractional seconds. Invalid or timezone-less values still halt the sequence. Failure reporting also preserves the original error instead of repeatedly nesting retry-refusal messages. The unchanged safety and sequencing logic remains in place.
+
+The retry is a new immutable Job, **`ceph-post-rebalance-20261110-r2`**, deployed through GitOps. Its new checkpoint **`ceph-maintenance-20261110-r2-state`** carries the reviewed original run, FSID, deep-scrub phase, cutoff `1794311799.3510146`, and empty pending set, plus the original error/hash and review reason. The original checkpoint remains tracked and excluded from Argo data reconciliation as a forensic archive. RBAC moves checkpoint-write access to the retry's checkpoint. GitOps replaces the failed Job; no mutating kubectl command or direct checkpoint reset is used. The same disk receipt run identifier is retained.
+
+Validation before retry: all **33 tests passed both locally and inside the deployed Ceph image's Python 3.9.25**, using in-memory test modules without container filesystem or cluster changes. All **818 live scrub/deep-scrub timestamps** for 409 PGs parsed, the actual cluster snapshot passed the clean gate, and 407 PGs still needed a deep scrub after the original cutoff. Two automatically completed deep scrubs were already eligible; this is not evidence that the failed Job requested any. The retry and parent-app Kustomizations rendered, and checkpoint identity/cutoff, archive retention, ignore rules, script reference and RBAC wiring were checked.

@@ -4,6 +4,7 @@ namespace: rook-ceph
 resources:
   - access.yaml
   - state.yaml
+  - state-r2.yaml
   - job.yaml
 configMapGenerator:
   - name: ceph-maintenance-20261110-script

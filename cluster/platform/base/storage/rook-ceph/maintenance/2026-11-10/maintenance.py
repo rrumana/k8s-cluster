@@ -18,7 +18,7 @@ import urllib.request
 
 RUN = "20261110"
 FSID = "30000b52-f7e2-4045-91c1-22032522ab99"
-STATE = "ceph-maintenance-20261110-state"
+STATE = "ceph-maintenance-20261110-r2-state"
 INIT = "post-rebalance-trim-20261110"
 HOLD = "ceph.rook.io/do-not-reconcile"
 EXPECTED = set(range(15))
@@ -112,7 +112,15 @@ sys.exit(0)
 
 
 def stamp(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    # Ceph emits compact UTC offsets (+0000). Python 3.9 in the deployed Ceph
+    # image rejects those in fromisoformat(), although newer Python accepts
+    # them. strptime's %z supports the actual wire format on both runtimes.
+    for fmt in ("%Y-%m-%dT%H:%M:%S.%f%z", "%Y-%m-%dT%H:%M:%S%z"):
+        try:
+            return datetime.strptime(value, fmt).timestamp()
+        except ValueError:
+            pass
+    raise ValueError("invalid or timezone-less Ceph timestamp: " + repr(value))
 
 
 def event(message, **fields):
@@ -457,7 +465,8 @@ def main():
         runtime.run()
     except Exception as error:
         event("maintenance halted", error=str(error))
-        runtime.state["error"] = str(error)
+        # Preserve the original failure when a later retry refuses to proceed.
+        runtime.state.setdefault("error", str(error))
         try:
             runtime.save()
         finally:

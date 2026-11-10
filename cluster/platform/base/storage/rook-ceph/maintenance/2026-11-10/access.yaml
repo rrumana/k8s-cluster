@@ -10,7 +10,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: [configmaps]
-    resourceNames: [ceph-maintenance-20261110-state]
+    resourceNames: [ceph-maintenance-20261110-r2-state]
     verbs: [get, patch]
   - apiGroups: [""]
     resources: [pods]

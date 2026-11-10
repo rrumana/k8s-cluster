@@ -45,6 +45,26 @@ def deployment():
 
 
 class Safety(unittest.TestCase):
+    def test_real_ceph_compact_offset_timestamp(self):
+        # This exact wire value failed in the image's Python 3.9.25 runtime.
+        self.assertEqual(m.stamp('2026-11-09T07:18:51.462900+0000'), 1794208731.4629)
+
+    def test_supported_timezone_formats_are_equivalent(self):
+        values = ['2026-11-10T00:00:00+0000', '2026-11-10T00:00:00+00:00',
+                  '2026-11-10T00:00:00Z', '2026-11-09T16:00:00-0800',
+                  '2026-11-09T16:00:00-08:00', '2026-11-10T02:30:00+0230']
+        self.assertTrue(all(m.stamp(value) == SINCE for value in values))
+
+    def test_fractional_precision_and_epoch(self):
+        for fraction in ['1', '123', '123456']:
+            self.assertAlmostEqual(m.stamp('2026-11-10T00:00:00.' + fraction + '+0000') - SINCE,
+                                   float('0.' + fraction), places=6)
+        self.assertEqual(m.stamp('1970-01-01T00:00:00.000000+0000'), 0)
+
+    def test_invalid_or_naive_timestamps_fail_closed(self):
+        for value in ['2026-11-10T00:00:00', '2026-13-10T00:00:00+0000', 'not-a-timestamp']:
+            with self.assertRaises(ValueError): m.stamp(value)
+
     def test_slow_bluestore_warning_does_not_prevent_queue(self):
         self.assertTrue(m.clean(*fixture()))
 

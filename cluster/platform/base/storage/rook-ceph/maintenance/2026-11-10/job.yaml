@@ -1,7 +1,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: ceph-post-rebalance-20261110
+  name: ceph-post-rebalance-20261110-r2
   labels:
     app.kubernetes.io/name: ceph-post-rebalance-maintenance
   annotations:
