@@ -1,0 +1,115 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rgw-lab-switch-qos
+  namespace: ingress-haproxy
+data:
+  trial.py: |
+    import http.client,json,os,pathlib,signal,threading,time
+    STOP=threading.Event();signal.signal(signal.SIGTERM,lambda *_:STOP.set());signal.signal(signal.SIGINT,lambda *_:STOP.set());DIR=pathlib.Path('/journal');FILE=DIR/'switch-qos-dscp4.jsonl';DEADLINE=1794271500;PORTS=[9,10,11,12];token=None;original=None;attempt=False
+    DIR.mkdir(mode=0o700,exist_ok=True);old=[json.loads(l) for l in FILE.read_text().splitlines()] if FILE.exists() else [];fd=os.open(FILE,os.O_CREAT|os.O_APPEND|os.O_WRONLY,0o600);journal=os.fdopen(fd,'a',buffering=1)
+    def log(action,**data):
+     row={'at_epoch':time.time(),'action':action,**data};journal.write(json.dumps(row)+'\n');journal.flush();os.fsync(journal.fileno());print(json.dumps(row),flush=True)
+    def call(method,path,body=None,auth=True):
+     global token
+     for retry in range(2):
+      if auth and token is None:
+       cred=json.loads((DIR/'switch-credentials.json').read_text());d=call('PATCH','/api/system/login',{'user':cred['username'],'password':cred['password']},False);token=d['token']
+      c=http.client.HTTPConnection('192.168.10.200',80,timeout=4)
+      try:
+       headers={'Content-Type':'application/json'}
+       if auth:headers['Authorization']='Bearer '+token
+       c.request(method,path,body=json.dumps(body) if body is not None else None,headers=headers);r=c.getresponse();status=r.status;raw=r.read()
+      finally:c.close()
+      if status==401 and auth:token=None;continue
+      d=json.loads(raw).get('restful_res',{}) if raw else {}
+      if status!=200 or d.get('errCode')!=0:raise RuntimeError('Switch API status '+str(status)+' code '+str(d.get('errCode')))
+      return d
+     raise RuntimeError('Switch authentication retry exhausted')
+    def current():return [x for x in call('GET','/api/system/settings/qos/ports')['qosPortConfs'] if x['portID'] in PORTS]
+    def patch(rows):return call('PATCH','/api/system/settings/qos/ports',[{'portNo':x['portID'],'cosValue':x['cosValue'],'trustEnable':x['trustEnable']} for x in rows])
+    if old:
+     original=next((x for x in old if x['action']=='switch_trust_change_planned'),None);attempt=any(x['action']=='switch_trust_change_attempted' for x in old)
+    try:
+     if old:log('restart_restore_only')
+     elif time.time()>=DEADLINE:log('expired_no_change')
+     else:
+      ports=current();globalconf=call('GET','/api/system/settings/qos')['qosConfs'];dscp=call('GET','/api/system/settings/qos/dscp')['qosDSCPConfs'];assert len(ports)==4 and all(x['cosValue']==0 and x['trustEnable']==False for x in ports);assert globalconf=={'enable':True,'scheduleMethod':'Strict Priority','trustMode':'802.1p-DSCP'};assert next(x for x in dscp if x['dscpID']==48)['queueID']==7
+      original={'ports':ports,'global':globalconf};log('switch_trust_change_planned',**original,deadline=DEADLINE,scope='Trust existing DSCP mapping only on Eva ports9-12; no global scheduling/table, VLAN, link, management, firmware, or persistence-save calls.');log('switch_trust_change_attempted');attempt=True;patch([{**x,'trustEnable':True} for x in ports]);now=current();assert all(x['trustEnable']==True and x['cosValue']==0 for x in now);log('switch_trust_active_verified',ports=now);pathlib.Path('/runner/ready').write_text('active\n')
+      while time.time()<DEADLINE and not STOP.wait(5):
+       assert all(x['trustEnable']==True and x['cosValue']==0 for x in current()),'Switch trust policy changed externally'
+    except Exception as e:log('trial_error',error=type(e).__name__,detail=str(e)[:150])
+    finally:
+     pathlib.Path('/runner/ready').unlink(missing_ok=True)
+     if original and attempt:
+      try:
+       log('switch_trust_restore_planned',ports=original['ports']);patch(original['ports']);now=current();assert sorted(now,key=lambda x:x['portID'])==sorted(original['ports'],key=lambda x:x['portID']);log('switch_trust_restore_verified',ports=now)
+      except Exception as e:log('restore_error',error=type(e).__name__,detail=str(e)[:150])
+     log('trial_complete')
+    while not STOP.wait(60):pass
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rgw-lab-switch-qos
+  namespace: ingress-haproxy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rgw-lab-switch-qos
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rgw-lab-switch-qos
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: eva-4
+      tolerations:
+        - key: homelab.rcrumana.xyz/storage
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      containers:
+        - name: trial
+          image: quay.io/ceph/ceph:v20.2.5
+          command: [/usr/bin/python3, -u, /script/trial.py]
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          readinessProbe:
+            exec:
+              command: [/usr/bin/test, -f, /runner/ready]
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: script
+              mountPath: /script
+              readOnly: true
+            - name: runner
+              mountPath: /runner
+            - name: journal
+              mountPath: /journal
+      volumes:
+        - name: script
+          configMap:
+            name: rgw-lab-switch-qos
+        - name: runner
+          emptyDir: {}
+        - name: journal
+          hostPath:
+            path: /var/lib/rgw-lab-phase4-20261109
+            type: Directory
