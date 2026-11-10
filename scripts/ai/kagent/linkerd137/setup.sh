@@ -13,6 +13,10 @@ mkdir -p results
 [[ $(k get nodes -o name | wc -l) == 3 ]]
 k get nodes -o name | while read -r node; do [[ "$node" == node/linkerd137-lab-* ]]; done
 
+# Kubelets cannot self-register reserved role labels; apply this lab placement
+# stand-in with the administrator after kind joins the worker. It is not promoted.
+k label node linkerd137-lab-worker node-role.kubernetes.io/control-plane= --overwrite
+
 # Seed only the fresh lab nodes; Linkerd subsequently owns adding its CNI chain.
 for node in linkerd137-lab-control-plane linkerd137-lab-worker linkerd137-lab-worker2; do
   docker exec -i "$node" sh -c 'mkdir -p /etc/cni/net.d; cat > /etc/cni/net.d/05-cilium.conflist' <<'JSON'

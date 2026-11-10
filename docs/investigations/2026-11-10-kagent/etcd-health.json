@@ -1,0 +1,17 @@
+[
+  {
+    "endpoint": "https://172.18.0.7:2379",
+    "health": true,
+    "took": "3.8133ms"
+  },
+  {
+    "endpoint": "https://172.18.0.8:2379",
+    "health": true,
+    "took": "18.220197ms"
+  },
+  {
+    "endpoint": "https://172.18.0.6:2379",
+    "health": true,
+    "took": "18.577767ms"
+  }
+]

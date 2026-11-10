@@ -2,8 +2,8 @@
 
 set -euo pipefail
 
-readonly KUBERNETES_MINOR="v1.36"
-readonly KUBERNETES_PACKAGE_VERSION="1.36.2-2.1"
+readonly KUBERNETES_MINOR="v1.37"
+readonly KUBERNETES_PACKAGE_VERSION="1.37.2-1.1"
 
 usage() {
   cat <<'EOF'

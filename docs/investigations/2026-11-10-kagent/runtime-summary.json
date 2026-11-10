@@ -1,0 +1,26 @@
+{
+  "kubernetes": "1.37.2",
+  "kagent": "1.0.0",
+  "substrate": "1.0.0",
+  "checks": {
+    "beta_certificate_api_enablement": "pod certificate controller and Substrate control plane Ready",
+    "native_harness_stream": "LAB_OK",
+    "gvisor_sandbox_exec": "passed",
+    "s3_checkpoint_suspend_resume": "workspace sentinel preserved"
+  },
+  "lab_changes": [
+    "certificates.k8s.io/v1beta1=true",
+    "S3 mirror for both v6 and v7 AMD64 runtime assets, SHA256 unchanged",
+    "CoreDNS external forwarder overridden because the disposable Docker bridge resolver refused traffic",
+    "explicit sandbox guest digest",
+    "conversation idle expiry disabled"
+  ],
+  "not_tested": [
+    "GLM endpoint and tool use",
+    "forced different-worker resume",
+    "custom external PostgreSQL TLS",
+    "public Authentik SSO or bypass rejection",
+    "database restore",
+    "production NixOS kernel/runtime interaction"
+  ]
+}

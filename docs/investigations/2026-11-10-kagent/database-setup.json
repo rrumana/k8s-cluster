@@ -1,0 +1,100 @@
+{
+  "image": "ghcr.io/cloudnative-pg/postgresql@sha256:899d3ed526b659d77935dde0e6bf2d69dbbf17d3d8c6486ca8cfd04bd3c18533",
+  "vector": "0.8.6",
+  "roles": [
+    {
+      "rolname": "kagent_owner",
+      "rolcanlogin": false,
+      "rolsuper": false,
+      "rolcreatedb": false,
+      "rolcreaterole": false,
+      "rolreplication": false,
+      "rolinherit": true,
+      "rolconnlimit": -1
+    },
+    {
+      "rolname": "kagent_owner_user",
+      "rolcanlogin": true,
+      "rolsuper": false,
+      "rolcreatedb": false,
+      "rolcreaterole": false,
+      "rolreplication": false,
+      "rolinherit": false,
+      "rolconnlimit": 4
+    },
+    {
+      "rolname": "kagent_readwrite",
+      "rolcanlogin": false,
+      "rolsuper": false,
+      "rolcreatedb": false,
+      "rolcreaterole": false,
+      "rolreplication": false,
+      "rolinherit": true,
+      "rolconnlimit": -1
+    },
+    {
+      "rolname": "kagent_readwrite_user",
+      "rolcanlogin": true,
+      "rolsuper": false,
+      "rolcreatedb": false,
+      "rolcreaterole": false,
+      "rolreplication": false,
+      "rolinherit": false,
+      "rolconnlimit": 20
+    },
+    {
+      "rolname": "substrate_owner",
+      "rolcanlogin": false,
+      "rolsuper": false,
+      "rolcreatedb": false,
+      "rolcreaterole": false,
+      "rolreplication": false,
+      "rolinherit": true,
+      "rolconnlimit": -1
+    },
+    {
+      "rolname": "substrate_owner_user",
+      "rolcanlogin": true,
+      "rolsuper": false,
+      "rolcreatedb": false,
+      "rolcreaterole": false,
+      "rolreplication": false,
+      "rolinherit": false,
+      "rolconnlimit": 8
+    },
+    {
+      "rolname": "substrate_readwrite",
+      "rolcanlogin": false,
+      "rolsuper": false,
+      "rolcreatedb": false,
+      "rolcreaterole": false,
+      "rolreplication": false,
+      "rolinherit": true,
+      "rolconnlimit": -1
+    },
+    {
+      "rolname": "substrate_readwrite_user",
+      "rolcanlogin": true,
+      "rolsuper": false,
+      "rolcreatedb": false,
+      "rolcreaterole": false,
+      "rolreplication": false,
+      "rolinherit": false,
+      "rolconnlimit": 32
+    }
+  ],
+  "checks": {
+    "upstream_setup_sql": "passed",
+    "role_attributes": "passed",
+    "same_schema_dml": "passed",
+    "cross_schema_read_denied": "passed",
+    "runtime_ddl_denied": "passed",
+    "no_inherit_requires_set_role": "passed",
+    "wrong_database_guard": "passed"
+  },
+  "not_tested": [
+    "verified remote PostgreSQL TLS",
+    "Substrate connection and migrations against external database",
+    "database restore"
+  ]
+}

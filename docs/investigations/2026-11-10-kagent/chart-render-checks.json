@@ -1,0 +1,29 @@
+{
+  "checked_at_utc": "2026-11-10T07:53:56.542213+00:00",
+  "scope": "rendering and static assertions only; production values and live enforcement remain unqualified",
+  "checks": {
+    "substrate": {
+      "objects": 59,
+      "passed": true
+    },
+    "atelet": {
+      "objects": 7,
+      "passed": true
+    },
+    "podcert": {
+      "objects": 6,
+      "passed": true
+    },
+    "kagent": {
+      "objects": 16,
+      "passed": true
+    }
+  },
+  "assertions": [
+    "Eva placement selector on Substrate deployments, jobs and atelet",
+    "no system-critical scheduling priority",
+    "read-only PostgreSQL CA projection",
+    "management Role and binding omitted when disabled",
+    "automatic idle conversation deletion explicitly disabled"
+  ]
+}
