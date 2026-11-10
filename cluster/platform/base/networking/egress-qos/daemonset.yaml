@@ -16,7 +16,7 @@ spec:
   template:
     metadata:
       annotations:
-        egress-qos.rcrumana.xyz/config-version: "10"
+        egress-qos.rcrumana.xyz/config-version: "11-phase5"
       labels:
         app: egress-qos
     spec:
