@@ -22,7 +22,9 @@ spec:
         - name: provision
           image: harbor.rcrumana.xyz/apps-private/kagent-platform-python@sha256:4505e944b48506b63ebc62717c2dbdffdd8f1a57d64c0ee0aec687a7d44b01bb
           args: [/app/rotate.py]
-          env: [{name: VAULT_ADDR, value: 'http://vault-active.security.svc:8200'}]
+          env:
+            - {name: VAULT_ADDR, value: 'https://vault-active.security.svc:8200'}
+            - {name: SSL_CERT_FILE, value: /vault-ca/ca.crt}
           resources:
             requests: {cpu: 50m, memory: 64Mi}
             limits: {cpu: '1', memory: 256Mi}
@@ -32,11 +34,16 @@ spec:
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
           volumeMounts:
+            - {name: vault-ca, mountPath: /vault-ca, readOnly: true}
             - {name: code, mountPath: /app, readOnly: true}
             - {name: bootstrap-auth, mountPath: /bootstrap-auth, readOnly: true}
             - {name: scratch, mountPath: /scratch}
             - {name: temporary, mountPath: /tmp}
       volumes:
+        - name: vault-ca
+          secret:
+            secretName: vault-api-tls
+            items: [{key: ca.crt, path: ca.crt}]
         - name: code
           configMap: {name: kagent-model-key-rotation-code}
         - name: bootstrap-auth

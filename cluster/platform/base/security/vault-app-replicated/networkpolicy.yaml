@@ -20,8 +20,11 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: external-secrets
+        # These opt-in, one-shot credential jobs run in the same namespace.
         - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: vault-tls-maintenance
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [kagent-vault-bootstrap, kagent-model-key-rotation]
       ports:
         - {protocol: TCP, port: 8443}

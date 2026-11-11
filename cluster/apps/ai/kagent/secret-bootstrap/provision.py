@@ -5,7 +5,6 @@ CAS=0 prevents replacing existing credentials. No secret material enters logs.
 """
 import base64
 import importlib.util
-import ipaddress
 import json
 import os
 from pathlib import Path
@@ -18,7 +17,7 @@ import urllib.request
 PREFIX = '/v1/kv/data/apps/ai/'
 TOKEN = None
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-BASE = os.environ.get('VAULT_ADDR', 'http://vault-active.security.svc:8200')
+BASE = os.environ.get('VAULT_ADDR', 'https://vault-active.security.svc:8200')
 
 
 def call(method, path, value=None):
@@ -74,16 +73,23 @@ def new_pools():
     return {property_name(entry['name'], key): value
             for entry in entries for key, value in entry['data'].items()}
 
+def validated_leader(value):
+    address = urllib.parse.urlsplit(value)
+    hosts = {f'vault-app-replicated-{n}.vault-app-replicated-internal.security.svc.cluster.local' for n in range(3)}
+    if (address.scheme != 'https' or address.hostname not in hosts or address.port != 8443
+            or address.username or address.password or address.path not in ('', '/')
+            or address.query or address.fragment):
+        raise RuntimeError('Vault advertised an unexpected leader address')
+    return value.rstrip('/')
+
+
 def main():
     global TOKEN, BASE
     TOKEN = Path('/bootstrap-auth/token').read_text().strip()
     Path('/scratch/private').mkdir(mode=0o700, exist_ok=True)
     Path('/scratch/private').chmod(0o700)
     leader = call('GET', '/v1/sys/leader')
-    address = urllib.parse.urlparse(leader['leader_address'])
-    if address.scheme not in ('http', 'https') or address.port != 8200 or not ipaddress.ip_address(address.hostname) in ipaddress.ip_network('10.44.0.0/16'):
-        raise RuntimeError('Vault advertised an unexpected leader address')
-    BASE = leader['leader_address']
+    BASE = validated_leader(leader['leader_address'])
 
     module_spec = importlib.util.spec_from_file_location('generate_pki', '/app/generate-pki.py')
     pki = importlib.util.module_from_spec(module_spec)

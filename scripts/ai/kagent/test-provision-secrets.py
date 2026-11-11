@@ -31,3 +31,19 @@ else:
     raise AssertionError('Incomplete existing credentials accepted')
 assert module.call.call_count == 1 and not factory.called
 print('Create-only CAS, preservation, incomplete-input rejection and secret-safe logs passed')
+
+for number in range(3):
+    value = f'https://vault-app-replicated-{number}.vault-app-replicated-internal.security.svc.cluster.local:8443'
+    assert module.validated_leader(value) == value
+for value in ['http://vault-active.security.svc:8200',
+              'https://untrusted.example:8443',
+              'https://vault-app-replicated-0.vault-app-replicated-internal.security.svc.cluster.local:8200',
+              'https://user@vault-app-replicated-0.vault-app-replicated-internal.security.svc.cluster.local:8443',
+              'https://vault-app-replicated-0.vault-app-replicated-internal.security.svc.cluster.local:8443/unexpected']:
+    try:
+        module.validated_leader(value)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError('Unexpected leader accepted: ' + value)
+print('Verified HTTPS leader allowlist rejects plaintext, external destinations and malformed addresses')

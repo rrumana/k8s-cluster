@@ -16,4 +16,4 @@ spec:
     - to:
         - podSelector:
             matchLabels: {app.kubernetes.io/name: vault}
-      ports: [{port: 8200, protocol: TCP}]
+      ports: [{port: 8443, protocol: TCP}]
