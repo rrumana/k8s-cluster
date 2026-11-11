@@ -76,7 +76,7 @@ drivers:
             memory: 1Gi
           requests:
             cpu: 250m
-            memory: 512Mi
+            memory: 256Mi
         provisioner:
           limits:
             memory: 256Mi
@@ -120,13 +120,13 @@ drivers:
             memory: 1Gi
           requests:
             cpu: 250m
-            memory: 512Mi
+            memory: 256Mi
         registrar:
           limits:
             memory: 256Mi
           requests:
             cpu: 50m
-            memory: 128Mi
+            memory: 64Mi
       tolerations:
       - effect: NoSchedule
         key: homelab.rcrumana.xyz/storage
@@ -175,12 +175,13 @@ drivers:
             memory: 1Gi
           requests:
             cpu: 250m
-            memory: 512Mi
+            memory: 256Mi
         plugin:
           limits:
             memory: 1Gi
           requests:
-            memory: 512Mi
+            memory: 256Mi
+            cpu: 250m
         provisioner:
           limits:
             memory: 256Mi
@@ -224,13 +225,13 @@ drivers:
             memory: 1Gi
           requests:
             cpu: 250m
-            memory: 512Mi
+            memory: 256Mi
         registrar:
           limits:
             memory: 256Mi
           requests:
             cpu: 50m
-            memory: 128Mi
+            memory: 64Mi
       tolerations:
       - effect: NoSchedule
         key: homelab.rcrumana.xyz/storage
