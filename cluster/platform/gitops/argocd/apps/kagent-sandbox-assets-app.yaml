@@ -1,0 +1,18 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kagent-sandbox-assets
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: '2'
+spec:
+  project: default
+  source:
+    repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
+    targetRevision: main
+    path: cluster/apps/ai/kagent/assets
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ate-system
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
