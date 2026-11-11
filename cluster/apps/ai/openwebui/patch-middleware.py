@@ -15,7 +15,9 @@ def patch(source):
         if source.count(old) != 1:
             raise ValueError('Expected one middleware patch anchor')
         source = source.replace(old, new)
-    replace('import ast\n', 'import ast\nfrom open_webui.utils.turn_budget import TurnBudget, close_pending_tools, ensure_final_answer\n')
+    replace('import ast\n', 'import ast\nfrom open_webui.utils.turn_budget import TurnBudget, close_pending_tools, ensure_final_answer, with_usage\n')
+    replace('    return form_data, metadata, events, False\n',
+            '    return with_usage(form_data), metadata, events, False\n')
     replace('            finish_reason = None\n', '            turn_budget = TurnBudget(form_data)\n            finish_reason = None\n')
     anchor = '                output_start = len(prior_output)\n                try:\n                    current_usage = await stream_body_handler(response, form_data)'
     finalizer = '''                budget_finalized = False

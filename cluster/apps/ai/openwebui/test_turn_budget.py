@@ -1,5 +1,5 @@
 import unittest
-from turn_budget import MODEL, TurnBudget, close_pending_tools, ensure_final_answer
+from turn_budget import MODEL, TurnBudget, close_pending_tools, ensure_final_answer, with_usage
 
 
 def usage(output, reasoning, **extra):
@@ -7,6 +7,11 @@ def usage(output, reasoning, **extra):
 
 
 class BudgetTests(unittest.TestCase):
+    def test_ui_requests_usage_before_calling_gateway(self):
+        result = with_usage({'model': MODEL, 'stream': True})
+        self.assertTrue(result['stream_options']['include_usage'])
+        self.assertNotIn('stream_options', with_usage({'model': 'another-model', 'stream': True}))
+
     def test_cumulative_counts_reduce_both_budgets(self):
         budget = TurnBudget({'model': MODEL})
         form = budget.continuation({'model': MODEL}, usage(10000, 9000, completion_tokens=100))

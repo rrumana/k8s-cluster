@@ -22,6 +22,13 @@ def counter(value):
     return value if type(value) is int and value >= 0 else None
 
 
+def with_usage(form):
+    if form.get('stream') and form.get('model', '').removeprefix('openai/') == MODEL:
+        form = dict(form)
+        form['stream_options'] = dict(form.get('stream_options') or {}, include_usage=True)
+    return form
+
+
 class TurnBudget:
     def __init__(self, form, clock=time.monotonic):
         self.active = form.get('model', '').removeprefix('openai/') == MODEL
@@ -59,7 +66,7 @@ class TurnBudget:
         field = 'max_completion_tokens' if 'max_completion_tokens' in result else 'max_tokens'
         result[field] = max(32, remaining-1024)
         result['thinking_budget'] = max(1, min(self.reasoning-reasoning, result[field]-16))
-        return result
+        return with_usage(result)
 
     def final_request(self, form, usage):
         result = copy.deepcopy(form)
@@ -80,7 +87,7 @@ class TurnBudget:
         messages = result['messages']
         messages.append({'role': 'system', 'content': FINAL_INSTRUCTION})
         result['messages'] = messages
-        return result
+        return with_usage(result)
 
 
 def close_pending_tools(output):

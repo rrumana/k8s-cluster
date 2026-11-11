@@ -65,6 +65,7 @@ async def check(name, initial, replies, expected_tools, expected_final, rounds=1
         events.append(event)
     async def generate(request, form, user, **kwargs):
         requests.append(form)
+        assert form.get('stream_options', {}).get('include_usage') is True
         counter[0] += 1
         if form.get('reasoning_effort') == 'none':
             assert not form.get('tools') and form['tool_choice'] == 'none'

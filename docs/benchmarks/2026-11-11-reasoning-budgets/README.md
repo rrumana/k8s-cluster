@@ -1,5 +1,10 @@
 # DeepSeek reasoning and output limits — 2026-11-11
 
+Follow-up: the later SAT retry exposed repeated fresh budgets in OpenWebUI's
+native tool loop. See `../2026-11-11-turn-budget/` for the cumulative reply-budget
+fix. The single-call measurements below remain valid; they did not qualify that
+UI orchestration path.
+
 The selected profiles are active through the production gateway and Kagent.
 Desired state was committed in `c28f6fc`; no model reload was needed. Both
 TensorFold ranks remained ready with zero restarts. See `cluster-health.json`.
