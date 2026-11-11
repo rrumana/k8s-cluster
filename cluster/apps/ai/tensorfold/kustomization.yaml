@@ -11,7 +11,7 @@ configMapGenerator:
       - pair_barrier.py
   - name: tensorfold-settings
     literals:
-      - CONTEXT=524288
+      - CONTEXT=1048576
       - POOL=4227072
       - PARALLEL=16
       - DRAFTS=1
@@ -19,7 +19,7 @@ configMapGenerator:
       - KV_SHARD=1
       - GRAPH_CAP=32
       - PROMPT_CACHE_GIB=0.5
-      - PAIR_GENERATION=mia-c7f2b85-512k-pool4m-c16-shard1-g32-1
+      - PAIR_GENERATION=mia-c7f2b85-1m-pool4m-c16-shard1-g32-1
       - MIN_AVAIL_GIB=112
       - MEMGUARD_GIB=2.5
 labels:
