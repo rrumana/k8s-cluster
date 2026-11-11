@@ -20,10 +20,39 @@ dashboard:
 
 # Prevent Helm from generating/churning self-signed TLS Secrets. These Secrets
 # are created by cert-manager via `cluster/platform/service-mesh/linkerd/control-plane/identity/viz-tap.yaml`.
+  resources:
+    cpu:
+      request: 10m
+    memory:
+      request: 96Mi
+      limit: 512Mi
+    ephemeral-storage: {}
 tap:
   externalSecret: true
   injectCaFrom: service-mesh/linkerd-webhook-ca
 
+  resources:
+    cpu:
+      request: 10m
+    memory:
+      request: 192Mi
+      limit: 512Mi
+    ephemeral-storage: {}
 tapInjector:
   externalSecret: true
   injectCaFrom: service-mesh/linkerd-webhook-ca
+  resources:
+    cpu:
+      request: 10m
+    memory:
+      request: 96Mi
+      limit: 512Mi
+    ephemeral-storage: {}
+metricsAPI:
+  resources:
+    cpu:
+      request: 10m
+    memory:
+      request: 192Mi
+      limit: 512Mi
+    ephemeral-storage: {}

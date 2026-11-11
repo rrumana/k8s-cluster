@@ -69,3 +69,61 @@ policyValidator:
 
 # Keep Helm renders deterministic; the default schedule is randomized.
 heartbeatSchedule: "20 19 * * *"
+destinationResources:
+  cpu:
+    request: 25m
+  memory:
+    request: 128Mi
+    limit: 512Mi
+  ephemeral-storage: {}
+identityResources:
+  cpu:
+    request: 25m
+  memory:
+    request: 128Mi
+    limit: 512Mi
+  ephemeral-storage: {}
+proxyInjectorResources:
+  cpu:
+    request: 25m
+  memory:
+    request: 96Mi
+    limit: 512Mi
+  ephemeral-storage: {}
+spValidatorResources:
+  cpu:
+    request: 25m
+  memory:
+    request: 64Mi
+    limit: 512Mi
+  ephemeral-storage: {}
+destinationProxyResources:
+  cpu:
+    request: 10m
+  memory:
+    request: 64Mi
+    limit: 256Mi
+  ephemeral-storage: {}
+identityProxyResources:
+  cpu:
+    request: 10m
+  memory:
+    request: 64Mi
+    limit: 256Mi
+  ephemeral-storage: {}
+proxyInjectorProxyResources:
+  cpu:
+    request: 10m
+  memory:
+    request: 64Mi
+    limit: 256Mi
+  ephemeral-storage: {}
+policyController:
+  resources:
+    cpu:
+      request: 25m
+    memory:
+      request: 64Mi
+      limit: 256Mi
+    ephemeral-storage: {}
+prometheusUrl: http://kube-prometheus-stack-prometheus.monitoring.svc:9090

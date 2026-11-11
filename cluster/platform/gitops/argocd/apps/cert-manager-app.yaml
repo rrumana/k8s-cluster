@@ -14,54 +14,21 @@ spec:
     # renovate: datasource=helm depName=cert-manager versioning=helm registryUrl=https://charts.jetstack.io
     targetRevision: "v1.21.3"
     helm:
-      values: |
-        installCRDs: true
-        global:
-          imagePullSecrets:
-            - name: harbor-pull-creds
-        imageRegistry: harbor.rcrumana.xyz
-        imageNamespace: mirror/jetstack
-        replicaCount: 2
-        extraArgs:
-          # Use HTTPS to bypass DNS interception and Unbound's LAN overrides.
-          - --dns01-recursive-nameservers=https://1.1.1.1/dns-query,https://8.8.8.8/dns-query
-          - --dns01-recursive-nameservers-only
-        podDnsPolicy: None
-        podDnsConfig:
-          nameservers:
-            - 1.1.1.1
-            - 8.8.8.8
-        affinity:
-          podAntiAffinity:
-            requiredDuringSchedulingIgnoredDuringExecution:
-              - labelSelector:
-                  matchLabels:
-                    app.kubernetes.io/name: cert-manager
-                    app.kubernetes.io/component: controller
-                topologyKey: kubernetes.io/hostname
-        
-        webhook:
-          replicaCount: 2
-          affinity:
-            podAntiAffinity:
-              requiredDuringSchedulingIgnoredDuringExecution:
-                - labelSelector:
-                    matchLabels:
-                      app.kubernetes.io/name: webhook
-                      app.kubernetes.io/component: webhook
-                  topologyKey: kubernetes.io/hostname
-        
-        cainjector:
-          replicaCount: 2
-          affinity:
-            podAntiAffinity:
-              requiredDuringSchedulingIgnoredDuringExecution:
-                - labelSelector:
-                    matchLabels:
-                      app.kubernetes.io/name: cainjector
-                      app.kubernetes.io/component: cainjector
-                  topologyKey: kubernetes.io/hostname
-                  
+      values: "installCRDs: true\nglobal:\n  imagePullSecrets:\n    - name: harbor-pull-creds\nimageRegistry: harbor.rcrumana.xyz\n\
+        imageNamespace: mirror/jetstack\nreplicaCount: 2\nextraArgs:\n  # Use HTTPS to bypass DNS interception and Unbound's\
+        \ LAN overrides.\n  - --dns01-recursive-nameservers=https://1.1.1.1/dns-query,https://8.8.8.8/dns-query\n  - --dns01-recursive-nameservers-only\n\
+        podDnsPolicy: None\npodDnsConfig:\n  nameservers:\n    - 1.1.1.1\n    - 8.8.8.8\naffinity:\n  podAntiAffinity:\n\
+        \    requiredDuringSchedulingIgnoredDuringExecution:\n      - labelSelector:\n          matchLabels:\n       \
+        \     app.kubernetes.io/name: cert-manager\n            app.kubernetes.io/component: controller\n        topologyKey:\
+        \ kubernetes.io/hostname\n\nwebhook:\n  resources:\n    requests:\n      cpu: 25m\n      memory: 128Mi\n    limits:\n\
+        \      memory: 256Mi\n  replicaCount: 2\n  affinity:\n    podAntiAffinity:\n      requiredDuringSchedulingIgnoredDuringExecution:\n\
+        \        - labelSelector:\n            matchLabels:\n              app.kubernetes.io/name: webhook\n         \
+        \     app.kubernetes.io/component: webhook\n          topologyKey: kubernetes.io/hostname\n\ncainjector:\n  resources:\n\
+        \    requests:\n      cpu: 25m\n      memory: 192Mi\n    limits:\n      memory: 512Mi\n  replicaCount: 2\n  affinity:\n\
+        \    podAntiAffinity:\n      requiredDuringSchedulingIgnoredDuringExecution:\n        - labelSelector:\n     \
+        \       matchLabels:\n              app.kubernetes.io/name: cainjector\n              app.kubernetes.io/component:\
+        \ cainjector\n          topologyKey: kubernetes.io/hostname\n          \nresources:\n  requests:\n    cpu: 25m\n\
+        \    memory: 192Mi\n  limits:\n    memory: 512Mi\n"
   destination:
     server: https://kubernetes.default.svc
     namespace: cert-manager
