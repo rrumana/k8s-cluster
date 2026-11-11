@@ -28,3 +28,13 @@ etcd/Vault/config copies are encrypted on this workstation, outside Ceph, and wi
 be removed after verified completion. Pre-existing recovery material stays intact.
 
 Implementation and acceptance results will be appended as phases complete.
+
+Pre-upgrade recovery verification completed: a native etcd 3.6.16 snapshot
+(revision 189406909, 5,010 keys, approximately 211 MB) was encrypted on the PC;
+`etcdutl` 3.6.16 successfully restored it into an isolated temporary local
+directory, which was then removed. Vault's native Raft snapshot checksum list
+was verified, and its three voting members showed one leader. Encrypted Vault
+recovery metadata and all four Eva Kubernetes/CNI/kubelet configuration archives
+were also created. The Vault active Service returned a standby redirect because
+of a stale active label, so the snapshot used a loopback-only tunnel directly to
+the verified Raft leader; no Vault configuration or membership was changed.
