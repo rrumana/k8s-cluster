@@ -8,6 +8,7 @@ controller:
     - name: harbor-pull-creds
   extraArgs:
     publish-service: ingress-haproxy/haproxy-ingress
+    default-ssl-certificate: ingress-haproxy/wildcard-rcrumana-xyz-tls
 
   service:
     type: LoadBalancer
@@ -26,7 +27,6 @@ controller:
 
   config:
     ssl-redirect: "true"
-    default-ssl-certificate: "ingress-haproxy/wildcard-rcrumana-xyz-tls"
     ssl-options: "no-sslv3 no-tlsv10 no-tlsv11"
     ssl-ciphers: "ECDHE+AESGCM:ECDHE+AES256:ECDHE+AES128:!DHE:!RSA:!AES128:!RC4:!DES:!3DES:!MD5:!DSS"
     # Apply a narrow per-source limit only to public identity entry points.
