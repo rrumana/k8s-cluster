@@ -124,6 +124,9 @@ spec:
             ] || (
               request.namespace == 'ai' &&
               object.metadata.name == 'openwebui'
+            ) || (
+              request.namespace == 'kagent' &&
+              object.metadata.name == 'kagent-admin'
             )
           : true
       message: Public Ingresses are not permitted in this namespace.
