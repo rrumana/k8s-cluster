@@ -16,7 +16,7 @@ import urllib.parse
 import urllib.request
 
 PREFIX = '/v1/kv/data/apps/ai/'
-TOKEN = Path('/bootstrap-auth/token').read_text().strip()
+TOKEN = None
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 BASE = os.environ.get('VAULT_ADDR', 'http://vault-active.security.svc:8200')
 
@@ -53,16 +53,6 @@ def record(name, expected, factory):
     return value
 
 
-leader = call('GET', '/v1/sys/leader')
-address = urllib.parse.urlparse(leader['leader_address'])
-if address.scheme not in ('http', 'https') or address.port != 8200 or not ipaddress.ip_address(address.hostname) in ipaddress.ip_network('10.44.0.0/16'):
-    raise RuntimeError('Vault advertised an unexpected leader address')
-BASE = leader['leader_address']
-
-module_spec = importlib.util.spec_from_file_location('generate_pki', '/app/generate-pki.py')
-pki = importlib.util.module_from_spec(module_spec)
-module_spec.loader.exec_module(pki)
-
 def property_name(name, key):
     return name + '_' + key.replace('.', '_')
 
@@ -78,26 +68,45 @@ pool_inventory = [
 expected = [property_name(name, key) for _, name, keys in pool_inventory for key in keys]
 
 def new_pools():
-    subprocess.run(['/bin/python3', '/app/generate-pki.py', '--output', '/scratch/pools.json'],
+    subprocess.run(['/bin/python3', '/app/generate-pki.py', '--output', '/scratch/private/pools.json'],
                    check=True, stdout=subprocess.DEVNULL)
-    entries = json.loads(Path('/scratch/pools.json').read_text())
+    entries = json.loads(Path('/scratch/private/pools.json').read_text())
     return {property_name(entry['name'], key): value
             for entry in entries for key, value in entry['data'].items()}
 
-values = record('kagent-pki', expected, new_pools)
-entries = [{'namespace': namespace, 'name': name,
-            'type': 'kubernetes.io/tls' if 'tls.key' in keys else 'Opaque',
-            'data': {key: values[property_name(name, key)] for key in keys}}
-           for namespace, name, keys in pool_inventory]
-pki.validate(entries)
-record('kagent-postgres', ['kagent-owner-password', 'kagent-readwrite-password',
-                         'substrate-owner-password', 'substrate-readwrite-password'],
-       lambda: {key: secrets.token_urlsafe(48) for key in [
-           'kagent-owner-password', 'kagent-readwrite-password',
-           'substrate-owner-password', 'substrate-readwrite-password']})
-record('kagent-model', ['api-key'], lambda: {'api-key': secrets.token_urlsafe(48)})
-record('kagent-oidc', ['client-secret', 'cookie-secret'], lambda: {
-    'client-secret': secrets.token_urlsafe(48),
-    'cookie-secret': base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()})
-Path('/scratch/pools.json').unlink(missing_ok=True)
-print('Declared kagent credential records verified; no existing credential replaced')
+def main():
+    global TOKEN, BASE
+    TOKEN = Path('/bootstrap-auth/token').read_text().strip()
+    Path('/scratch/private').mkdir(mode=0o700, exist_ok=True)
+    Path('/scratch/private').chmod(0o700)
+    leader = call('GET', '/v1/sys/leader')
+    address = urllib.parse.urlparse(leader['leader_address'])
+    if address.scheme not in ('http', 'https') or address.port != 8200 or not ipaddress.ip_address(address.hostname) in ipaddress.ip_network('10.44.0.0/16'):
+        raise RuntimeError('Vault advertised an unexpected leader address')
+    BASE = leader['leader_address']
+
+    module_spec = importlib.util.spec_from_file_location('generate_pki', '/app/generate-pki.py')
+    pki = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(pki)
+
+    values = record('kagent-pki', expected, new_pools)
+    entries = [{'namespace': namespace, 'name': name,
+                'type': 'kubernetes.io/tls' if 'tls.key' in keys else 'Opaque',
+                'data': {key: values[property_name(name, key)] for key in keys}}
+               for namespace, name, keys in pool_inventory]
+    pki.validate(entries)
+    record('kagent-postgres', ['kagent-owner-password', 'kagent-readwrite-password',
+                             'substrate-owner-password', 'substrate-readwrite-password'],
+           lambda: {key: secrets.token_urlsafe(48) for key in [
+               'kagent-owner-password', 'kagent-readwrite-password',
+               'substrate-owner-password', 'substrate-readwrite-password']})
+    record('kagent-model', ['api-key'], lambda: {'api-key': secrets.token_urlsafe(48)})
+    record('kagent-oidc', ['client-secret', 'cookie-secret'], lambda: {
+        'client-secret': secrets.token_urlsafe(48),
+        'cookie-secret': base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()})
+    Path('/scratch/private/pools.json').unlink(missing_ok=True)
+    print('Declared kagent credential records verified; no existing credential replaced')
+
+
+if __name__ == '__main__':
+    main()
