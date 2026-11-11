@@ -1,0 +1,7 @@
+{
+  "repository": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  "revision": "1bae0e1088993b9b82de08f59de5be5a34e42170",
+  "method": "bounded HTTP ranges",
+  "sha256_verified": true,
+  "completed": 1794380406.3761206
+}

@@ -1,0 +1,18 @@
+{
+  "models": {
+    "object": "list",
+    "data": [
+      {
+        "id": "DeepSeek-V4.1-Flash-1017",
+        "object": "model",
+        "created": 1794382129,
+        "owned_by": "tensorfold",
+        "max_model_len": 262144
+      }
+    ]
+  },
+  "health": {
+    "status": "ok"
+  },
+  "unauthenticated_models_status": 401
+}

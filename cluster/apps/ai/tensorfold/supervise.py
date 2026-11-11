@@ -42,6 +42,11 @@ def available_gib():
 
 
 def main():
+    # PID 1 must also honor termination while it waits at the startup barrier.
+    def stop_before_launch(_signum, _frame):
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, stop_before_launch)
+    signal.signal(signal.SIGINT, stop_before_launch)
     # Match the upstream container's per-process limits for registered RDMA memory.
     resource.setrlimit(resource.RLIMIT_MEMLOCK, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
     resource.setrlimit(resource.RLIMIT_STACK, (67108864, 67108864))
@@ -51,6 +56,7 @@ def main():
     parallel = int(os.environ['PARALLEL'])
     shard = os.environ.get('KV_SHARD', '0')
     prompt_cache = float(os.environ.get('PROMPT_CACHE_GIB', '0.5'))
+    graph_cap = int(os.environ.get('GRAPH_CAP', '128'))
     if not (0 <= rank <= 1 and 1 <= context <= 1048576 and pool >= context
             and pool % 4096 == 0 and 1 <= parallel <= 16):
         raise SystemExit('invalid rank/context/pool/parallel configuration')
@@ -58,6 +64,8 @@ def main():
         raise SystemExit('KV sharding requires two owner parts that each fit a full context plus round padding')
     if not 0.125 <= prompt_cache <= 4:
         raise SystemExit('prompt cache must be between 0.125 and 4 GiB')
+    if not 1 <= graph_cap <= 128:
+        raise SystemExit('graph cap must be between 1 and 128')
     data = Path('/data/deepseek41')
     if not (data / 'prepared.json').is_file():
         raise SystemExit('local model preparation receipt is missing')
@@ -86,7 +94,7 @@ def main():
         with os.fdopen(descriptor, 'wb') as handle:
             handle.write(Path('/auth/VLLM_API_KEY').read_bytes())
     knobs = {k: os.environ[k] for k in ['CONTEXT', 'POOL', 'PARALLEL', 'DRAFTS', 'RDMA', 'PAIR_GENERATION']}
-    knobs.update(KV_SHARD=shard, PROMPT_CACHE_GIB=prompt_cache)
+    knobs.update(KV_SHARD=shard, PROMPT_CACHE_GIB=prompt_cache, GRAPH_CAP=graph_cap)
     fingerprint = hashlib.sha256(json.dumps(knobs, sort_keys=True).encode()).hexdigest()
     synchronize(rank, '192.168.100.10', '192.168.100.11', fingerprint,
                 timeout=1800, port=25061)
@@ -99,7 +107,7 @@ def main():
                TENSORFOLD_CUDA_KERNELS=kit+'/aot', TF_DS_ENGRAM=engram,
                TF_DS_TOKEN_MAP=token_map, TF_RDMA_GID_INDEX='3',
                TF_RDMA_IDLE_S='2', TF_RDMA_NAP_US='500',
-               TF_DS_GRAPHS='1', TF_DS_GRAPH_CAP='128', TF_DS_HC_SIDE='1',
+               TF_DS_GRAPHS='1', TF_DS_GRAPH_CAP=str(graph_cap), TF_DS_HC_SIDE='1',
                TF_DS_L2_PREFETCH='1', TF_DS_ENGRAM_AIO='1',
                TF_DS_PREFILL_INTERLEAVE_MS='250',
                TF_DS_CONNECT_S='1800', TF_TP_WORLD='2',
@@ -126,7 +134,7 @@ def main():
         command = ['tf-dsv41-lanes', model, cache, '1', '2', '192.168.100.10',
                    '29620', kit, '--engram', engram, '--token-map', token_map,
                    '--pool', str(pool), '--streams', str(parallel),
-                   '--drafts', str(int(drafts)), '--graphs', '1', '--graph-cap', '128',
+                   '--drafts', str(int(drafts)), '--graphs', '1', '--graph-cap', str(graph_cap),
                    '--side', '1', '--prefetch', '1', '--aio', '1']
         if rdma:
             command += ['--rdma', 'rocep1s0f1,roceP2p1s0f1']
