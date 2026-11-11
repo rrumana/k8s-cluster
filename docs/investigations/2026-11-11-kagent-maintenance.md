@@ -58,3 +58,18 @@ the kernel and containerd are unchanged, and no host reboot is required for this
 package change. Kubernetes static Pods and DaemonSets also remain managed by
 their normal lifecycle. CNPG automatically switched Eva 1's primaries to other
 hosts after cordon; all five clusters returned to three ready replicas.
+
+All four Eva Nix profiles and both Spark package sets now report Kubernetes
+1.37.2. Spark upgrades preserved LimitedSwap, the running kernel, NVIDIA driver,
+and containerd configuration, and re-held all three Kubernetes packages. Both
+Sparks expose three GPU sharing slots after kubelet restart. Final readiness and
+application checks continue after uncordon; no reboot was needed.
+
+The kagent database/schema bootstrap and four sandbox asset uploads completed.
+A live TLS probe negotiated TLS 1.3, rejected an unrelated CA and wrong hostname,
+and verified that the kagent runtime role cannot access the Substrate schema or
+create objects. The one-time credential bootstrap was fully retired and its
+transient input Secret deleted. All standing backup schedules remain paused.
+
+The owner also requested cleanup of legacy hostname placements. The separate
+workload placement audit records Plex/ARR migration and its verification.

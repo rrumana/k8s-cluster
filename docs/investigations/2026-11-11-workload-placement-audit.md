@@ -36,3 +36,7 @@ a new, portable static alias to the same CephFS root, retaining `noatime` and
 are retained, avoiding deletion or immutable PV/PVC changes. The temporary copy
 Job is retired after successful ARR startup. No application hostname pins remain
 beyond the explicitly retained GPU placements.
+
+Acceptance: Plex and ARR both became Ready on eva-4. The live ARR mount table
+confirmed CephFS for both `/media` and `/temp`, with `noatime,rasize=32768` on
+both mounts. The one-time scratch copy Job is removed from desired resources.
