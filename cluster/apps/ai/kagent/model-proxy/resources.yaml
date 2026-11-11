@@ -11,10 +11,9 @@ spec:
   selector: {matchLabels: {app: kagent-model}}
   template:
     metadata:
-      annotations:
-        homelab.rcrumana.xyz/credential-revision: "20261111-v2"
       labels: {app: kagent-model}
       annotations:
+        homelab.rcrumana.xyz/credential-revision: "20261111-v2"
         linkerd.io/inject: enabled
         # App bearer auth and NetworkPolicy guard inbound actor traffic;
         # Linkerd supplies the authenticated identity to the shared gateway.
