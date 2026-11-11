@@ -92,6 +92,8 @@ grafana:
       tag: "1.38.0"
       sha: a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
   envFromSecret: opensearch-admin-credentials
+  podAnnotations:
+    homelab.rcrumana.xyz/opensearch-trust-version: "1"
   annotations:
     argocd.argoproj.io/sync-wave: "-30"
   deploymentStrategy:
@@ -145,11 +147,13 @@ grafana:
         timeField: "@timestamp"
         maxConcurrentShardRequests: 5
         pplEnabled: true
-        tlsSkipVerify: true
+        tlsSkipVerify: false
+        tlsAuthWithCACert: true
         logMessageField: message
         logLevelField: level
       secureJsonData:
         basicAuthPassword: ${OPENSEARCH_PASSWORD}
+        tlsCACert: ${OPENSEARCH_CA}
       editable: true
 
   resources:

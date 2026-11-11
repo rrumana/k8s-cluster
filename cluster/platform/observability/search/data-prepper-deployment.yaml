@@ -11,7 +11,7 @@ spec:
   template:
     metadata:
       annotations:
-        homelab.rcrumana.xyz/data-prepper-config-version: "2"
+        homelab.rcrumana.xyz/data-prepper-config-version: "3"
       labels:
         app.kubernetes.io/name: data-prepper
     spec:
@@ -62,6 +62,9 @@ spec:
               cpu: "2"
               memory: 4Gi
           volumeMounts:
+            - name: opensearch-ca
+              mountPath: /usr/share/data-prepper/trust
+              readOnly: true
             - name: config
               mountPath: /usr/share/data-prepper/config/data-prepper-config.yaml
               subPath: data-prepper-config.yaml
@@ -75,3 +78,9 @@ spec:
         - name: pipelines
           secret:
             secretName: data-prepper-pipeline
+        - name: opensearch-ca
+          secret:
+            secretName: opensearch-logs-ca
+            items:
+              - key: ca.crt
+                path: ca.crt
