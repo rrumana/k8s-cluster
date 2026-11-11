@@ -11,6 +11,8 @@ spec:
   selector: {matchLabels: {app: kagent-model}}
   template:
     metadata:
+      annotations:
+        homelab.rcrumana.xyz/credential-revision: "20261111-v2"
       labels: {app: kagent-model}
       annotations:
         linkerd.io/inject: enabled

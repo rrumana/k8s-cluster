@@ -11,6 +11,8 @@ spec:
       app: kagent-embeddings
   template:
     metadata:
+      annotations:
+        homelab.rcrumana.xyz/credential-revision: "20261111-v2"
       labels:
         app: kagent-embeddings
     spec:

@@ -14,7 +14,7 @@ config:
       mode: trusted-proxy
     grpcReflection: false
   database:
-    vectorEnabled: false
+    vectorEnabled: true
     skipMigrations: true
   sessions:
     idleTtl: 0s
@@ -72,6 +72,8 @@ ui:
   httpRoute:
     enabled: false
   apiRpcAllowlist:
+  - kagent.runtime.v1.MemoryService/List
+  - kagent.runtime.v1.MemoryService/Delete
   - lf.a2a.v1.A2AService/SendMessage
   - lf.a2a.v1.A2AService/SendStreamingMessage
   - lf.a2a.v1.A2AService/GetTask
@@ -147,6 +149,8 @@ providers:
     model: GLM-5.3-Flash
     apiKeySecretRef: kagent-openai
     apiKeySecretKey: OPENAI_API_KEY
+    defaultHeaders:
+      X-Kagent-Credential-Revision: "20261111-v2"
     config:
       baseUrl: http://kagent-model.kagent.svc.cluster.local:8000/v1
       apiFormat: chatCompletions
