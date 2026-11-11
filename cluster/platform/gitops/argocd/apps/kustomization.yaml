@@ -67,7 +67,6 @@ resources:
   - rook-ceph-operator-app.yaml
   - ceph-csi-drivers-app.yaml
   - rook-ceph-cluster-app.yaml
-  - ceph-post-rebalance-maintenance-app.yaml
   - snapshot-controller-app.yaml
   - volsync-app.yaml
   - volsync-replicationsources-app.yaml
