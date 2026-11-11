@@ -56,6 +56,9 @@ atelet:
   # either one still needs the bin directory.
   imageCredentialProviderConfigYAML: ""
   imageCredentialProviderBinDir: ""
+  # Optional local packaging: provision a static provider into a private emptyDir.
+  imageCredentialProviderInitImage: ""
+  registryAuthSecretName: ""
   extraArgs: []
   extraEnv: []
   resources:

@@ -15,6 +15,10 @@ Do not enable releases before the runtime, recovery, and identity checks pass.
 
 Local packaging changes:
 
+- Separate atelet supports a credential-provider init image and a projected
+  registry Secret. The executable stays in a Pod emptyDir, the read-only Harbor
+  credential stays in a Secret volume, and neither is mounted into actors.
+
 - Substrate component images accept an optional `image.digests` map, used to
   pin each mirrored runtime artifact independently. Original version labels remain.
 - The four gVisor asset URLs point to the verified, private retained S3 bucket;

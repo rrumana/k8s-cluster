@@ -18,7 +18,11 @@ limitations under the License.
 {{- fail "set only one of atelet.imageCredentialProviderConfig and atelet.imageCredentialProviderConfigYAML" }}
 {{- end }}
 {{- $credentialProviderConfig := or .Values.atelet.imageCredentialProviderConfig .Values.atelet.imageCredentialProviderConfigYAML }}
-{{- if ne (empty $credentialProviderConfig) (empty .Values.atelet.imageCredentialProviderBinDir) }}
+{{- $credentialProviderBinary := or .Values.atelet.imageCredentialProviderBinDir .Values.atelet.imageCredentialProviderInitImage }}
+{{- if and .Values.atelet.imageCredentialProviderBinDir .Values.atelet.imageCredentialProviderInitImage }}
+{{- fail "choose either host credential provider binaries or the init image" }}
+{{- end }}
+{{- if ne (empty $credentialProviderConfig) (empty $credentialProviderBinary) }}
 {{- fail "atelet.imageCredentialProviderConfig (or atelet.imageCredentialProviderConfigYAML) and atelet.imageCredentialProviderBinDir must be set together" }}
 {{- end }}
 
@@ -159,6 +163,21 @@ spec:
         effect: NoSchedule
       {{- with include "substrate.imagePullSecrets" . }}{{- . | nindent 6 }}{{- end }}
       initContainers:
+{{- if .Values.atelet.imageCredentialProviderInitImage }}
+      - name: registry-credential-provider
+        image: {{ .Values.atelet.imageCredentialProviderInitImage | quote }}
+        args: [/bin/kagent-registry-credential-provider, /providers/kagent-registry-credential-provider]
+        securityContext:
+          runAsUser: 0
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {cpu: 100m, memory: 64Mi}
+        volumeMounts:
+        - {name: image-credential-provider-bin, mountPath: /providers}
+{{- end }}
       - name: objectstore-plugin
         image: {{ include "substrate.componentImage" (list "objectstore-plugin" .) }}
         restartPolicy: Always
@@ -303,6 +322,11 @@ spec:
         - name: host-dev
           mountPath: /host/dev
           readOnly: true
+{{- if .Values.atelet.registryAuthSecretName }}
+        - name: registry-auth
+          mountPath: /run/registry-auth
+          readOnly: true
+{{- end }}
 {{- if $credentialProviderConfig }}
         - name: image-credential-provider-bin
           mountPath: /run/image-credential-provider/bin
@@ -338,9 +362,13 @@ spec:
           type: Directory
 {{- if $credentialProviderConfig }}
       - name: image-credential-provider-bin
+{{- if .Values.atelet.imageCredentialProviderInitImage }}
+        emptyDir: {}
+{{- else }}
         hostPath:
           path: {{ .Values.atelet.imageCredentialProviderBinDir | quote }}
           type: Directory
+{{- end }}
       - name: image-credential-provider-config
 {{- if .Values.atelet.imageCredentialProviderConfigYAML }}
         configMap:
@@ -350,6 +378,14 @@ spec:
           path: {{ .Values.atelet.imageCredentialProviderConfig | quote }}
           type: File
 {{- end }}
+{{- end }}
+{{- if .Values.atelet.registryAuthSecretName }}
+      - name: registry-auth
+        secret:
+          secretName: {{ .Values.atelet.registryAuthSecretName | quote }}
+          defaultMode: 0400
+          items:
+          - {key: .dockerconfigjson, path: config.json}
 {{- end }}
       - name: podidentity
         projected:
