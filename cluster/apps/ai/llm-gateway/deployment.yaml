@@ -45,6 +45,7 @@ spec:
           envFrom:
             - secretRef: {name: ai-inference}
           env:
+            - {name: PYTHONPATH, value: /app}
             # Use the catalog bundled with this release during Internet outages.
             - name: LITELLM_LOCAL_MODEL_COST_MAP
               value: "True"
@@ -57,6 +58,8 @@ spec:
             - name: gateway-config
               mountPath: /app/config.yaml
               subPath: config.yaml
+            - {name: gateway-config, mountPath: /app/budget_rules.py, subPath: budget_rules.py, readOnly: true}
+            - {name: gateway-config, mountPath: /app/budget_callback.py, subPath: budget_callback.py, readOnly: true}
           resources:
             requests:
               cpu: "300m"

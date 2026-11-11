@@ -1,3 +1,21 @@
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata: {name: deepseek-extended-model-config}
+spec:
+  provider: OpenAI
+  model: DeepSeek-V4.1-Flash-1017
+  apiKeySecret: kagent-openai
+  apiKeySecretKey: OPENAI_API_KEY
+  stream: true
+  defaultHeaders:
+    X-Kagent-Credential-Revision: 20261111-v2
+  openAI:
+    apiFormat: chatCompletions
+    baseUrl: http://kagent-model.kagent.svc.cluster.local:8000/v1
+    maxTokens: 131072
+    reasoningEffort: high
+    timeout: 3600
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata: {name: kagent-model}

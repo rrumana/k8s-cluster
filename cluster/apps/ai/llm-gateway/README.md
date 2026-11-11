@@ -17,6 +17,23 @@ updates arrive with the next image update. This is not a blanket offline mode:
 configured model requests still reach the local TensorFold service. The only model
 alias is `DeepSeek-V4.1-Flash-1017`, and `reasoning_effort` is explicitly forwarded.
 
+The gateway's request policy defaults to high effort, 131,072 total generated
+tokens, and a 32,768-token thinking budget. Total includes reasoning and the
+answer. Explicit shorter output requests get a smaller thinking default;
+explicit thinking budgets must leave answer room. Tiny probes disable thinking.
+The engine may count a closing marker just beyond the nominal thinking budget.
+The native server's launcher defaults remain a fallback for direct administrative
+calls; production requests get their budgets from this gateway policy.
+
+Kagent's normal ModelConfig requests 65,536 total tokens at high effort. Its
+model boundary supplies a 16,384-token thinking budget. An explicit 131,072-token
+request uses 32,768 thinking tokens; `deepseek-extended-model-config` provides
+that profile for an Agent's modelConfig reference. Both boundaries reject total
+budgets above 131,072. The 1,048,576-token context window includes the prompt
+and generated tokens. The engine reserves the requested output during admission,
+so a large allowance reduces simultaneous prompt capacity even if the answer
+eventually ends early. These are per-model-turn limits, not a whole agent-run budget.
+
 HTTP readiness and liveness probes replace the previous TCP socket checks.
 The startup probe allows up to six minutes for initialization before liveness
 can restart a container. These probes check the proxy process, without spending

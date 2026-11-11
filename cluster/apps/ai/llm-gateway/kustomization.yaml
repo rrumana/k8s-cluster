@@ -13,6 +13,8 @@ configMapGenerator:
   - name: llm-gateway-config
     files:
       - config.yaml
+      - budget_rules.py
+      - budget_callback.py
 labels:
   - pairs:
       # Preserve the live Deployment's immutable selector during ownership migration.

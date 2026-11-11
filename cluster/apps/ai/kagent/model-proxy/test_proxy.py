@@ -84,6 +84,23 @@ class Tests(unittest.TestCase):
         self.assertNotIn(b"synthetic-master-key", data)
         self.assertEqual(received[-1][0:2], ("/v1/chat/completions", "Bearer synthetic-master-key"))
 
+    def test_agent_budgets_and_extended_override(self):
+        self.assertEqual(self.request()[0], 200)
+        self.assertEqual((received[-1][2]['max_tokens'], received[-1][2]['thinking_budget'],
+                          received[-1][2]['reasoning_effort']), (65536, 16384, 'high'))
+        self.assertEqual(self.request({'model': proxy.MODEL, 'messages': [], 'max_tokens': 131072})[0], 200)
+        self.assertEqual(received[-1][2]['thinking_budget'], 32768)
+        self.assertEqual(self.request({'model': proxy.MODEL, 'messages': [], 'max_completion_tokens': 32768})[0], 200)
+        self.assertNotIn('max_tokens', received[-1][2])
+
+    def test_budget_boundaries_reject_unsafe_values(self):
+        for update in [{'max_tokens': 131073}, {'max_tokens': True}, {'max_tokens': False},
+                       {'max_tokens': 0}, {'max_tokens': -1},
+                       {'thinking_budget': 0}, {'thinking_budget': True},
+                       {'max_tokens': 1024, 'thinking_budget': 1024},
+                       {'max_tokens': 1024, 'max_completion_tokens': 1024}]:
+            self.assertEqual(self.request(dict(model=proxy.MODEL, messages=[], **update))[0], 400)
+
     def test_oversized_body_is_refused_before_reading(self):
         conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
         conn.request('POST', '/v1/chat/completions', headers={

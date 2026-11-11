@@ -183,8 +183,9 @@ providers:
     config:
       baseUrl: http://kagent-model.kagent.svc.cluster.local:8000/v1
       apiFormat: chatCompletions
-      maxTokens: 4096
-      reasoningEffort: none
+      maxTokens: 65536
+      reasoningEffort: high
+      timeout: 3600
 kagent-tools:
   enabled: false
 oauth2-proxy:

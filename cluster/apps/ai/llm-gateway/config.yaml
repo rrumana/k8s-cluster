@@ -15,3 +15,4 @@ model_list:
 # content a second time. OpenWebUI already owns Postgres/Valkey coordination.
 litellm_settings:
   set_verbose: false
+  callbacks: [budget_callback.budget_policy]

@@ -16,6 +16,31 @@ CLIENT_KEY = os.environ["AGENT_API_KEY"]
 MASTER_KEY = os.environ["GATEWAY_MASTER_KEY"]
 MAX_INFLIGHT = 16
 MODEL_SLOTS = threading.BoundedSemaphore(MAX_INFLIGHT)
+DEFAULT_OUTPUT = 65536
+MAX_OUTPUT = 131072
+
+
+def apply_agent_budget(body):
+    body = dict(body)
+    fields = [f for f in ('max_tokens', 'max_completion_tokens') if body.get(f) is not None]
+    if len(fields) > 1:
+        raise ValueError('Specify only one output token limit')
+    field = fields[0] if fields else 'max_tokens'
+    total = body[field] if fields else DEFAULT_OUTPUT
+    if type(total) is not int or not 1 <= total <= MAX_OUTPUT:
+        raise ValueError('Output token limit must be 1 through 131072')
+    body[field] = total
+    if body.get('reasoning_effort') is None:
+        body['reasoning_effort'] = 'high'
+    requested = body.get('thinking_budget')
+    if requested is not None:
+        if type(requested) is not int or not 1 <= requested <= 65536 or requested > total-16:
+            raise ValueError('thinking_budget must be positive, at most 65536, and leave answer room')
+    elif total < 32:
+        body['reasoning_effort'] = 'none'
+    else:
+        body['thinking_budget'] = min(16384 if total <= DEFAULT_OUTPUT else 32768, total//2)
+    return body
 
 
 class Server(ThreadingHTTPServer):
@@ -112,16 +137,15 @@ class Handler(BaseHTTPRequestHandler):
             allowed = {"model", "messages", "tools", "tool_choice", "parallel_tool_calls",
                        "temperature", "top_p", "max_tokens", "max_completion_tokens", "stop",
                        "stream", "stream_options", "presence_penalty", "frequency_penalty",
-                       "seed", "response_format", "reasoning_effort", "verbosity", "n"}
+                       "seed", "response_format", "reasoning_effort", "thinking_budget", "verbosity", "n"}
             if set(body) - allowed or body.get("n", 1) != 1:
                 return self.reply(400, {"error": "unsupported completion option"})
             if not isinstance(body.get("messages"), list) or len(body["messages"]) > 256:
                 return self.reply(400, {"error": "invalid messages"})
-            for field in ("max_tokens", "max_completion_tokens"):
-                if field in body and (type(body[field]) is not int or not 1 <= body[field] <= 8192):
-                    return self.reply(400, {"error": "output token limit must be 1 through 8192"})
-            if not any(f in body for f in ("max_tokens", "max_completion_tokens")):
-                body["max_tokens"] = 8192
+            try:
+                body = apply_agent_budget(body)
+            except ValueError as error:
+                return self.reply(400, {'error': str(error)})
             data = json.dumps(body, separators=(",", ":")).encode()
         except (ValueError, TypeError, RecursionError, socket.timeout):
             return self.reply(400, {"error": "invalid JSON request"})
