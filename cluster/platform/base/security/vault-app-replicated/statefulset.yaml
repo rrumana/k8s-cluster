@@ -121,10 +121,18 @@ spec:
             periodSeconds: 5
             successThreshold: 1
             timeoutSeconds: 3
-          resources: {}
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
           securityContext:
             allowPrivilegeEscalation: false
           volumeMounts:
+            - name: tls
+              mountPath: /vault/tls
+              readOnly: true
             - mountPath: /vault/data
               name: data
             - mountPath: /vault/config
@@ -141,6 +149,10 @@ spec:
       serviceAccountName: vault
       terminationGracePeriodSeconds: 10
       volumes:
+        - name: tls
+          secret:
+            secretName: vault-api-tls
+            defaultMode: 0440
         - configMap:
             name: vault-app-replicated-config
           name: config

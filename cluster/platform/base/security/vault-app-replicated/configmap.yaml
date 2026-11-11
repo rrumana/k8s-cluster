@@ -16,6 +16,15 @@ data:
       cluster_address = "0.0.0.0:8201"
       tls_disable = 1
     }
+    # Introduce TLS before retiring the existing listener and migrating ESO.
+    listener "tcp" {
+      address = "0.0.0.0:8443"
+      cluster_address = "127.0.0.1:8444"
+      tls_cert_file = "/vault/tls/tls.crt"
+      tls_key_file = "/vault/tls/tls.key"
+      tls_min_version = "tls12"
+      tls_reload_interval = "30s"
+    }
     storage "raft" {
       path = "/vault/data"
     }

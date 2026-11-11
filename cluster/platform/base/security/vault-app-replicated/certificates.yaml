@@ -1,0 +1,73 @@
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: vault-selfsigned
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: vault-api-ca
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+spec:
+  isCA: true
+  commonName: vault-api-ca
+  secretName: vault-api-ca
+  duration: 87600h
+  renewBefore: 8760h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: vault-selfsigned
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: vault-api-ca
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
+spec:
+  ca:
+    secretName: vault-api-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: vault-api
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  secretName: vault-api-tls
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  usages: [server auth]
+  issuerRef:
+    name: vault-api-ca
+    kind: Issuer
+  ipAddresses: [127.0.0.1]
+  dnsNames:
+    - localhost
+    - vault
+    - vault.security
+    - vault.security.svc
+    - vault.security.svc.cluster.local
+    - vault-active
+    - vault-active.security.svc
+    - vault-active.security.svc.cluster.local
+    - vault-standby
+    - vault-standby.security.svc
+    - vault-standby.security.svc.cluster.local
+    - vault-app-replicated-internal.security.svc
+    - vault-app-replicated-internal.security.svc.cluster.local
+    - vault-app-replicated-0.vault-app-replicated-internal.security.svc.cluster.local
+    - vault-app-replicated-1.vault-app-replicated-internal.security.svc.cluster.local
+    - vault-app-replicated-2.vault-app-replicated-internal.security.svc.cluster.local

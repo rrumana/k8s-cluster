@@ -1,0 +1,202 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-tls-maintenance
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vault-tls-maintenance
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - pods
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - apps
+  resources:
+  - statefulsets
+  resourceNames:
+  - vault-app-replicated
+  verbs:
+  - get
+- apiGroups:
+  - ''
+  resources:
+  - pods/eviction
+  resourceNames:
+  - vault-app-replicated-0
+  - vault-app-replicated-1
+  - vault-app-replicated-2
+  verbs:
+  - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vault-tls-maintenance
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: vault-tls-maintenance
+subjects:
+- kind: ServiceAccount
+  name: vault-tls-maintenance
+  namespace: security
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: vault-tls-validate-20261111
+  annotations:
+    argocd.argoproj.io/sync-wave: '5'
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 120
+  template:
+    metadata:
+      annotations:
+        linkerd.io/inject: disabled
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      imagePullSecrets:
+      - name: harbor-pull-creds
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ''
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: validate
+        image: harbor.rcrumana.xyz/mirror/hashicorp/vault:2.2.1
+        command:
+        - /bin/sh
+        - -ec
+        args:
+        - "sed '/service_registration \"kubernetes\" {}/d' /vault/config/extraconfig-from-values.hcl\
+          \ > /tmp/check.hcl\nvault server -config=/tmp/check.hcl > /tmp/check.log\
+          \ 2>&1 &\nserver_pid=$!\ntrap 'kill \"$server_pid\" 2>/dev/null || true;\
+          \ wait \"$server_pid\" 2>/dev/null || true' EXIT\nfor attempt in $(seq 1\
+          \ 30); do\n  status=0\n  vault status -address=https://127.0.0.1:8443 -ca-cert=/vault/tls/ca.crt\
+          \ -format=json > /tmp/status.json 2>/dev/null || status=$?\n  if [ \"$status\"\
+          \ -eq 2 ] && grep -q '\"initialized\": false' /tmp/status.json; then\n \
+          \   echo 'Isolated empty-data Vault accepted production listener configuration\
+          \ and verified TLS'\n    exit 0\n  fi\n  if ! kill -0 \"$server_pid\" 2>/dev/null;\
+          \ then cat /tmp/check.log; exit 1; fi\n  sleep 1\ndone\ncat /tmp/check.log\n\
+          exit 1\n"
+        env:
+        - name: VAULT_API_ADDR
+          value: https://127.0.0.1:8443
+        - name: VAULT_CLUSTER_ADDR
+          value: https://127.0.0.1:8201
+        - name: HOME
+          value: /tmp
+        resources:
+          requests:
+            cpu: 25m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: config
+          mountPath: /vault/config
+          readOnly: true
+        - name: tls
+          mountPath: /vault/tls
+          readOnly: true
+        - name: data
+          mountPath: /vault/data
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: config
+        configMap:
+          name: vault-app-replicated-config
+      - name: tls
+        secret:
+          secretName: vault-api-tls
+          defaultMode: 288
+      - name: data
+        emptyDir: {}
+      - name: tmp
+        emptyDir: {}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: vault-tls-enable-20261111
+  annotations:
+    argocd.argoproj.io/sync-wave: '10'
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1200
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vault-tls-maintenance
+      annotations:
+        linkerd.io/inject: disabled
+    spec:
+      restartPolicy: Never
+      serviceAccountName: vault-tls-maintenance
+      imagePullSecrets:
+      - name: harbor-pull-creds
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ''
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: rollout
+        image: harbor.rcrumana.xyz/apps-private/kagent-platform-python@sha256:4505e944b48506b63ebc62717c2dbdffdd8f1a57d64c0ee0aec687a7d44b01bb
+        command:
+        - python3
+        - /app/rollout.py
+        env:
+        - name: ALLOW_LEGACY_HTTP
+          value: 'true'
+        resources:
+          requests:
+            cpu: 25m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: code
+          mountPath: /app
+          readOnly: true
+        - name: ca
+          mountPath: /vault-ca
+          readOnly: true
+      volumes:
+      - name: code
+        configMap:
+          name: vault-tls-rollout-code
+      - name: ca
+        secret:
+          secretName: vault-api-tls
+          items:
+          - key: ca.crt
+            path: ca.crt

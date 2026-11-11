@@ -4,8 +4,15 @@ kind: Kustomization
 namespace: security
 
 resources:
+  - certificates.yaml
+  - tls-maintenance.yaml
   - configmap.yaml
   - service.yaml
   - statefulset.yaml
   - pdb.yaml
   - legacy-retirement
+
+configMapGenerator:
+  - name: vault-tls-rollout-code
+    files:
+      - rollout.py
