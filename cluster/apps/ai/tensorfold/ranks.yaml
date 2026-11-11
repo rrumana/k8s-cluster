@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: tensorfold-deepseek41-rank-0
 spec:
-  replicas: 0 # Operator pilot: both ranks are activated together through GitOps.
+  replicas: 1 # Paired 256K performance pilot; GLM remains parked.
   revisionHistoryLimit: 2
   strategy: {type: Recreate}
   selector:
@@ -90,7 +90,7 @@ kind: Deployment
 metadata:
   name: tensorfold-deepseek41-rank-1
 spec:
-  replicas: 0 # Operator pilot: both ranks are activated together through GitOps.
+  replicas: 1 # Paired 256K performance pilot; GLM remains parked.
   revisionHistoryLimit: 2
   strategy: {type: Recreate}
   selector:

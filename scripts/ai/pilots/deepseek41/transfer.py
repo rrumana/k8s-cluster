@@ -35,9 +35,11 @@ PY'''
 
 
 def main():
-    if sys.argv[1:] != ['--execute']:
-        raise SystemExit('Usage: transfer.py --execute (run only with serving stopped)')
-    subprocess.run(SSH+[HEAD, 'test -f /var/lib/ai/models/deepseek41/prepared.json'], check=True)
+    if sys.argv[1:] not in (['--execute'], ['--execute', '--inputs-only']):
+        raise SystemExit('Usage: transfer.py --execute [--inputs-only] (run only with serving stopped)')
+    inputs_only = '--inputs-only' in sys.argv
+    receipt = 'download-receipt.json' if inputs_only else 'prepared.json'
+    subprocess.run(SSH+[HEAD, 'test -f /var/lib/ai/models/deepseek41/'+receipt], check=True)
     subprocess.run(SSH+[WORKER, 'mkdir -p /var/lib/ai/models/deepseek41 && cat > /tmp/deepseek41-rsync.conf'],
                    input=CONFIG, text=True, check=True)
     with Path('/tmp/deepseek41-rsync-receiver.log').open('a') as log:
@@ -55,11 +57,14 @@ def main():
                 time.sleep(1)
             else:
                 raise RuntimeError('private CX7 receiver did not become reachable')
+            exclusions = "--exclude='/rank-cache/***' --exclude='/prepared.json' " if inputs_only else ''
             subprocess.run(SSH+[HEAD,
                 "rsync -aH --partial --append-verify --info=progress2 "
                 "--exclude='/range-download/***' --exclude='/xet/***' "
-                "--exclude='/hub/.locks/***' --exclude='*.incomplete*' "
+                "--exclude='/hub/.locks/***' --exclude='/hub/**/trees/***' "
+                "--exclude='*.incomplete*' --exclude='*.partial' "
                 "--exclude='/rank-cache/rank0of2-*' "
+                + exclusions +
                 "/var/lib/ai/models/deepseek41/ rsync://192.168.100.11:28731/stage/"], check=True)
         finally:
             subprocess.run(SSH+[WORKER, CLEANUP], check=True)

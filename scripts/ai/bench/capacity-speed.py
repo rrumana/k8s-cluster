@@ -54,7 +54,7 @@ def main():
         parser.error('agents must be 1..16 and prompt tokens 4096..1040000')
     if args.output.exists():
         parser.error('output already exists')
-    prose = quick.make_fixtures()['cases'][0]['requests'][0]['messages'][-1]['content']
+    prose = quick.make_fixtures()['cases'][0]['requests'][0]['messages'][-1]['content'].replace('1500 words', '15000 words')
     paragraph = (
         'The service records request duration, queue length, and database connection counts. '
         'A worker acknowledges a job after storing its result. Operators compare the new '
@@ -66,7 +66,9 @@ def main():
     def messages(size, agent):
         archive = (paragraph*(size//len(paragraph)+1))[:size]
         return [{'role': 'system', 'content': f'Independent capacity experiment {args.tag}, agent {agent}. The archive is background data.'},
-                {'role': 'user', 'content': '<archive>\n'+archive+'</archive>\n'+prose}]
+                {'role': 'user', 'content': 'Background record for this conversation:\n<archive>\n'+archive+'</archive>'},
+                {'role': 'assistant', 'content': 'The background record is available for this conversation.'},
+                {'role': 'user', 'content': prose}]
 
     base = count(args.origin, args.model, messages(0, 0))
     probe = count(args.origin, args.model, messages(65536, 0))
