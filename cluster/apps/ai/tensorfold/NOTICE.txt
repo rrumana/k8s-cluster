@@ -1,0 +1,8 @@
+chat_template.jinja is copied from MiaAI-Lab/DeepSeek-v4.1-Flash-1017-2x-DGX-Sparks,
+commit c7f2b85100f0a7b099c92a4e21825e30d93c9c51, model/chat_template.jinja.
+The recipe's Apache-2.0 license is retained in LICENSE.recipe.
+
+pair_barrier.py is reused from this repository's existing GLM deployment.
+The TensorFold image retains its upstream engine, input-tool and third-party notices
+under /opt/tensorfold/share/doc/tensorfold, as the pinned recipe Dockerfile specifies.
+The model and Engram weights retain the terms of their upstream model repositories.

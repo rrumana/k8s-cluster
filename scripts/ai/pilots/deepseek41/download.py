@@ -27,7 +27,16 @@ inputs = [
       'model-00047-of-00048.safetensors', 'model-00048-of-00048.safetensors']),
 ]
 receipt = {'started': time.time(), 'snapshots': []}
+role = os.environ.get('DEEPSEEK_INPUT_ROLE', 'all')
+if role not in ('all', 'engram'):
+    raise SystemExit('DEEPSEEK_INPUT_ROLE must be all or engram')
+if role == 'engram':
+    inputs = inputs[1:]
 for repository, revision, allow in inputs:
+    if repository == 'deepseek-ai/DeepSeek-V4.1-Flash-1017' and role == 'all':
+        print(json.dumps({'event': 'waiting_for_verified_engram_ranges'}), flush=True)
+        while not (root / 'engram-download-receipt.json').is_file():
+            time.sleep(5)
     print(json.dumps({'event': 'download_start', 'repository': repository,
                       'revision': revision}), flush=True)
     snapshot = snapshot_download(repo_id=repository, revision=revision,
@@ -39,6 +48,7 @@ for repository, revision, allow in inputs:
     print(json.dumps({'event': 'download_complete', 'repository': repository,
                       'path': snapshot}), flush=True)
 receipt['completed'] = time.time()
-temporary = root / 'download-receipt.json.tmp'
+receipt_name = 'download-receipt.json' if role == 'all' else 'engram-download-receipt.json'
+temporary = root / (receipt_name + '.tmp')
 temporary.write_text(json.dumps(receipt, indent=2) + '\n')
-temporary.replace(root / 'download-receipt.json')
+temporary.replace(root / receipt_name)

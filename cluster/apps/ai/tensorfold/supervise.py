@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Launch a TensorFold rank with a generation barrier and the recipe's host-memory guard."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import resource
+import signal
+import subprocess
+import sys
+import time
+
+from pair_barrier import synchronize
+
+
+class MemoryGuard:
+    def __init__(self, floor=2.5, hard=1.0, hold=4):
+        self.floor, self.hard, self.hold = floor, hard, hold
+        self.since = None
+        self.hard_samples = 0
+
+    def sample(self, available, now):
+        if available >= self.floor:
+            self.since = None
+            self.hard_samples = 0
+            return False
+        self.since = now if self.since is None else self.since
+        self.hard_samples = self.hard_samples + 1 if available < self.hard else 0
+        return self.hard_samples >= 2 or now-self.since >= self.hold
+
+
+def available_gib():
+    for line in Path('/proc/meminfo').read_text().splitlines():
+        if line.startswith('MemAvailable:'):
+            return int(line.split()[1]) / 1048576
+    raise RuntimeError('MemAvailable is missing')
+
+
+def main():
+    # Match the upstream container's per-process limits for registered RDMA memory.
+    resource.setrlimit(resource.RLIMIT_MEMLOCK, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
+    resource.setrlimit(resource.RLIMIT_STACK, (67108864, 67108864))
+    rank = int(os.environ['NODE_RANK'])
+    context = int(os.environ['CONTEXT'])
+    pool = int(os.environ['POOL'])
+    parallel = int(os.environ['PARALLEL'])
+    if not (0 <= rank <= 1 and 1 <= context <= 1048576 and pool >= context
+            and pool % 4096 == 0 and 1 <= parallel <= 16):
+        raise SystemExit('invalid rank/context/pool/parallel configuration')
+    data = Path('/data/deepseek41')
+    if not (data / 'prepared.json').is_file():
+        raise SystemExit('local model preparation receipt is missing')
+    prepared = json.loads((data/'prepared.json').read_text())
+    if (prepared.get('model_revision') != '45ee5d0fd106c94a3d77f721e09cbb2f50e5a16b'
+            or prepared.get('kit_revision') != 'abe07c7d509a0199cc7fec15263be2aa52ac652f'):
+        raise SystemExit('local inputs do not match the pinned model and kernel kit')
+    entry = next(item for item in prepared['rank_files'] if item['rank'] == rank)
+    if (data/'rank-cache'/entry['name']).stat().st_size != entry['bytes']:
+        raise SystemExit('local rank weight file is incomplete')
+    kit = '/data/deepseek41/kit/kit'
+    model = '/data/deepseek41/model'
+    cache = '/data/deepseek41/rank-cache'
+    engram = '/data/deepseek41/engram'
+    token_map = '/data/deepseek41/dsv41_token_map.json'
+    minimum = float(os.environ.get('MIN_AVAIL_GIB', '112'))
+    if available_gib() < minimum:
+        raise SystemExit(f'need {minimum} GiB available before load; have {available_gib():.2f}')
+    knobs = {k: os.environ[k] for k in ['CONTEXT', 'POOL', 'PARALLEL', 'DRAFTS', 'RDMA', 'PAIR_GENERATION']}
+    fingerprint = hashlib.sha256(json.dumps(knobs, sort_keys=True).encode()).hexdigest()
+    synchronize(rank, '192.168.100.10', '192.168.100.11', fingerprint,
+                timeout=1800, port=25061)
+    drafts = os.environ['DRAFTS'] == '1'
+    rdma = os.environ['RDMA'] == '1'
+    env = os.environ.copy()
+    env.update(TF_DS_POOL=str(pool), TF_DS_WINDOW=str(context),
+               TF_DS_STREAMS=str(parallel), TF_DS_REPLAY_FLOOR='1',
+               TF_DS_RANK_CACHE=cache, TF_DS_KIT=kit,
+               TENSORFOLD_CUDA_KERNELS=kit+'/aot', TF_DS_ENGRAM=engram,
+               TF_DS_TOKEN_MAP=token_map, TF_RDMA_GID_INDEX='3',
+               TF_RDMA_IDLE_S='2', TF_RDMA_NAP_US='500',
+               TF_DS_GRAPHS='1', TF_DS_GRAPH_CAP='128', TF_DS_HC_SIDE='1',
+               TF_DS_L2_PREFETCH='1', TF_DS_ENGRAM_AIO='1',
+               TF_DS_CONNECT_S='1800', TF_TP_WORLD='2',
+               TF_TP_MASTER='192.168.100.10', TF_TP_PORT='29620')
+    if rdma:
+        env['TF_RDMA_DEVICES'] = 'rocep1s0f1,roceP2p1s0f1'
+    else:
+        env.pop('TF_RDMA_DEVICES', None)
+    if rank == 0:
+        command = ['tensorfold-native', 'serve', model, '--backend', 'cuda',
+                   '--host', '192.168.1.19', '--port', '8888',
+                   '--name', 'DeepSeek-V4.1-Flash-1017', '--context', str(context),
+                   '--parallel', str(parallel), '--max-tokens', '32768',
+                   '--temperature', '1.0', '--top-p', '0.95', '--top-k', '20',
+                   '--thinking', '--reasoning-effort', 'high',
+                   '--api-key-file', '/auth/VLLM_API_KEY']
+        if not drafts:
+            command.append('--no-drafts')
+    else:
+        command = ['tf-dsv41-lanes', model, cache, '1', '2', '192.168.100.10',
+                   '29620', kit, '--engram', engram, '--token-map', token_map,
+                   '--pool', str(pool), '--streams', str(parallel),
+                   '--drafts', str(int(drafts)), '--graphs', '1', '--graph-cap', '128',
+                   '--side', '1', '--prefetch', '1', '--aio', '1']
+        if rdma:
+            command += ['--rdma', 'rocep1s0f1,roceP2p1s0f1']
+    child = subprocess.Popen(command, env=env, start_new_session=True)
+    stopping = False
+
+    def stop(signum, _frame):
+        nonlocal stopping
+        stopping = True
+        if child.poll() is None:
+            try:
+                os.killpg(child.pid, signum)
+            except ProcessLookupError:
+                pass
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    guard = MemoryGuard(floor=float(os.environ.get('MEMGUARD_GIB', '2.5')))
+    while child.poll() is None:
+        free = available_gib()
+        now = time.monotonic()
+        if guard.sample(free, now):
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            print(json.dumps({'event': 'memory_guard_kill', 'available_gib': free,
+                              'rank': rank}), flush=True)
+            child.wait()
+            raise SystemExit(75)
+        time.sleep(0.25)
+    raise SystemExit(0 if stopping else child.returncode)
+
+
+if __name__ == '__main__':
+    main()

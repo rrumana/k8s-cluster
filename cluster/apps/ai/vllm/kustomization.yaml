@@ -9,6 +9,7 @@ resources:
   - glm-tuning.yaml
   - services.yaml
   - monitoring.yaml
+  - ../tensorfold
 configMapGenerator:
   - name: vllm-launcher
     files:

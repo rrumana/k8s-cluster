@@ -1,0 +1,173 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tensorfold-deepseek41-rank-0
+spec:
+  replicas: 0 # Operator pilot: both ranks are activated together through GitOps.
+  revisionHistoryLimit: 2
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: tensorfold-deepseek41, rank: '0'}
+  template:
+    metadata:
+      labels: {app: tensorfold-deepseek41, rank: '0'}
+      annotations: {linkerd.io/inject: disabled}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      serviceAccountName: vllm
+      runtimeClassName: nvidia
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 90
+      nodeSelector:
+        kubernetes.io/hostname: spark-1
+        kubernetes.io/arch: arm64
+      tolerations:
+        - {key: homelab.rcrumana.xyz/accelerator, operator: Equal, value: nvidia-gb10, effect: NoSchedule}
+      containers:
+        - name: tensorfold
+          image: harbor.rcrumana.xyz/apps-private/tensorfold-deepseek41@sha256:55f324e2a0fc5ba6c45472b8ebc8b684f90861fd6edbb0d5e1ae62070ac89ee5
+          command: [/opt/nvidia/nvidia_entrypoint.sh, python3, -S, /launcher/supervise.py]
+          # Same reviewed verbs-device exception as the existing two-Spark GLM service.
+          securityContext: {privileged: true}
+          ports: [{name: http, containerPort: 8888}]
+          envFrom:
+            - configMapRef: {name: tensorfold-settings}
+          env:
+            - {name: NODE_RANK, value: '0'}
+            - {name: NCCL_IB_HCA, value: 'rocep1s0f1,roceP2p1s0f1'}
+            - {name: NCCL_IB_GID_INDEX, value: '3'}
+            - {name: NCCL_SOCKET_IFNAME, value: enp1s0f1np1}
+            - {name: NCCL_NET, value: IB}
+            - {name: NCCL_NET_PLUGIN, value: none}
+            - {name: NCCL_IB_DISABLE, value: '0'}
+            - {name: NCCL_IB_ROCE_VERSION_NUM, value: '2'}
+            - {name: NCCL_IB_ADDR_FAMILY, value: AF_INET}
+            - {name: NCCL_CROSS_NIC, value: '0'}
+            - {name: NCCL_IB_MERGE_NICS, value: '0'}
+            - {name: NCCL_NVLS_ENABLE, value: '0'}
+            - {name: NCCL_CUMEM_ENABLE, value: '0'}
+            - {name: NCCL_DEBUG, value: WARN}
+            - {name: HF_HUB_OFFLINE, value: '1'}
+            - {name: OMP_NUM_THREADS, value: '1'}
+          resources:
+            requests: {cpu: '12', memory: 100Gi, nvidia.com/gpu: '1'}
+            limits: {memory: 112Gi, nvidia.com/gpu: '1'}
+          startupProbe:
+            exec:
+              command: [python3, -S, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8888/health', timeout=3).read()"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 360
+          readinessProbe:
+            exec:
+              command: [python3, -S, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8888/health', timeout=3).read()"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: data, mountPath: /data, readOnly: true}
+            - {name: rdma, mountPath: /dev/infiniband}
+            - {name: shm, mountPath: /dev/shm}
+            - {name: launcher, mountPath: /launcher, readOnly: true}
+            - {name: auth, mountPath: /auth, readOnly: true}
+      volumes:
+        - name: data
+          hostPath: {path: /var/lib/ai/models, type: Directory}
+        - name: rdma
+          hostPath: {path: /dev/infiniband, type: Directory}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 4Gi}
+        - name: launcher
+          configMap: {name: tensorfold-launcher}
+        - name: auth
+          secret:
+            secretName: ai-inference
+            items: [{key: VLLM_API_KEY, path: VLLM_API_KEY}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tensorfold-deepseek41-rank-1
+spec:
+  replicas: 0 # Operator pilot: both ranks are activated together through GitOps.
+  revisionHistoryLimit: 2
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: tensorfold-deepseek41, rank: '1'}
+  template:
+    metadata:
+      labels: {app: tensorfold-deepseek41, rank: '1'}
+      annotations: {linkerd.io/inject: disabled}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      serviceAccountName: vllm
+      runtimeClassName: nvidia
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 90
+      nodeSelector:
+        kubernetes.io/hostname: spark-2
+        kubernetes.io/arch: arm64
+      tolerations:
+        - {key: homelab.rcrumana.xyz/accelerator, operator: Equal, value: nvidia-gb10, effect: NoSchedule}
+      containers:
+        - name: tensorfold
+          image: harbor.rcrumana.xyz/apps-private/tensorfold-deepseek41@sha256:55f324e2a0fc5ba6c45472b8ebc8b684f90861fd6edbb0d5e1ae62070ac89ee5
+          command: [/opt/nvidia/nvidia_entrypoint.sh, python3, -S, /launcher/supervise.py]
+          # Same reviewed verbs-device exception as the existing two-Spark GLM service.
+          securityContext: {privileged: true}
+          ports: [{name: http, containerPort: 8888}]
+          envFrom:
+            - configMapRef: {name: tensorfold-settings}
+          env:
+            - {name: NODE_RANK, value: '1'}
+            - {name: NCCL_IB_HCA, value: 'rocep1s0f1,roceP2p1s0f1'}
+            - {name: NCCL_IB_GID_INDEX, value: '3'}
+            - {name: NCCL_SOCKET_IFNAME, value: enp1s0f1np1}
+            - {name: NCCL_NET, value: IB}
+            - {name: NCCL_NET_PLUGIN, value: none}
+            - {name: NCCL_IB_DISABLE, value: '0'}
+            - {name: NCCL_IB_ROCE_VERSION_NUM, value: '2'}
+            - {name: NCCL_IB_ADDR_FAMILY, value: AF_INET}
+            - {name: NCCL_CROSS_NIC, value: '0'}
+            - {name: NCCL_IB_MERGE_NICS, value: '0'}
+            - {name: NCCL_NVLS_ENABLE, value: '0'}
+            - {name: NCCL_CUMEM_ENABLE, value: '0'}
+            - {name: NCCL_DEBUG, value: WARN}
+            - {name: HF_HUB_OFFLINE, value: '1'}
+            - {name: OMP_NUM_THREADS, value: '1'}
+          resources:
+            requests: {cpu: '12', memory: 100Gi, nvidia.com/gpu: '1'}
+            limits: {memory: 112Gi, nvidia.com/gpu: '1'}
+          startupProbe:
+            exec:
+              command: [python3, -S, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8888/health', timeout=3).read()"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 360
+          readinessProbe:
+            exec:
+              command: [python3, -S, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8888/health', timeout=3).read()"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: data, mountPath: /data, readOnly: true}
+            - {name: rdma, mountPath: /dev/infiniband}
+            - {name: shm, mountPath: /dev/shm}
+            - {name: launcher, mountPath: /launcher, readOnly: true}
+            - {name: auth, mountPath: /auth, readOnly: true}
+      volumes:
+        - name: data
+          hostPath: {path: /var/lib/ai/models, type: Directory}
+        - name: rdma
+          hostPath: {path: /dev/infiniband, type: Directory}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 4Gi}
+        - name: launcher
+          configMap: {name: tensorfold-launcher}
+        - name: auth
+          secret:
+            secretName: ai-inference
+            items: [{key: VLLM_API_KEY, path: VLLM_API_KEY}]

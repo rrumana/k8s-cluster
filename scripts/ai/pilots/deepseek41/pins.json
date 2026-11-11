@@ -8,5 +8,10 @@
   "model_revision": "45ee5d0fd106c94a3d77f721e09cbb2f50e5a16b",
   "engram_revision": "1bae0e1088993b9b82de08f59de5be5a34e42170",
   "abliteration": false,
-  "alternative_quantizations": "Only evaluate if the Mia pack cannot meet measured capacity requirements."
+  "alternative_quantizations": "Only evaluate if the Mia pack cannot meet measured capacity requirements.",
+  "image": "harbor.rcrumana.xyz/apps-private/tensorfold-deepseek41@sha256:55f324e2a0fc5ba6c45472b8ebc8b684f90861fd6edbb0d5e1ae62070ac89ee5",
+  "image_index_digest": "sha256:ae1f651107942372ac26035171cc01301df398479d894bd8f5e1cc0f71978606",
+  "base_image": "nvcr.io/nvidia/pytorch:26.07-py3@sha256:2140e699b3beaf7f96a0081fd9c9406bc3832b435cdb60dfa2d261f7d2f34a1c",
+  "build_compiler_workers": 2,
+  "build_memory_limit_gib": 4
 }
