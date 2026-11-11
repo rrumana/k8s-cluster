@@ -43,7 +43,7 @@ global:
   podAnnotations:
     # ExternalSecret-backed environment values are read only at pod startup.
     # Bump this whenever a blueprint introduces a new !Env dependency.
-    identity.rcrumana.xyz/config-revision: "2026-09-10-openwebui"
+    identity.rcrumana.xyz/config-revision: "2026-11-11-kagent"
     linkerd.io/inject: enabled
     config.linkerd.io/skip-outbound-ports: "587"
 
@@ -57,6 +57,11 @@ global:
       type: RuntimeDefault
 
   env:
+    - name: AUTHENTIK_OIDC_KAGENT_CLIENT_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: authentik-config
+          key: AUTHENTIK_OIDC_KAGENT_CLIENT_SECRET
     # Gate new pods on the refreshed ESO key, not just the old Secret's existence.
     - name: AUTHENTIK_OIDC_OPENWEBUI_CLIENT_SECRET
       valueFrom:
@@ -167,7 +172,7 @@ worker:
   # through GitOps after updating blueprints so startup discovery reads the
   # current files; keep the serving tier running.
   podAnnotations:
-    identity.rcrumana.xyz/blueprints-revision: "2026-11-06-2026.8-schema"
+    identity.rcrumana.xyz/blueprints-revision: "2026-11-11-kagent"
   serviceAccountName: authentik
   automountServiceAccountToken: false
 
