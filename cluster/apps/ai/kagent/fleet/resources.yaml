@@ -133,6 +133,8 @@ spec:
     original publication dates, not revision dates, fetch dates or model knowledge.
     Preserve the requested scope: machine learning includes more than LLM reasoning.
     Build a diverse candidate pool before ranking; do not anchor on one curated list.
+    Cover different subfields and earlier months within the requested window.
+    Combine relevance and date sorting; a newest-papers listing is not an impact ranking.
 
     For papers, prefer search_papers and batched get_papers for primary metadata,
     authors, dates and abstracts. Use trending_papers and general web search as

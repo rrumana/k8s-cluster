@@ -111,6 +111,8 @@ def parse_feed(body):
     result = []
     for entry in root.findall(ATOM + 'entry'):
         identifier = entry.findtext(ATOM + 'id', '').split('/abs/')[-1]
+        if '/api/errors' in identifier:
+            raise FetchError('INVALID_QUERY', 'Provider rejected the query or identifiers; adjust the request instead of repeating it')
         if identifier.startswith('http') or not PAPER_ID.fullmatch(identifier):
             raise FetchError('INVALID_PROVIDER_DATA', 'arXiv returned an error entry or invalid paper identifier', True)
         result.append({'paper_id': identifier, 'canonical_id': re.sub(r'v\d+$', '', identifier),
@@ -133,17 +135,19 @@ def api(params):
     return cached(url, 300, 'arxiv', run)
 
 
-def search_papers(query, published_after=None, published_before=None, limit=20, start=0):
+def search_papers(query, published_after=None, published_before=None, limit=20, start=0, sort_by="relevance"):
     if not isinstance(query, str) or not 1 <= len(query) <= 256 or any(ord(c) < 32 for c in query):
         raise ValueError('Use a short public-topic search query')
     if type(limit) is not int or not 1 <= limit <= 20 or type(start) is not int or not 0 <= start <= 1000:
         raise ValueError('Use limit1–20 and start0–1000')
+    if sort_by not in ('relevance', 'submittedDate'):
+        raise ValueError('Use relevance or submittedDate sorting')
     first, last = dates(published_after, published_before)
     # Explicit provider date filter plus independent validation of returned dates.
     first_utc = datetime.combine(first, daytime.min, now().tzinfo).astimezone(timezone.utc)
     last_utc = min(datetime.combine(last, daytime.max, now().tzinfo), now()).astimezone(timezone.utc)
     window = f'submittedDate:[{first_utc:%Y%m%d%H%M} TO {last_utc:%Y%m%d%H%M}]'
-    result = api({'search_query': '(' + query + ') AND ' + window, 'start': start, 'max_results': limit, 'sortBy': 'submittedDate', 'sortOrder': 'descending'})
+    result = api({'search_query': '(' + query + ') AND ' + window, 'start': start, 'max_results': limit, 'sortBy': sort_by, 'sortOrder': 'descending'})
     papers = []
     for p in result['papers']:
         try:
