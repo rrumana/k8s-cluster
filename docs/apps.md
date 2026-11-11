@@ -110,7 +110,7 @@ snapshot.
 - cert-manager runs in HA form with 2 controller replicas and 2 replicas each for webhook and cainjector.
 - Let's Encrypt production and staging `ClusterIssuer` objects are declared.
 - DNS-01 challenges use Cloudflare API credentials.
-- A wildcard certificate for `k8s.rcrumana.xyz` and `*.k8s.rcrumana.xyz` is maintained for default ingress use.
+- A wildcard certificate for `rcrumana.xyz` and `*.rcrumana.xyz` is maintained for default ingress use. The former `*.k8s.rcrumana.xyz` application domain is retired.
 
 ### Service mesh: Linkerd
 
