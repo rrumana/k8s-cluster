@@ -57,7 +57,7 @@ def make_fixtures():
             'thinking': False, 'accuracy_scoring': False, 'cases': cases}
 
 
-def request(origin, model, fixture, timeout):
+def request(origin, model, fixture, timeout, stop_event=None, on_first=None):
     endpoint = urlsplit(origin)
     body = dict(fixture, model=model, temperature=0, top_p=1, seed=1234,
                 stream=True, stream_options={'include_usage': True},
@@ -72,6 +72,8 @@ def request(origin, model, fixture, timeout):
     usage = server = None
     events = []
     finish_reason = None
+    cancelled = False
+    request_id = None
     try:
         connection.request('POST', '/v1/chat/completions', json.dumps(body), headers)
         response = connection.getresponse()
@@ -87,6 +89,7 @@ def request(origin, model, fixture, timeout):
             if payload == '[DONE]':
                 break
             event = json.loads(payload)
+            request_id = event.get('id') or request_id
             now = time.perf_counter()
             if event.get('usage'):
                 usage = event['usage']
@@ -97,6 +100,8 @@ def request(origin, model, fixture, timeout):
                 text = delta.get('content') or ''
                 thought = delta.get('reasoning_content') or ''
                 if text or thought:
+                    if first is None and on_first:
+                        on_first(now)
                     first = now if first is None else first
                     last = now
                     events.append({'ms': (now-started)*1000, 'content_chars': len(text),
@@ -104,6 +109,9 @@ def request(origin, model, fixture, timeout):
                 content += text
                 reasoning += thought
                 finish_reason = choice.get('finish_reason') or finish_reason
+            if stop_event is not None and stop_event.is_set():
+                cancelled = True
+                break
         ended = time.perf_counter()
         tokens = (usage or {}).get('completion_tokens')
         decode = (tokens - 1) / (last-first) if tokens and tokens > 1 and last and last > first else None
@@ -113,7 +121,8 @@ def request(origin, model, fixture, timeout):
                 'last_monotonic': last, 'ended_monotonic': ended,
                 'finish_reason': finish_reason, 'content': content, 'reasoning': reasoning,
                 'events': events, 'tensorfold': server,
-                'error': None if usage and first else 'missing usage or generated tokens'}
+                'request_id': request_id, 'intentional_cancellation': cancelled,
+                'error': None if first and (usage or cancelled) else 'missing usage or generated tokens'}
     except Exception as exc:
         return {'error': f'{type(exc).__name__}: {exc}', 'elapsed_ms': (time.perf_counter()-started)*1000}
     finally:

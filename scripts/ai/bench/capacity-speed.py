@@ -8,6 +8,8 @@ import http.client
 import importlib.util
 import json
 import os
+import re
+import threading
 from pathlib import Path
 import time
 from urllib.parse import urlsplit
@@ -49,6 +51,10 @@ def main():
     parser.add_argument('--tag', required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--timeout', type=int, default=1800)
+    parser.add_argument('--no-prime', action='store_true',
+                        help='Submit cold contexts together; avoid priming contexts larger than retention budget')
+    parser.add_argument('--overlap-seconds', type=int, default=0,
+                        help='Cancel after all streams decode together for this long, with native KV metrics proof')
     args = parser.parse_args()
     if not (1 <= args.agents <= 16 and 4096 <= args.prompt_tokens <= 1040000):
         parser.error('agents must be 1..16 and prompt tokens 4096..1040000')
@@ -85,18 +91,25 @@ def main():
         raise RuntimeError('could not size the context safely')
     fixtures = [{'messages': messages(size, agent), 'max_tokens': args.hold_tokens}
                 for agent in range(args.agents)]
+    if args.overlap_seconds:
+        for fixture in fixtures:
+            fixture['ignore_eos'] = True
+    native_counts = [count(args.origin, args.model, f['messages']) for f in fixtures]
     fixture_bytes = json.dumps(fixtures, separators=(',', ':')).encode()
     fixture_path = args.output.with_suffix('.prompts.json.gz')
     fixture_path.write_bytes(gzip.compress(fixture_bytes, mtime=0))
     result = {'tag': args.tag, 'model': args.model, 'agents': args.agents,
+              'started_utc': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
               'requested_prompt_tokens_per_agent': args.prompt_tokens,
               'calibrated_prompt_tokens': native, 'hold_tokens': args.hold_tokens,
+              'native_prompt_counts': native_counts,
               'fixtures_file': fixture_path.name,
               'fixtures_sha256': hashlib.sha256(fixture_bytes).hexdigest(),
               'accuracy_scoring': False, 'priming': [],
-              'note': 'Synthetic capacity fixture. Successful overlap proves residency, not answer quality.'}
+              'priming_skipped': args.no_prime,
+              'note': 'Synthetic capacity fixture. Successful overlap proves residency, not answer quality. Skipping priming does not guarantee an uncached prefix; inspect native cache counters.'}
     args.output.write_text(json.dumps(result, indent=2)+'\n')
-    for index, fixture in enumerate(fixtures):
+    for index, fixture in enumerate([] if args.no_prime else fixtures):
         priming = quick.request(args.origin, args.model, dict(fixture, max_tokens=8), args.timeout)
         result['priming'].append(priming)
         args.output.write_text(json.dumps(result, indent=2)+'\n')
@@ -105,20 +118,59 @@ def main():
         if priming.get('error'):
             raise SystemExit('priming failed; receipt retained')
     started = time.perf_counter()
+    stop = threading.Event()
+    firsts = [None]*args.agents
+    metrics = []
+
+    def first_token(index, now):
+        firsts[index] = now
+        print(json.dumps({'phase': 'first_token', 'agent': index,
+                          'elapsed_seconds': now-started}), flush=True)
+
+    def snapshot():
+        endpoint = urlsplit(args.origin)
+        connection = http.client.HTTPConnection(endpoint.hostname, endpoint.port, timeout=15)
+        try:
+            connection.request('GET', '/metrics', headers={'Authorization': 'Bearer '+os.environ['VLLM_API_KEY']})
+            response = connection.getresponse()
+            if response.status != 200:
+                raise RuntimeError('metrics unavailable')
+            raw = response.read().decode()
+            ratios = [float(x) for x in re.findall(r'^tensorfold:kv_cache_usage_ratio\{[^\n]+\} ([0-9.eE+-]+)$', raw, re.M)]
+            running = re.search(r'^tensorfold:requests_running ([0-9]+)$', raw, re.M)
+            return {'at_monotonic': time.perf_counter(), 'running': int(running[1]) if running else None,
+                    'stream_ratios': ratios, 'raw': raw}
+        finally:
+            connection.close()
+
     with ThreadPoolExecutor(max_workers=args.agents) as executor:
-        futures = [executor.submit(quick.request, args.origin, args.model, fixture, args.timeout)
-                   for fixture in fixtures]
+        futures = [executor.submit(quick.request, args.origin, args.model, fixture, args.timeout,
+                                   stop if args.overlap_seconds else None,
+                                   lambda now, i=i: first_token(i, now))
+                   for i, fixture in enumerate(fixtures)]
+        if args.overlap_seconds:
+            while not any(f.done() for f in futures):
+                if all(x is not None for x in firsts):
+                    metrics.append(snapshot())
+                    if time.perf_counter()-max(firsts) >= args.overlap_seconds:
+                        stop.set()
+                        break
+                time.sleep(1)
+            stop.set()
         streams = [f.result() for f in futures]
     elapsed = time.perf_counter()-started
-    ok = all(not r.get('error') and r.get('usage') for r in streams)
+    metric_proof = bool(metrics and all(m['running'] == args.agents and len(m['stream_ratios']) == args.agents for m in metrics))
+    ok = all(not r.get('error') and (r.get('usage') or (r.get('intentional_cancellation') and metric_proof)) for r in streams)
     overlap = min(r['last_monotonic'] for r in streams)-max(r['first_monotonic'] for r in streams) if ok else None
     result.update(streams=streams, batch_elapsed_seconds=elapsed,
-                  batch_wall_tokens_per_s=sum((r.get('usage') or {}).get('completion_tokens',0) for r in streams)/elapsed,
-                  total_native_prompt_tokens=sum((r.get('usage') or {}).get('prompt_tokens',0) for r in streams),
+                  batch_wall_tokens_per_s=(sum((r.get('usage') or {}).get('completion_tokens',0) for r in streams)/elapsed) if all(r.get('usage') for r in streams) else None,
+                  total_native_prompt_tokens=sum(native_counts),
                   common_decode_overlap_seconds=overlap,
+                  live_metrics=metrics, intentional_overlap_seconds=args.overlap_seconds,
+                  live_metrics_proof=metric_proof,
                   residency_observed=bool(ok and overlap is not None and overlap > 0))
     args.output.write_text(json.dumps(result, indent=2)+'\n')
-    print(json.dumps({k:v for k,v in result.items() if k not in ['priming','streams']}), flush=True)
+    print(json.dumps({k:v for k,v in result.items() if k not in ['priming','streams','live_metrics']}), flush=True)
 
 
 if __name__ == '__main__':

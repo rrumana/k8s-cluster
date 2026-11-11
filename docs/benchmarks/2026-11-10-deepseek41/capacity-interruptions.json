@@ -1,0 +1,24 @@
+{
+  "accuracy_scoring": false,
+  "events": [
+    {
+      "trial": "capacity-16x128k.json",
+      "operator_interrupted": true,
+      "reason": "Restarted before capacity qualification to make the hold deterministic with ignore_eos."
+    },
+    {
+      "trial": "capacity-16x128k-forced.json",
+      "operator_interrupted": true,
+      "reason": "Management Ethernet carrier flaps on spark-1 interrupted the trial. User confirmed accidentally disturbing rack cabling; connectivity recovered without a model restart.",
+      "kernel_driver": "r8127 11.014.00-NAPI",
+      "kernel_event_interval_utc": [
+        "2026-11-11T07:54:49Z",
+        "2026-11-11T07:57:55Z"
+      ],
+      "minimum_head_available_gib_observed": 3.6177101135253906,
+      "memory_guard_trip": false,
+      "rank_restarts": 0,
+      "capacity_conclusion": null
+    }
+  ]
+}
