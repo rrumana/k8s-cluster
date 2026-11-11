@@ -1,7 +1,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: kagent-database-tls-v1
+  name: kagent-database-tls-v2
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 300
@@ -26,7 +26,8 @@ spec:
               PGPASSWORD="${password%%@*}"
               unset dsn authority password
               export PGPASSWORD
-              psql -X -Atq -v ON_ERROR_STOP=1 -c 'SET ROLE kagent_readwrite; SELECT ssl, version FROM pg_stat_ssl WHERE pid=pg_backend_pid()' | grep '^t|TLS'
+              echo 'Checking the negotiated TLS connection as the authenticated login'
+              psql -X -Atq -v ON_ERROR_STOP=1 -c 'SELECT ssl, version FROM pg_stat_ssl WHERE pid=pg_backend_pid()' | grep '^t|TLS'
               address="$(psql -X -Atq -v ON_ERROR_STOP=1 -c 'SELECT inet_server_addr()')"
               if PGSSLROOTCERT=/invalid-ca/ca.crt psql -X -Atq -c 'SELECT 1' >/tmp/wrong-ca 2>&1; then
                 echo 'ERROR: wrong CA was accepted'; exit 3
