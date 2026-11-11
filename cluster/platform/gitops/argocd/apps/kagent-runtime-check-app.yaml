@@ -15,4 +15,13 @@ spec:
     server: https://kubernetes.default.svc
     namespace: kagent
   syncPolicy:
-    automated: {prune: true, selfHeal: true}
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 2
+      refresh: true
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 30s
