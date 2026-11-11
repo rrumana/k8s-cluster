@@ -7,6 +7,7 @@ resources:
   - externalsecret.yaml
   - media-library-bulk-pvc.yaml
   - media-library-bulk-torrent-pv.yaml
+  - arr-scratch-copy-job.yaml
   - media-library-bulk-torrent-eva-2-pv.yaml
   - media-library-bulk-torrent-eva-3-pv.yaml
   - serviceaccount.yaml

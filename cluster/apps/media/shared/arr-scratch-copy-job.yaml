@@ -1,0 +1,65 @@
+# Temporary maintenance Job: retire after copy verification and portable ARR start.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: arr-portable-scratch-copy-v1
+  namespace: media
+  annotations:
+    argocd.argoproj.io/sync-wave: '5'
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels: {app: arr-portable-scratch-copy}
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      nodeSelector: {kubernetes.io/hostname: eva-3}
+      containers:
+        - name: copy
+          image: harbor.rcrumana.xyz/apps-private/kagent-platform-python@sha256:4505e944b48506b63ebc62717c2dbdffdd8f1a57d64c0ee0aec687a7d44b01bb
+          command: [python3, -c]
+          args:
+            - |
+              import hashlib, os, shutil
+              from pathlib import Path
+              source=Path('/source'); target=Path('/media/Torrent/.incomplete')
+              files=[]; total=0
+              for p in source.rglob('*'):
+                  if p.is_symlink(): raise RuntimeError('Refusing scratch symlink')
+                  if p.is_file():
+                      total+=p.stat().st_size
+                      files.append(p)
+                  elif not p.is_dir(): raise RuntimeError('Refusing special scratch file')
+              if total > 4*1024**3: raise RuntimeError('Scratch grew beyond reviewed copy budget')
+              if target.exists() and any(target.iterdir()):
+                  raise RuntimeError('Destination is not empty; refusing overwrite')
+              target.mkdir(parents=True, exist_ok=True)
+              for p in source.rglob('*'):
+                  dst=target/p.relative_to(source)
+                  if p.is_dir(): dst.mkdir(parents=True, exist_ok=True)
+                  else:
+                      dst.parent.mkdir(parents=True, exist_ok=True)
+                      shutil.copy2(p,dst)
+                      if hashlib.file_digest(p.open('rb'),'sha256').digest()!=hashlib.file_digest(dst.open('rb'),'sha256').digest():
+                          raise RuntimeError('Scratch copy checksum mismatch')
+              for p in [target,*target.rglob('*')]: os.chown(p,1000,1000)
+              print(f'Copied and verified {len(files)} scratch files ({total} bytes); original preserved')
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL], add: [CHOWN, DAC_OVERRIDE, FOWNER]}
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {cpu: '1', memory: 256Mi}
+          volumeMounts:
+            - {name: old, mountPath: /source, readOnly: true}
+            - {name: media, mountPath: /media}
+      volumes:
+        - name: old
+          hostPath: {path: /var/lib/qbit-temp, type: Directory}
+        - name: media
+          persistentVolumeClaim: {claimName: media-library-bulk-torrent}
+      imagePullSecrets: [{name: harbor-pull-creds}]
