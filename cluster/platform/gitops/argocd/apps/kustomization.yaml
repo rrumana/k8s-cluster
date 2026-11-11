@@ -104,3 +104,5 @@ labels:
   - pairs:
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
+
+  - radar-retirement-app.yaml

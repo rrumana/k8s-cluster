@@ -1,0 +1,631 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: radar-retirement-20261111
+  namespace: automation
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: radar-retirement-20261111
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - pods
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - apps
+  resources:
+  - statefulsets
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - apps
+  resources:
+  - daemonsets
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - apps
+  resources:
+  - replicasets
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - batch
+  resources:
+  - cronjobs
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - ingresses
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - cert-manager.io
+  resources:
+  - certificates
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - monitoring.coreos.com
+  resources:
+  - servicemonitors
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - admissionregistration.k8s.io
+  resources:
+  - validatingwebhookconfigurations
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - admissionregistration.k8s.io
+  resources:
+  - mutatingwebhookconfigurations
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - gateways
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - argoproj.io
+  resources:
+  - applications
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - discovery.k8s.io
+  resources:
+  - endpointslices
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - volsync.backube
+  resources:
+  - replicationsources
+  verbs:
+  - get
+  - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: radar-retirement-20261111
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: radar-retirement-20261111
+subjects:
+- kind: ServiceAccount
+  name: radar-retirement-20261111
+  namespace: automation
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: radar-retirement-20261111
+  namespace: argocd
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  verbs:
+  - get
+  - patch
+  resourceNames:
+  - argocd-cm
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - argocd
+  verbs:
+  - get
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: radar-retirement-20261111
+  namespace: argocd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: radar-retirement-20261111
+subjects:
+- kind: ServiceAccount
+  name: radar-retirement-20261111
+  namespace: automation
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: radar-retirement-20261111
+  namespace: automation
+rules:
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  verbs:
+  - get
+  - delete
+  resourceNames:
+  - renovate-promoter-29903490
+  - renovate-promoter-29902140
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: radar-retirement-20261111
+  namespace: automation
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: radar-retirement-20261111
+subjects:
+- kind: ServiceAccount
+  name: radar-retirement-20261111
+  namespace: automation
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: radar-retirement-20261111
+  namespace: databases
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - services
+  verbs:
+  - get
+  - delete
+  resourceNames:
+  - admission
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: radar-retirement-20261111
+  namespace: databases
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: radar-retirement-20261111
+subjects:
+- kind: ServiceAccount
+  name: radar-retirement-20261111
+  namespace: automation
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: radar-retirement-20261111
+  namespace: default
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - services
+  verbs:
+  - get
+  - delete
+  resourceNames:
+  - argocd-applicationset-controller
+  - argocd-dex-server
+  - argocd-metrics
+  - argocd-notifications-controller-metrics
+  - argocd-repo-server
+  - argocd-server-metrics
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: radar-retirement-20261111
+  namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: radar-retirement-20261111
+subjects:
+- kind: ServiceAccount
+  name: radar-retirement-20261111
+  namespace: automation
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: radar-retirement-20261111
+  namespace: development
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - persistentvolumeclaims
+  verbs:
+  - get
+  - delete
+  resourceNames:
+  - volsync-src-gitea-shared-storage-backup-cache
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: radar-retirement-20261111
+  namespace: development
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: radar-retirement-20261111
+subjects:
+- kind: ServiceAccount
+  name: radar-retirement-20261111
+  namespace: automation
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: radar-retirement-20261111
+  namespace: ingress-haproxy
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - secrets
+  verbs:
+  - get
+  - delete
+  resourceNames:
+  - wildcard-k8s-rcrumana-xyz-tls
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  verbs:
+  - get
+  resourceNames:
+  - haproxy-ingress
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - http-to-https-redirect
+  verbs:
+  - get
+  - delete
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - gateways
+  resourceNames:
+  - public
+  verbs:
+  - get
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: radar-retirement-20261111
+  namespace: ingress-haproxy
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: radar-retirement-20261111
+subjects:
+- kind: ServiceAccount
+  name: radar-retirement-20261111
+  namespace: automation
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: radar-retirement-20261111
+  namespace: media
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - secrets
+  verbs:
+  - get
+  - delete
+  resourceNames:
+  - immich-k8s-rcrumana-xyz-tls
+  - jellyfin-k8s-rcrumana-xyz-tls
+  - jellyseerr-k8s-rcrumana-xyz-tls
+  - lidarr-k8s-rcrumana-xyz-tls
+  - plex-k8s-rcrumana-xyz-tls
+  - prowlarr-k8s-rcrumana-xyz-tls
+  - qbit-k8s-rcrumana-xyz-tls
+  - qbit-lts-k8s-rcrumana-xyz-tls
+  - qbit-lts2-k8s-rcrumana-xyz-tls
+  - radarr-k8s-rcrumana-xyz-tls
+  - sonarr-k8s-rcrumana-xyz-tls
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: radar-retirement-20261111
+  namespace: media
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: radar-retirement-20261111
+subjects:
+- kind: ServiceAccount
+  name: radar-retirement-20261111
+  namespace: automation
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: radar-retirement-20261111
+  namespace: other
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - secrets
+  verbs:
+  - get
+  - delete
+  resourceNames:
+  - nas-k8s-rcrumana-xyz-tls
+  - router-k8s-rcrumana-xyz-tls
+- apiGroups:
+  - ''
+  resources:
+  - services
+  resourceNames:
+  - opnsense-https
+  verbs:
+  - get
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: radar-retirement-20261111
+  namespace: other
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: radar-retirement-20261111
+subjects:
+- kind: ServiceAccount
+  name: radar-retirement-20261111
+  namespace: automation
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: radar-retirement-20261111
+  namespace: productivity
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - secrets
+  verbs:
+  - get
+  - delete
+  resourceNames:
+  - collabora-k8s-rcrumana-xyz-tls
+  - nextcloud-k8s-rcrumana-xyz-tls
+  - unifi-k8s-rcrumana-xyz-tls
+  - uptime-kuma-k8s-rcrumana-xyz-tls
+  - vaultwarden-k8s-rcrumana-xyz-tls
+  - whiteboard-k8s-rcrumana-xyz-tls
+  - unifios-rcrumana-xyz-tls
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: radar-retirement-20261111
+  namespace: productivity
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: radar-retirement-20261111
+subjects:
+- kind: ServiceAccount
+  name: radar-retirement-20261111
+  namespace: automation
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: radar-retirement-20261111
+  namespace: search
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - services
+  verbs:
+  - get
+  - delete
+  resourceNames:
+  - opensearch-logs-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: radar-retirement-20261111
+  namespace: search
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: radar-retirement-20261111
+subjects:
+- kind: ServiceAccount
+  name: radar-retirement-20261111
+  namespace: automation
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: radar-retirement-20261111
+  namespace: service-mesh
+rules:
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  verbs:
+  - get
+  - delete
+  resourceNames:
+  - linkerd-heartbeat-29873960
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: radar-retirement-20261111
+  namespace: service-mesh
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: radar-retirement-20261111
+subjects:
+- kind: ServiceAccount
+  name: radar-retirement-20261111
+  namespace: automation
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: radar-retirement-20261111
+  namespace: web
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - secrets
+  verbs:
+  - get
+  - delete
+  resourceNames:
+  - k8s-rcrumana-xyz-tls
+  - portfolio-k8s-rcrumana-xyz-tls
+  - staging-k8s-rcrumana-xyz-tls
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: radar-retirement-20261111
+  namespace: web
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: radar-retirement-20261111
+subjects:
+- kind: ServiceAccount
+  name: radar-retirement-20261111
+  namespace: automation
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: radar-retirement-20261111
+  namespace: automation
+  annotations:
+    argocd.argoproj.io/sync-wave: '10'
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      annotations:
+        linkerd.io/inject: disabled
+    spec:
+      restartPolicy: Never
+      serviceAccountName: radar-retirement-20261111
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
+      imagePullSecrets:
+      - name: harbor-pull-creds
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: retire
+        image: harbor.rcrumana.xyz/apps-private/kagent-platform-python@sha256:4505e944b48506b63ebc62717c2dbdffdd8f1a57d64c0ee0aec687a7d44b01bb
+        command:
+        - python3
+        - /app/cleanup.py
+        - --execute
+        resources:
+          requests:
+            cpu: 25m
+            memory: 128Mi
+          limits:
+            memory: 256Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: code
+          mountPath: /app
+          readOnly: true
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: code
+        configMap:
+          name: radar-retirement-code
+      - name: tmp
+        emptyDir: {}
