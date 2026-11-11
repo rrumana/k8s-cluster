@@ -1,0 +1,196 @@
+{
+  "tag": "1m-pool4m-single-1040k",
+  "model": "DeepSeek-V4.1-Flash-1017",
+  "agents": 1,
+  "started_utc": "2026-11-11T08:42:11Z",
+  "requested_prompt_tokens_per_agent": 1040000,
+  "calibrated_prompt_tokens": 1039985,
+  "hold_tokens": 64,
+  "native_prompt_counts": [
+    1039985
+  ],
+  "fixtures_file": "capacity-1x1040k.prompts.json.gz",
+  "fixtures_sha256": "7358d88ecc37430094b3896ae9a090b5ab609f06e8bf858f4eee283ea4426fae",
+  "accuracy_scoring": false,
+  "priming": [],
+  "priming_skipped": true,
+  "note": "Synthetic capacity fixture. Successful overlap proves residency, not answer quality. Skipping priming does not guarantee an uncached prefix; inspect native cache counters.",
+  "streams": [
+    {
+      "usage": {
+        "prompt_tokens": 1039985,
+        "completion_tokens": 64,
+        "total_tokens": 1040049,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        }
+      },
+      "ttft_ms": 526897.2210900101,
+      "elapsed_ms": 527915.5912009883,
+      "decode_tokens_per_s": 61.884042281084554,
+      "started_monotonic": 182210.534658516,
+      "first_monotonic": 182737.431879606,
+      "last_monotonic": 182738.449912651,
+      "ended_monotonic": 182738.450249717,
+      "finish_reason": "length",
+      "content": "# A Practical Guide to Debugging Intermittent Latency in a Small Web Service\n\nIntermittent latency is the hardest class of performance problem to debug, because by definition it refuses to appear when you are watching. A service that is slow every time is easy: you profile it, find the hot path,",
+      "reasoning": "",
+      "events": [
+        {
+          "ms": 526897.2210900101,
+          "content_chars": 1,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 526981.2291289854,
+          "content_chars": 2,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527039.3316219852,
+          "content_chars": 35,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527094.9276929896,
+          "content_chars": 20,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527147.6645859948,
+          "content_chars": 22,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527201.5788879944,
+          "content_chars": 25,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527243.6898569867,
+          "content_chars": 14,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527288.1346860086,
+          "content_chars": 15,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527326.7820010078,
+          "content_chars": 11,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527366.1057649879,
+          "content_chars": 7,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527405.5065920111,
+          "content_chars": 11,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527444.0723359876,
+          "content_chars": 11,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527482.6797280111,
+          "content_chars": 11,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527520.3484430094,
+          "content_chars": 15,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527558.4570560022,
+          "content_chars": 17,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527597.6750940026,
+          "content_chars": 11,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527633.6223969993,
+          "content_chars": 13,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527669.6055869979,
+          "content_chars": 6,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527707.9112580104,
+          "content_chars": 8,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527746.9128319935,
+          "content_chars": 6,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527781.0686329904,
+          "content_chars": 12,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527818.3709470031,
+          "content_chars": 9,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527852.5607420015,
+          "content_chars": 8,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527885.3796159965,
+          "content_chars": 5,
+          "reasoning_chars": 0
+        },
+        {
+          "ms": 527915.254135005,
+          "content_chars": 1,
+          "reasoning_chars": 0
+        }
+      ],
+      "tensorfold": {
+        "enable_thinking": false,
+        "reasoning_effort": "none",
+        "engine": "lanes",
+        "tokens_per_second": 61.87093797957496,
+        "seconds": 526.809588264,
+        "prefill_seconds": 525.789957324,
+        "prefill_widths": [],
+        "prefill_raised": [],
+        "time_to_first_token": 526.855486648,
+        "sampling": "greedy",
+        "drafts": true,
+        "token_sha": "35bc9f0a6b63",
+        "min_rows": 2
+      },
+      "request_id": "chatcmpl-9ad0047560161f74868e6132f0bb2f93",
+      "intentional_cancellation": false,
+      "error": null
+    }
+  ],
+  "batch_elapsed_seconds": 527.9161507840035,
+  "batch_wall_tokens_per_s": 0.12123137340078377,
+  "total_native_prompt_tokens": 1039985,
+  "common_decode_overlap_seconds": 1.0180330449948087,
+  "live_metrics": [],
+  "intentional_overlap_seconds": 0,
+  "live_metrics_proof": false,
+  "residency_observed": true
+}

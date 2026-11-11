@@ -1,0 +1,213 @@
+{
+  "at_utc": "2026-11-11T09:04:01Z",
+  "apps": [
+    {
+      "name": "vllm",
+      "sync": {
+        "comparedTo": {
+          "destination": {
+            "namespace": "ai",
+            "server": "https://kubernetes.default.svc"
+          },
+          "source": {
+            "path": "cluster/apps/ai/vllm",
+            "repoURL": "https://git.rcrumana.xyz/rcrumana/k8s-cluster.git",
+            "targetRevision": "main"
+          }
+        },
+        "revision": "245987e71115511ce4f59c4074173c9c60a89859",
+        "status": "Synced"
+      },
+      "health": {
+        "lastTransitionTime": "2026-11-11T08:42:08Z",
+        "status": "Healthy"
+      }
+    },
+    {
+      "name": "llama-backend",
+      "sync": {
+        "comparedTo": {
+          "destination": {
+            "namespace": "ai",
+            "server": "https://kubernetes.default.svc"
+          },
+          "source": {
+            "path": "cluster/apps/ai/llm-gateway",
+            "repoURL": "https://git.rcrumana.xyz/rcrumana/k8s-cluster.git",
+            "targetRevision": "main"
+          }
+        },
+        "revision": "245987e71115511ce4f59c4074173c9c60a89859",
+        "status": "Synced"
+      },
+      "health": {
+        "lastTransitionTime": "2026-11-11T08:58:54Z",
+        "status": "Healthy"
+      }
+    },
+    {
+      "name": "openwebui",
+      "sync": {
+        "comparedTo": {
+          "destination": {
+            "namespace": "ai",
+            "server": "https://kubernetes.default.svc"
+          },
+          "source": {
+            "path": "cluster/apps/ai/openwebui",
+            "repoURL": "https://git.rcrumana.xyz/rcrumana/k8s-cluster.git",
+            "targetRevision": "main"
+          }
+        },
+        "revision": "245987e71115511ce4f59c4074173c9c60a89859",
+        "status": "Synced"
+      },
+      "health": {
+        "lastTransitionTime": "2026-11-11T08:57:43Z",
+        "status": "Healthy"
+      }
+    },
+    {
+      "name": "kagent",
+      "sync": {
+        "comparedTo": {
+          "destination": {
+            "namespace": "kagent",
+            "server": "https://kubernetes.default.svc"
+          },
+          "source": {
+            "helm": {
+              "releaseName": "kagent",
+              "valueFiles": [
+                "../../values-kagent.yaml"
+              ]
+            },
+            "path": "cluster/apps/ai/kagent/vendor/kagent",
+            "repoURL": "https://git.rcrumana.xyz/rcrumana/k8s-cluster.git",
+            "targetRevision": "main"
+          }
+        },
+        "revision": "245987e71115511ce4f59c4074173c9c60a89859",
+        "status": "Synced"
+      },
+      "health": {
+        "lastTransitionTime": "2026-11-11T05:38:21Z",
+        "status": "Healthy"
+      }
+    },
+    {
+      "name": "kagent-model",
+      "sync": {
+        "comparedTo": {
+          "destination": {
+            "namespace": "kagent",
+            "server": "https://kubernetes.default.svc"
+          },
+          "source": {
+            "path": "cluster/apps/ai/kagent/model-proxy",
+            "repoURL": "https://git.rcrumana.xyz/rcrumana/k8s-cluster.git",
+            "targetRevision": "main"
+          }
+        },
+        "revision": "245987e71115511ce4f59c4074173c9c60a89859",
+        "status": "Synced"
+      },
+      "health": {
+        "lastTransitionTime": "2026-11-11T08:57:58Z",
+        "status": "Healthy"
+      }
+    }
+  ],
+  "deployments": [
+    {
+      "namespace": "ai",
+      "name": "tensorfold-deepseek41-rank-0",
+      "desired_replicas": 1,
+      "ready_replicas": 1,
+      "updated_replicas": 1,
+      "images": [
+        "harbor.rcrumana.xyz/apps-private/tensorfold-deepseek41@sha256:55f324e2a0fc5ba6c45472b8ebc8b684f90861fd6edbb0d5e1ae62070ac89ee5"
+      ]
+    },
+    {
+      "namespace": "ai",
+      "name": "tensorfold-deepseek41-rank-1",
+      "desired_replicas": 1,
+      "ready_replicas": 1,
+      "updated_replicas": 1,
+      "images": [
+        "harbor.rcrumana.xyz/apps-private/tensorfold-deepseek41@sha256:55f324e2a0fc5ba6c45472b8ebc8b684f90861fd6edbb0d5e1ae62070ac89ee5"
+      ]
+    },
+    {
+      "namespace": "ai",
+      "name": "vllm-glm-rank-0",
+      "desired_replicas": 0,
+      "ready_replicas": 0,
+      "updated_replicas": 0,
+      "images": [
+        "harbor.rcrumana.xyz/apps-private/vllm-glm53:compact-ab1102a-4@sha256:eddf8c8d8b835eeaeae9e3005f6a6e9e787a1e65f9c30d7954c6e0eac94c107f"
+      ]
+    },
+    {
+      "namespace": "ai",
+      "name": "vllm-glm-rank-1",
+      "desired_replicas": 0,
+      "ready_replicas": 0,
+      "updated_replicas": 0,
+      "images": [
+        "harbor.rcrumana.xyz/apps-private/vllm-glm53:compact-ab1102a-4@sha256:eddf8c8d8b835eeaeae9e3005f6a6e9e787a1e65f9c30d7954c6e0eac94c107f"
+      ]
+    },
+    {
+      "namespace": "ai",
+      "name": "llm-gateway",
+      "desired_replicas": 2,
+      "ready_replicas": 2,
+      "updated_replicas": 2,
+      "images": [
+        "harbor.rcrumana.xyz/proxy-ghcr/berriai/litellm:v1.108.1@sha256:562251f032a0075a5e5a775b8f44aa9f9f1e93d16562892565f29bfa23fbf2f6"
+      ]
+    },
+    {
+      "namespace": "ai",
+      "name": "openwebui",
+      "desired_replicas": 2,
+      "ready_replicas": 2,
+      "updated_replicas": 2,
+      "images": [
+        "harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.13.0@sha256:2272b0fb7c8783a016bcc179abb467cfa34590c99c5e6560fe0e9155b4820a09"
+      ]
+    },
+    {
+      "namespace": "kagent",
+      "name": "kagent-model",
+      "desired_replicas": 1,
+      "ready_replicas": 1,
+      "updated_replicas": 1,
+      "images": [
+        "harbor.rcrumana.xyz/apps-private/kagent-platform-python@sha256:4505e944b48506b63ebc62717c2dbdffdd8f1a57d64c0ee0aec687a7d44b01bb"
+      ]
+    }
+  ],
+  "ranks": [
+    {
+      "rank": 0,
+      "pod": "tensorfold-deepseek41-rank-0-67f86b64d6-9z4kt",
+      "restarts": 0,
+      "ready": true,
+      "minimum_available_gib": 3.918609619140625,
+      "latest_available_gib": 3.96636962890625
+    },
+    {
+      "rank": 1,
+      "pod": "tensorfold-deepseek41-rank-1-6f7f965bbc-v9ptf",
+      "restarts": 0,
+      "ready": true,
+      "minimum_available_gib": 5.578884124755859,
+      "latest_available_gib": 5.643524169921875
+    }
+  ],
+  "model_config": "DeepSeek-V4.1-Flash-1017",
+  "remaining_pilot_jobs": []
+}

@@ -1,0 +1,20 @@
+{
+  "passed": true,
+  "accuracy_scoring": false,
+  "path": "agent proxy -> production gateway -> TensorFold",
+  "request_body_bytes": 6056582,
+  "usage": {
+    "completion_tokens": 64,
+    "prompt_tokens": 1039985,
+    "total_tokens": 1040049,
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    },
+    "prompt_tokens_details": {
+      "cached_tokens": 1038336
+    }
+  },
+  "ttft_seconds": 3.5404965610068757,
+  "elapsed_seconds": 4.6187673620006535,
+  "output": "# A Practical Guide to Debugging Intermittent Latency in a Small Web Service\n\nIntermittent latency is the hardest class of performance problem to debug, because by definition it refuses to appear when you are watching. A service that is slow every time is easy: you profile it, find the hot path,"
+}

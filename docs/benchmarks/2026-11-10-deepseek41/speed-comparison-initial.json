@@ -1,0 +1,120 @@
+{
+  "accuracy_scoring": false,
+  "measurement": "Native completion usage with client SSE boundary decode estimate; aggregate throughput uses actual batch wall time. Same saved prompt bytes; tokenizers differ.",
+  "fixtures_sha256": "26852d7988d7da5f1321c159bfbfa0763eb8277003faa3ccabd5c63832788373",
+  "models": {
+    "GLM-5.3-Flash": {
+      "prose": {
+        "1": {
+          "median_stream_decode_tokens_per_s": 21.734840999565527,
+          "median_actual_batch_tokens_per_s": 20.588803248615754,
+          "samples": 2
+        },
+        "4": {
+          "median_stream_decode_tokens_per_s": 12.585787653617778,
+          "median_actual_batch_tokens_per_s": 46.87601108564657,
+          "samples": 8
+        }
+      },
+      "code": {
+        "1": {
+          "median_stream_decode_tokens_per_s": 30.843694742544173,
+          "median_actual_batch_tokens_per_s": 29.613167468995417,
+          "samples": 2
+        },
+        "4": {
+          "median_stream_decode_tokens_per_s": 19.40408734116573,
+          "median_actual_batch_tokens_per_s": 71.62087705419182,
+          "samples": 8
+        }
+      },
+      "prefill": [
+        {
+          "case": "prefill-4096-bytes",
+          "native_prompt_tokens": 733,
+          "ttft_ms": 1249.4313850183971,
+          "prompt_tokens_over_ttft_per_s": 586.6668700572197
+        },
+        {
+          "case": "prefill-16384-bytes",
+          "native_prompt_tokens": 2808,
+          "ttft_ms": 2772.379478003131,
+          "prompt_tokens_over_ttft_per_s": 1012.8483572611515
+        },
+        {
+          "case": "prefill-32768-bytes",
+          "native_prompt_tokens": 5586,
+          "ttft_ms": 4708.358450996457,
+          "prompt_tokens_over_ttft_per_s": 1186.4007505243792
+        }
+      ]
+    },
+    "DeepSeek-V4.1-Flash-1017": {
+      "prose": {
+        "1": {
+          "median_stream_decode_tokens_per_s": 60.942780029779136,
+          "median_actual_batch_tokens_per_s": 57.79196110279563,
+          "samples": 2
+        },
+        "4": {
+          "median_stream_decode_tokens_per_s": 30.421878649259995,
+          "median_actual_batch_tokens_per_s": 114.37668698425513,
+          "samples": 8
+        }
+      },
+      "code": {
+        "1": {
+          "median_stream_decode_tokens_per_s": 94.2540756982113,
+          "median_actual_batch_tokens_per_s": 88.51709551669208,
+          "samples": 2
+        },
+        "4": {
+          "median_stream_decode_tokens_per_s": 49.00381523748828,
+          "median_actual_batch_tokens_per_s": 176.09116137925378,
+          "samples": 8
+        }
+      },
+      "prefill": [
+        {
+          "case": "prefill-4096-bytes",
+          "native_prompt_tokens": 758,
+          "ttft_ms": 618.218446004903,
+          "prompt_tokens_over_ttft_per_s": 1226.103822845151
+        },
+        {
+          "case": "prefill-16384-bytes",
+          "native_prompt_tokens": 2942,
+          "ttft_ms": 1535.8179790200666,
+          "prompt_tokens_over_ttft_per_s": 1915.5915871470343
+        },
+        {
+          "case": "prefill-32768-bytes",
+          "native_prompt_tokens": 5861,
+          "ttft_ms": 2640.2612650126684,
+          "prompt_tokens_over_ttft_per_s": 2219.856071695192
+        }
+      ]
+    }
+  },
+  "baseline_conditions": {
+    "download_active": true,
+    "reason": "User requested starting the model download before running the current-model baseline.",
+    "elapsed_seconds": 188.551889002003,
+    "host_summary": "glm-speed-host-summary.json"
+  },
+  "deepseek_conditions": {
+    "context_window": 262144,
+    "pool_positions": 1048576,
+    "configured_slots": 4,
+    "kv_sharding": false,
+    "graph_cap": 128,
+    "download_or_build_active": false,
+    "host_summary": "deepseek-256k-speed-host-summary.json"
+  },
+  "comparison_limits": [
+    "Two repetitions per prose/code condition; not a sustained-load or accuracy evaluation.",
+    "Native token counts differ between tokenizers.",
+    "GLM baseline overlapped the requested download and observed some host swap I/O; see host summary.",
+    "The final larger-context profile needs its own matched speed pass."
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "accuracy_scoring": false,
+  "models": {
+    "object": "list",
+    "data": [
+      {
+        "id": "DeepSeek-V4.1-Flash-1017",
+        "object": "model",
+        "created": 1794387134,
+        "owned_by": "tensorfold",
+        "max_model_len": 1048576
+      }
+    ]
+  },
+  "structured_output_probes": [
+    {
+      "request": {
+        "model": "DeepSeek-V4.1-Flash-1017",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Return a JSON object with ok true."
+          }
+        ],
+        "max_tokens": 16,
+        "reasoning_effort": "none",
+        "response_format": {
+          "type": "json_object"
+        }
+      },
+      "status": 400,
+      "response": {
+        "error": {
+          "message": "structured output (response_format and the guided_* fields) is not supported by this engine yet",
+          "type": "invalid_request_error"
+        }
+      }
+    },
+    {
+      "request": {
+        "model": "DeepSeek-V4.1-Flash-1017",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Return a JSON object with ok true."
+          }
+        ],
+        "max_tokens": 16,
+        "reasoning_effort": "none",
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "capability_probe",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "ok"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "status": 400,
+      "response": {
+        "error": {
+          "message": "structured output (response_format and the guided_* fields) is not supported by this engine yet",
+          "type": "invalid_request_error"
+        }
+      }
+    }
+  ]
+}

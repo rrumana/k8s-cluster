@@ -25,8 +25,10 @@ def request(origin, key, path, body=None):
 
 
 def check(origin, key):
-    status, _ = request(origin, 'invalid-synthetic-key', '/v1/models')
-    assert status == 401, ('invalid key accepted', status)
+    invalid_status, invalid_body = request(origin, 'sk-invalid-synthetic-key-for-auth-probe', '/v1/models')
+    # A master-key-only LiteLLM instance returns 400/no_db_connection when an
+    # unknown key falls through to virtual-key lookup. The agent boundary uses 401.
+    assert invalid_status in (400, 401, 403) and 'error' in json.loads(invalid_body), ('invalid key rejection', invalid_status)
     status, raw = request(origin, key, '/v1/models')
     assert status == 200, ('model discovery', status)
     ids = [m['id'] for m in json.loads(raw)['data']]
@@ -50,10 +52,30 @@ def check(origin, key):
     assert status == 200, ('tool continuation', status, raw[:512])
     second = json.loads(raw)
     assert second['choices'][0]['message'].get('content'), second
+    status, raw = request(origin, key, '/v1/chat/completions', dict(common,
+                          messages=messages[:1], tools=tools, tool_choice='required',
+                          stream=True, stream_options={'include_usage': True}))
+    assert status == 200, ('streamed tool response', status)
+    streamed_calls = {}
+    tool_finish = None
+    for line in raw.splitlines():
+        if not line.startswith(b'data:') or line[5:].strip() == b'[DONE]':
+            continue
+        event = json.loads(line[5:])
+        for choice in event.get('choices', []):
+            tool_finish = choice.get('finish_reason') or tool_finish
+            for delta in choice.get('delta', {}).get('tool_calls', []):
+                call = streamed_calls.setdefault(delta['index'], {'name': '', 'arguments': ''})
+                call['name'] += delta.get('function', {}).get('name', '')
+                call['arguments'] += delta.get('function', {}).get('arguments', '')
+    assert streamed_calls and tool_finish == 'tool_calls', ('streamed tool framing', raw[:512])
+    for call in streamed_calls.values():
+        assert call['name'] == 'echo' and isinstance(json.loads(call['arguments']), dict)
     status, raw = request(origin, key, '/v1/chat/completions', dict(common, messages=[{'role': 'user', 'content': 'Describe a small web service in two sentences.'}], stream=True, stream_options={'include_usage': True}))
     assert status == 200 and b'data:' in raw and b'[DONE]' in raw, ('SSE', status)
-    return {'origin': origin, 'model_ids': ids, 'invalid_key_status': 401,
-            'tool_call': first, 'tool_continuation': second, 'streaming_done': True}
+    return {'origin': origin, 'model_ids': ids, 'invalid_key_status': invalid_status,
+            'tool_call': first, 'tool_continuation': second,
+            'streamed_tool_calls': list(streamed_calls.values()), 'streaming_done': True}
 
 
 if __name__ == '__main__':

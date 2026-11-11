@@ -1,0 +1,137 @@
+{
+  "status": "active-qualified-with-recorded-capacity-limits",
+  "accuracy_scoring": false,
+  "model": "DeepSeek-V4.1-Flash-1017",
+  "checkpoint": "Mia-AiLab/DeepSeek-V4.1-Flash-1017-EXL3-EAQ-v1-2.9-bpw",
+  "recipe_commit": "c7f2b85100f0a7b099c92a4e21825e30d93c9c51",
+  "engine_commit": "fbbc97132cd004237d9887b8d3185896efaedc5c",
+  "image": "harbor.rcrumana.xyz/apps-private/tensorfold-deepseek41@sha256:55f324e2a0fc5ba6c45472b8ebc8b684f90861fd6edbb0d5e1ae62070ac89ee5",
+  "capacity": [
+    {
+      "receipt": "capacity-1x510k.json",
+      "requested_agents": 1,
+      "native_input_tokens_per_agent": 509983,
+      "requested_concurrency_passed": true,
+      "total_input_tokens": 509983,
+      "overlap_seconds": 1.0602221680164803
+    },
+    {
+      "receipt": "capacity-16x128k-resumed.json",
+      "requested_agents": 16,
+      "native_input_tokens_per_agent": 131055,
+      "requested_concurrency_passed": true,
+      "total_input_tokens": 2096880,
+      "overlap_seconds": 5.835699119023047,
+      "native_decode_metric_interval_seconds": 5.022830298985355,
+      "native_aggregate_decode_tokens_per_s": 140.16002096312366
+    },
+    {
+      "receipt": "capacity-16x239k-extension.json",
+      "requested_agents": 16,
+      "native_input_tokens_per_agent": 244984,
+      "requested_concurrency_passed": false,
+      "observed_live_agents": 13,
+      "observed_shared_input_tokens": 3184792,
+      "queued_agents": 3,
+      "limit": "Suspected KV placement fragmentation; aggregate free positions alone did not permit admission.",
+      "native_decode_metric_interval_seconds": 5.024478153995005,
+      "native_aggregate_decode_tokens_per_s": 142.90041234015757,
+      "thirteen_stream_metric_proof": true
+    },
+    {
+      "receipt": "capacity-1x1040k.json",
+      "requested_agents": 1,
+      "native_input_tokens_per_agent": 1039985,
+      "requested_concurrency_passed": true,
+      "elapsed_seconds": 527.9161507840035,
+      "ttft_seconds": 526.8972210900101
+    }
+  ],
+  "speed_comparison_initial": "speed-comparison-initial.json",
+  "configured_profile": {
+    "context_window": 1048576,
+    "shared_pool_positions": 4227072,
+    "slots": 16,
+    "kv_sharding": true,
+    "graph_cap": 32,
+    "prompt_state_cache_gib": 0.5
+  },
+  "memory_guard": {
+    "soft_floor_gib": 2.5,
+    "soft_hold_seconds": 4,
+    "hard_floor_gib": 1,
+    "hard_consecutive_samples": 2,
+    "lowest_observed_512k_profile_head_gib": 3.2539749145507812,
+    "current_profile_ranks": [
+      {
+        "rank": 0,
+        "pod": "tensorfold-deepseek41-rank-0-67f86b64d6-9z4kt",
+        "restarts": 0,
+        "ready": true,
+        "minimum_available_gib": 3.918609619140625,
+        "latest_available_gib": 3.96636962890625
+      },
+      {
+        "rank": 1,
+        "pod": "tensorfold-deepseek41-rank-1-6f7f965bbc-v9ptf",
+        "restarts": 0,
+        "ready": true,
+        "minimum_available_gib": 5.578884124755859,
+        "latest_available_gib": 5.643524169921875
+      }
+    ]
+  },
+  "validation": {
+    "agent_proxy_unit_tests": {
+      "passed": 5
+    },
+    "supervisor_unit_tests": {
+      "passed": 5
+    },
+    "ai_manifest_launcher_suite": {
+      "passed": 12,
+      "failed": 2,
+      "preexisting_failures": [
+        "Expected OpenWebUI replicas=3; GitOps already has 2.",
+        "Expected ENABLE_PERSISTENT_CONFIG=false; GitOps already has true."
+      ]
+    },
+    "gitops_rendering": "passed",
+    "production_api_checks": {
+      "passed": true,
+      "tool_roundtrip": true,
+      "streamed_tools": true,
+      "streamed_text": true,
+      "concurrent_proxy_requests": 16,
+      "one_million_token_proxy_request": true,
+      "authenticated_monitoring_up": true,
+      "webui_saved_default": "DeepSeek-V4.1-Flash-1017"
+    }
+  },
+  "compatibility_limits": [
+    "Constrained JSON-object and JSON-schema output both return HTTP 400 in the pinned native engine; see deepseek-1m-api-compatibility.json.",
+    "Configured slots and pool size do not guarantee sixteen maximum-length conversations; see measured capacity limits.",
+    "No answer-accuracy grading or heavy coexisting media-workload qualification."
+  ],
+  "authorization": "User requested leaving DeepSeek active if capacity tests pass.",
+  "persistent_changes": "GitOps commits to Gitea main; original dirty checkout preserved.",
+  "speed_receipt_final": "deepseek-1m-speed.json",
+  "production_config_commit": "245987e",
+  "speed_comparison_final": "speed-comparison-final.json",
+  "production_smoke": "gateway-smoke.json",
+  "production_1m_reuse": "gateway-1m-reuse.json",
+  "monitoring_smoke": "monitoring-smoke.json",
+  "deployment_audit": "deployment-audit.json",
+  "completed_utc": "2026-11-11T09:04:01Z",
+  "rollback": {
+    "requires_gitops": true,
+    "preserved_glm_images_and_model_files": true,
+    "steps": [
+      "Set both TensorFold deployments to zero through GitOps and wait for their GPUs to be released.",
+      "Set both preserved GLM deployments to one through GitOps and wait for readiness.",
+      "Restore GLM gateway, Web UI, and agent model names through GitOps. Restore the GLM availability alert.",
+      "For the saved Web UI global default, change the migration hook retired-model comparison to DeepSeek-V4.1-Flash-1017 and DEFAULT_MODELS to GLM-5.3-Flash; preserve other saved settings.",
+      "Return the agent proxy concurrency allowance to the GLM-qualified value."
+    ]
+  }
+}
