@@ -1,0 +1,12 @@
+{
+  "recipe": "MiaAI-Lab/DeepSeek-v4.1-Flash-1017-2x-DGX-Sparks",
+  "recipe_revision": "c7f2b85100f0a7b099c92a4e21825e30d93c9c51",
+  "engine_revision": "fbbc97132cd004237d9887b8d3185896efaedc5c",
+  "inputs_revision": "59402086381a42c74d53053443224eec2790b4c5",
+  "kit_revision": "abe07c7d509a0199cc7fec15263be2aa52ac652f",
+  "model": "Mia-AiLab/DeepSeek-V4.1-Flash-1017-EXL3-EAQ-v1-2.9-bpw",
+  "model_revision": "45ee5d0fd106c94a3d77f721e09cbb2f50e5a16b",
+  "engram_revision": "1bae0e1088993b9b82de08f59de5be5a34e42170",
+  "abliteration": false,
+  "alternative_quantizations": "Only evaluate if the Mia pack cannot meet measured capacity requirements."
+}

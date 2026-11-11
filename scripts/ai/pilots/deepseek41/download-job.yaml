@@ -1,0 +1,37 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: deepseek41-download
+  namespace: ai
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 86400
+  template:
+    metadata:
+      annotations: {linkerd.io/inject: disabled}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      imagePullSecrets: [{name: harbor-pull-creds}]
+      nodeSelector: {kubernetes.io/hostname: spark-1}
+      tolerations:
+        - {key: homelab.rcrumana.xyz/accelerator, operator: Equal, value: nvidia-gb10, effect: NoSchedule}
+      containers:
+        - name: download
+          image: harbor.rcrumana.xyz/apps-private/vllm-glm53@sha256:eddf8c8d8b835eeaeae9e3005f6a6e9e787a1e65f9c30d7954c6e0eac94c107f
+          command: [python3, -S, /operator/download.py]
+          env:
+            - {name: HF_HUB_DISABLE_XET, value: '1'}
+            - {name: HF_DOWNLOAD_WORKERS, value: '4'}
+            - {name: OMP_NUM_THREADS, value: '1'}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: '2', memory: 2Gi}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: operator, mountPath: /operator, readOnly: true}
+      volumes:
+        - name: data
+          hostPath: {path: /var/lib/ai/models, type: Directory}
+        - name: operator
+          configMap: {name: deepseek41-download}
