@@ -1,125 +1,107 @@
-# Kubernetes 1.37.2 and kagent maintenance
+# Kubernetes1.37.2 and kagent maintenance result
 
-The owner opened a new twelve-hour window on 2026-11-11 at approximately 03:05 UTC
-(2026-11-10 19:05 PST), with service interruptions and SSH node upgrades/reboots
-authorized. Use **15:05 UTC / 07:05 PST** as the conservative cutoff and reserve
-recovery time. Temporary kubectl maintenance actions, including cordon/drain,
-are now explicitly permitted and must be undone. Permanent desired-state changes
-remain in the authoritative repositories and GitOps.
+All six nodes are upgraded to **Kubernetes1.37.2**, Ready and uncordoned. The
+community Linkerd edge-26.11.1 passed the six-host compatibility and identity
+checks. kagent1.0.0/Substrate1.0.0 are live at **https://agents.rcrumana.xyz** behind
+owner-only Authentik. The owner confirmed login/chat and useful paper research.
+The steady fleet is assistant, researcher and SRE, with bounded read-only tools
+and qualified local memory. Permanent changes were committed to authoritative
+Gitea repositories and reconciled by Argo.
 
-Baseline: all six nodes Ready at 1.36.6; every Argo Application Synced/Healthy;
-Ceph HEALTH_OK, 409 active+clean PGs, 15/15 OSDs up/in, no remapping; all three
-etcd members healthy at 3.6.16; all five CNPG clusters have three ready instances.
-Storage maintenance and retirement are recorded in the existing storage runbook.
+The owner authorized a twelve-hour window from approximately03:05UTC to15:05UTC
+on2026-11-11 (19:05PST Nov10 to07:05PST Nov11), allowing interruptions and SSH node
+upgrades/reboots. Temporary kubectl maintenance was permitted and reverted.
+No reboot was needed: the Eva kernel7.3.1, Spark kernel7.0.0-1025-nvidia, containerd
+and NVIDIA driver were preserved. Both Sparks retain three GPU sharing slots and
+held kubeadm/kubelet/kubectl1.37.2-1.1 packages. Node source commit48f74b0 is pushed.
 
-The reviewed target is Kubernetes 1.37.2, etcd 3.7.0-0, and the existing CoreDNS
-1.14.6 pin. Enable only certificates.k8s.io/v1beta1=true for Substrate's pinned
-clients, alongside the default GA API. The shared kube-system GitOps Application
-now owns the kubeadm desired ClusterConfiguration. This changes the configuration
-used for explicit SSH/kubeadm upgrades; it does not restart a control plane itself.
-Stage/upgrade the three API servers before activating any 1.37 kubelet. Verify
-readyz and an authenticated node GET on each direct API server before advancing,
-including after kubelet restarts; do not ignore an unresolved authorization error.
+## Upgrade and storage evidence
 
-Candidate NixOS profiles preserve the running 7.3.1 kernel and existing containerd
-configuration. The node source is the reviewed cluster-node Kubernetes overlay;
-source changes are committed before profiles are activated. Temporary independent
-etcd/Vault/config copies are encrypted on this workstation, outside Ceph, and will
-be removed after verified completion. Pre-existing recovery material stays intact.
+Baseline was1.36.6, etcd3.6.16, Ceph HEALTH_OK with409 active+clean PGs and15 OSDs,
+and all five CNPG clusters at three ready instances. The three control planes
+were upgraded before any1.37 kubelet. Every direct API passed three consecutive
+readyz/authenticated-node checks. etcd is3.7.0-0 and CoreDNS remains1.14.6.
+Only certificates.k8s.io/v1beta1=true was added for the pinned Substrate client;
+the GA API remains available. kube-proxy remains absent with Cilium replacement.
 
-Implementation and acceptance results will be appended as phases complete.
+Normal PDBs were honored. Disk-bound OSD/mon/MDS Pods remained running during
+kubelet-only maintenance. CNPG failovers settled to three instances before each
+next host. Stalled old local API mirror-Pod work during local etcd replacement
+was released by gracefully stopping that old API container over SSH, with other
+APIs healthy. Startup Node-authorizer warmup settled before advancement; no
+credential/RBAC bypass was used.
 
-Pre-upgrade recovery verification completed: a native etcd 3.6.16 snapshot
-(revision 189406909, 5,010 keys, approximately 211 MB) was encrypted on the PC;
-`etcdutl` 3.6.16 successfully restored it into an isolated temporary local
-directory, which was then removed. Vault's native Raft snapshot checksum list
-was verified, and its three voting members showed one leader. Encrypted Vault
-recovery metadata and all four Eva Kubernetes/CNI/kubelet configuration archives
-were also created. The Vault active Service returned a standby redirect because
-of a stale active label, so the snapshot used a loopback-only tunnel directly to
-the verified Raft leader; no Vault configuration or membership was changed.
+Plex and ARR hostname pins were removed as separately recorded in
+[the placement audit](2026-11-11-workload-placement-audit.md). ARR's host-local
+scratch was inspected and49 files/3,202,950 bytes were copied and hash-verified
+before migration to shared CephFS. Its noatime/rasize32768 tuning is preserved;
+original source data and retained static PV aliases were not deleted.
 
-All three control planes completed the 1.37.2/etcd 3.7.0 upgrade before any
-kubelet was advanced. Each direct API endpoint passed three consecutive readyz
-and authenticated node-GET samples. A graceful restart of the old local API
-container released stalled mirror-pod operations during each local etcd
-replacement; no credential or RBAC changes were needed. The temporary startup
-Node-authorizer/cache errors settled before the next host was touched.
+## Runtime, security and recovery
 
-The create-only credential Job completed on Eva 4. It initialized only the four
-declared kagent KV records (PKI, PostgreSQL, model client key, OIDC/cookie keys),
-validated the signing pools, and did not replace any existing credential. The
-temporary bootstrap input Secret was deleted; the bootstrap Application is being
-retired through GitOps to remove its completed Pod and mounted input volume.
+Gateway APIv1.5.1 adoption retained current stored versions and passed existing
+resource schema/server validation. Six-node Linkerd fixtures passed allowed
+mTLS, wrong-SA/plaintext/forged-identity denial and admission/proxy/viz checks.
+Linkerd uses the existing service-mesh namespace for both control plane and CNI.
 
-Kubelet maintenance drains movable workloads through normal PDBs. Disk-bound
-OSDs, monitors and MDS Pods remain running for the short kubelet-only update:
-the kernel and containerd are unchanged, and no host reboot is required for this
-package change. Kubernetes static Pods and DaemonSets also remain managed by
-their normal lifecycle. CNPG automatically switched Eva 1's primaries to other
-hosts after cordon; all five clusters returned to three ready replicas.
+All Eva atelets, Substrate controllers/IdP/router/egress and two native workers
+are Ready. Private mirrored images and sandbox assets are digest/hash pinned.
+Sandbox state was suspended on eva-3 and restored onto eva-4 with exact sentinel
+bytes intact. The temporary worker exclusion was reverted. Sessions pin their
+compiled revision; new chats adopt credential/tool changes.
 
-All four Eva Nix profiles and both Spark package sets now report Kubernetes
-1.37.2. Spark upgrades preserved LimitedSwap, the running kernel, NVIDIA driver,
-and containerd configuration, and re-held all three Kubernetes packages. Both
-Sparks expose three GPU sharing slots after kubelet restart. Final readiness and
-application checks continue after uncordon; no reboot was needed.
+The public UI passed TLS, PKCE, owner policy and forged/missing identity checks.
+Definition-management RPCs and /mcp remain blocked. Controller management RBAC is
+disabled, and the read-only SRE service cannot read Secrets/ConfigMaps, logs,
+exec, proxy nodes, create tokens or mutate resources. The SRE produced a live
+incident report from cluster/storage tools. Public research uses our own MCP
+service and SearXNG; private/metadata/LAN access failed both application and
+network checks. Source-reader navigation truncation was corrected. Public search
+rate limits and stale sources remain visible limitations.
 
-The kagent database/schema bootstrap and four sandbox asset uploads completed.
-A live TLS probe negotiated TLS 1.3, rejected an unrelated CA and wrong hostname,
-and verified that the kagent runtime role cannot access the Substrate schema or
-create objects. The one-time credential bootstrap was fully retired and its
-transient input Secret deleted. All standing backup schedules remain paused.
+Native GLM conversations and multi-turn state passed. Live cancellation rejected
+another user, persisted CANCELED, and accepted the owner cancel in0.13seconds.
+Two actual model streams occupied the two-slot limit, a third request got429,
+and disconnection released capacity for a successful response in2.646seconds.
+This does not establish foreground/background scheduling or OpenWebUI latency SLOs.
 
-The owner also requested cleanup of legacy hostname placements. The separate
-workload placement audit records Plex/ARR migration and its verification.
+Local offline BGE embeddings return768-dimensional vectors with expected semantic
+similarity. Native save/new-conversation recall passed; another agent and owner
+could not retrieve the fact. Upstream expiry semantics were corrected for the
+owner's30-day lifetime using isolated-tested database policies and bounded cleanup.
+Live runtime SQL, authenticated memory List and native lookup excluded a stored
+expired sentinel, and cleanup removed it. Session history remains until deletion.
+TEI initially logged the dedicated inference key during startup; the key was
+rotated through a CAS-protected GitOps Job, old values were rejected, and TEI now
+has no credential. The shared model master was not exposed by that issue.
 
-Gateway API adoption preflight: all four existing route/class/gateway specs passed
-the official v1.5.1 JSON schemas; every current storedVersion is retained in the
-new CRDs. API-server dry-run with explicit field ownership passed for all eight
-CRDs and both safe-upgrade admission resources. Legacy TCPRoute CRDs remain
-untouched. The standard bundle is now independently owned through GitOps.
+Pre-upgrade etcd native restore passed. Native Vault snapshot SHA256 manifests
+passed. Independent kagent PostgreSQL restores passed twice: initially the SRE
+transcript/events, then vector memory/transcripts with source owners, ACLs,
+policies and exact data hashes. Restore fixtures had no network or service-account
+token, used memory-backed scratch, and roles were NOLOGIN stand-ins.
 
-Production Linkerd checks passed with CNI namespace explicitly set to service-mesh.
-The GitOps fixture exercised all six hosts: service and direct-Pod requests passed
-for the allowed mTLS service account; wrong service account, plaintext and forged
-identity header requests were denied; invalid ServiceProfile admission was denied.
-Proxy/viz checks passed. Public receipts are in `2026-11-11-kagent/`.
+Metrics are scraped by existing Prometheus with verified internal TLS and
+service-account authorization. Missing, malformed and unprivileged callers get
+no metric data; malformed TokenReview failures currently return500 upstream.
+Platform availability and memory-cleanup alerts use verified existing metrics.
 
-Both Substrate API replicas completed migrations with the public CNPG CA and
-bounded connection pools. The certificate controller, IdP, router, egress,
-credential provider and all four Eva atelets are Ready. The internal kagent
-controller and two native workers are Ready on separate Eva hosts. The optional
-self-MCP registration is disabled. The frontend has an exact RPC allowlist,
-management RBAC is disabled, and NetworkPolicy isolates controller/UI ingress.
-No public ingress is enabled yet. The dedicated model boundary passed a real GLM
-SSE completion and credential/model/endpoint negative checks. Cilium drop tracing
-identified the required Linkerd transport port 4143; its egress rule now permits
-that port only to the shared model gateway Pods.
+## Completion and deferred work
 
-The completed database-admin bootstrap Job, SQL ConfigMaps and temporary ESO
-record are being retired through GitOps; the retained Database and steady runtime
-connection Secrets remain. Tested mesh fixtures and completed probe/asset Jobs
-will be cascaded after their Application finalizers are reconciled.
+Test Sessions/Sandboxes, test agents, bootstrap/root inputs, owner-credential
+projections and qualification Applications were removed through the approved
+operational/GitOps paths. Only the three steady agents remain. Spark staging
+files were removed. Temporary independent PC recovery copies are removed after
+verification; pre-existing owner recovery material and dirty original checkouts
+are preserved. Public receipts are in [2026-11-11-kagent/](2026-11-11-kagent/).
 
-The admin UI is live at https://agents.rcrumana.xyz behind the qualified OIDC
-proxy. Public TLS, Authentik PKCE redirect, unauthenticated API denial and forged
-identity denial passed. The owner confirmed login and chat work. Authentik has
-one enabled owner-only policy, verified email, a matching confidential-client
-secret, and a successful blueprint. Ingress policy admits only kagent/kagent-admin.
+Gmail, Calendar and Nextcloud are disabled by the owner's choice; preparation is
+in [account setup](../kagent-account-setup.md). No personal messages, external
+writes, schedules or autonomous incident dispatch were enabled. Foreground/
+background admission and the seven-day soak remain gates for unattended work.
+Standing backups stay paused pending the owner's independent backup destination.
+See [operations](../kagent-operations.md) for retention, migrations and stop/recovery.
 
-Native qualification completed an exact PLATFORM_OK GLM A2A artifact, a second
-turn after worker replacement, and durable sandbox restore from eva-3 onto a new
-worker on eva-4 with the sentinel intact. Synthetic Session and Sandbox instances
-were deleted. The temporary worker exclusion was reverted in GitOps; two workers
-are Ready on separate Evas. The controller verifies existing migrations and no
-longer mounts the database owner connection string.
-
-The assistant and SRE incident commander are Ready. The SRE completed a live
-cluster_overview + storage_health conversation. Tool output now identifies
-resource namespaces explicitly. The cluster tools passed live metrics/events/
-storage reads and direct subresource denial checks: no Secrets, ConfigMaps,
-pod logs, exec, node proxy, token creation or writes. Unrelated Pod access to the
-controller and UI was denied. Completed mesh, TLS probe and upload Applications
-were retired through GitOps. Researcher, independent database restore and further
-account/memory qualification remain in progress; unattended operation stays off.
+Final health and scratch cleanup receipts are recorded separately after the last
+verification. The authoritative source is Gitea main; work was performed in
+/tmp/kagent-rollout-20261110 to preserve the owner's dirty original checkout.

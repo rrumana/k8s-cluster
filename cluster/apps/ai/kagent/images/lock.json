@@ -87,5 +87,23 @@
     "image": "harbor.rcrumana.xyz/mirror/searxng/searxng@sha256:287af61f1a13e86d02974fcde91a3413a9945788de38b61ffbc491d81a19bcc2",
     "license": "AGPL-3.0-or-later",
     "source_url": "https://github.com/searxng/searxng/tree/57ff753ad"
+  },
+  "embeddings": {
+    "runtime_version": "1.9.4",
+    "runtime_image": "harbor.rcrumana.xyz/mirror/huggingface/text-embeddings-inference@sha256:2538ea1c9640d3763b15af668039d24172d063b42337b0c27796fc2be180c78d",
+    "model": "BAAI/bge-base-en-v1.5",
+    "revision": "a5beb1e3e68b9ab74eb54cfd186867f64f240e1a",
+    "artifact_image": "harbor.rcrumana.xyz/apps-private/kagent-bge-base-en-v1.5@sha256:9cdea1e7eaedd5544e4b1183cb9183c128b023e3c4dcb5c6c9fb648834ea13d0",
+    "asset_lock": "embedding-model-lock.json",
+    "source": "embedding-model.nix",
+    "dimensions": 768,
+    "pooling": "cls",
+    "egress": "none; model files supplied by immutable init image"
+  },
+  "migration_cli": {
+    "version": "1.0.0",
+    "image": "harbor.rcrumana.xyz/apps-private/kagent-migration-cli@sha256:a5dcb1655e19ac61430434c44e0f6e2464b6c3943de196cae18f63e675dc52b5",
+    "source": "cli.nix",
+    "active": "one-time Job retired"
   }
 }

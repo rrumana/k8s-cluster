@@ -1,0 +1,12 @@
+{
+  "result": "PASS",
+  "real_glm_streams": 2,
+  "first_byte_seconds": [
+    0.295,
+    0.58
+  ],
+  "third_concurrent_request": 429,
+  "disconnect_releases_capacity": true,
+  "cancel_to_successful_completion_seconds": 2.646,
+  "scope": "Dedicated kagent boundary only; not an OpenWebUI latency benchmark or foreground/background priority qualification"
+}
