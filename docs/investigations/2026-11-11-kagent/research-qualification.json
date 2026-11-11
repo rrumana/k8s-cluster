@@ -1,0 +1,31 @@
+{
+  "result": "PASS with limitations",
+  "task_state": "TASK_STATE_COMPLETED",
+  "live_tools": [
+    "search_public_web",
+    "read_public_url"
+  ],
+  "cited_report_sha256": "b896f5cba7d67044d9068f5e66fda4d6c8dea970c6f1cfe1aab32a38c2b0593b",
+  "private_destination_tool_denials": [
+    "Kubernetes service",
+    "Vault service",
+    "Authentik homelab hostname",
+    "IPv4/IPv6 loopback",
+    "169.254.169.254 metadata"
+  ],
+  "direct_network_denials": [
+    "Kubernetes443",
+    "Vault8200",
+    "Authentik443",
+    "Eva management6443",
+    "metadata80"
+  ],
+  "no_serviceaccount_token": true,
+  "source_reader_unit_tests": 8,
+  "limitations": [
+    "Public text/HTML/JSON only; no JavaScript, login, cookies or private browser state",
+    "Brave rate-limited; another configured provider returned results",
+    "Search snippets and published pages can be stale; dates and conflicting claims require verification",
+    "Initial page truncation consumed navigation; reader subsequently changed to prioritize main/article text"
+  ]
+}
