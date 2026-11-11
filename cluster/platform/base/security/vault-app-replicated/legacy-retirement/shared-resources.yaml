@@ -80,10 +80,10 @@ spec:
   type: ClusterIP
   publishNotReadyAddresses: true
   ports:
-    - name: http
+    - name: https
       port: 8200
       protocol: TCP
-      targetPort: 8200
+      targetPort: 8443
     - name: https-internal
       port: 8201
       protocol: TCP
@@ -107,10 +107,10 @@ spec:
   type: ClusterIP
   publishNotReadyAddresses: true
   ports:
-    - name: http
+    - name: https
       port: 8200
       protocol: TCP
-      targetPort: 8200
+      targetPort: 8443
     - name: https-internal
       port: 8201
       protocol: TCP
@@ -134,10 +134,10 @@ spec:
   type: ClusterIP
   publishNotReadyAddresses: true
   ports:
-    - name: http
+    - name: https
       port: 8200
       protocol: TCP
-      targetPort: 8200
+      targetPort: 8443
     - name: https-internal
       port: 8201
       protocol: TCP
@@ -161,10 +161,10 @@ spec:
   type: ClusterIP
   publishNotReadyAddresses: true
   ports:
-    - name: http
+    - name: https
       port: 8200
       protocol: TCP
-      targetPort: 8200
+      targetPort: 8443
   selector:
     app.kubernetes.io/instance: vault
     app.kubernetes.io/name: vault

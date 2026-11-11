@@ -76,7 +76,7 @@ spec:
             - name: VAULT_ADDR
               value: http://127.0.0.1:8200
             - name: VAULT_API_ADDR
-              value: http://$(POD_IP):8200
+              value: https://$(VAULT_K8S_POD_NAME).vault-app-replicated-internal.security.svc.cluster.local:8443
             - name: SKIP_CHOWN
               value: "true"
             - name: SKIP_SETCAP

@@ -12,11 +12,12 @@ data:
   extraconfig-from-values.hcl: |-
     ui = true
     listener "tcp" {
-      address = "0.0.0.0:8200"
+      # Local recovery is carried over the authenticated Kubernetes exec path.
+      address = "127.0.0.1:8200"
       cluster_address = "0.0.0.0:8201"
       tls_disable = 1
     }
-    # Introduce TLS before retiring the existing listener and migrating ESO.
+    # Every network API client uses TLS; certificates reload after rotation.
     listener "tcp" {
       address = "0.0.0.0:8443"
       cluster_address = "127.0.0.1:8444"

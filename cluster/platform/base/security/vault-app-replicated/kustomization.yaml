@@ -5,6 +5,7 @@ namespace: security
 
 resources:
   - certificates.yaml
+  - networkpolicy.yaml
   - tls-maintenance.yaml
   - configmap.yaml
   - service.yaml
