@@ -8,14 +8,31 @@ paper search/read/summary on 2026-11-11.
 
 ## Research and memory
 
-`RemoteMCPServer/public-research` points to our own Python MCP service in
-`agent-research`. `search_public_web` queries our private SearXNG instance, with
-DuckDuckGo, Brave and Wikipedia enabled. `read_public_url` reads public HTML,
-text and JSON with pinned DNS, bounded redirects/time/size and private-network
-blocking. Search providers receive public query text. There is no logged-in
-browser, JavaScript automation or personal-account credential in research.
-Rate limits or stale sources are reported; a citation does not by itself prove
-that a source's current-version claim is up to date.
+`RemoteMCPServer/public-research` points to our Python MCP service in
+`agent-research`. Research prioritizes thoroughness and primary evidence over
+speed, with a default six-calendar-month window for recent ML papers. There is
+no six-/twelve-call prompt ceiling; operational request bounds and provider pacing
+remain. Start a new conversation to adopt the updated tools and instructions.
+
+`research_context` supplies the actual clock and cutoff. `search_papers` and
+`get_papers` retrieve date-filtered primary arXiv metadata/abstracts, canonical IDs,
+and original/revision dates. `read_paper` returns bounded arXiv HTML excerpts with
+continuation offsets, source hashes and explicit coverage. PDF parsing is not
+installed; PDF-only papers must remain labeled abstract-only.
+
+`trending_papers` uses Hugging Face's JSON API for community discovery, which is
+not primary verification. `search_public_web` queries private SearXNG with
+DuckDuckGo, Brave and Wikipedia; partial provider failures remain explicit.
+`read_public_url` retains the public page reader. Structured errors distinguish
+404s, rate limits, oversized content and other failures. Provider serialization,
+short-lived public evidence caching and the existing private-network/DNS/redirect
+protections remain. Search providers receive public query text. No logged-in
+browser, JavaScript automation or personal-account credential is present.
+
+Research progress and the evidence ledger belong in native workspace files and
+snapshots. An enforced task-identity broker/report validator and isolated PDF
+parser are further work. Model-driven quality and long-run context behavior need
+qualification after the separate DeepSeek cutover; tool-level checks use no GPU.
 
 New conversations use local CPU embeddings and memory scoped to the agent and
 owner. Memory has a maximum **30-day** lifetime. Conversation history and reports
@@ -41,6 +58,23 @@ changes, start a new conversation to adopt the new configuration. Existing
 history remains readable. The dedicated inference key was rotated after TEI's
 startup logger exposed its first value during qualification; old values are
 rejected, and TEI now receives no credential. Do not pass API_KEY to that backend.
+
+## Specialist handoffs and collaboration
+
+The assistant has `public_research` and `sre_diagnostics` subagent bindings.
+Pinned kagent 1.0 uses shared subagents compiled from AgentTemplates inside the
+parent's Actor/Harness. They hand off the conversation and share runtime/context;
+they do not provide isolated worker sessions returning reports for coordinator
+synthesis. Nesting is one level; dedicated agentRef subagents are not served.
+See [the delegation example](https://www.kagent.dev/docs/kagent/1.x/examples/agent-delegation/).
+
+A true collaborative workflow needs an orchestration layer with approved
+participants, separate task/session identity, controlled context sharing, result
+collection, cancellation and loop termination. A2A or a custom Harness can support
+that implementation. Native shared handoffs must not be treated as a privacy
+boundary when account integration is added. The assistant instructs a new public
+research conversation when its current context contains private cluster/account
+data.
 
 ## Desired state and access
 
