@@ -72,6 +72,13 @@ ui:
   httpRoute:
     enabled: false
   apiRpcAllowlist:
+  - lf.a2a.v1.A2AService/SendMessage
+  - lf.a2a.v1.A2AService/SendStreamingMessage
+  - lf.a2a.v1.A2AService/GetTask
+  - lf.a2a.v1.A2AService/ListTasks
+  - lf.a2a.v1.A2AService/CancelTask
+  - lf.a2a.v1.A2AService/SubscribeToTask
+  - lf.a2a.v1.A2AService/GetExtendedAgentCard
   - kagent.api.v1.AgentTemplateService/ListAgentTemplates
   - kagent.api.v1.AgentTemplateService/GetAgentTemplate
   - kagent.api.v1.AgentService/ListAgents
