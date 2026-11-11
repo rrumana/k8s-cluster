@@ -46,9 +46,24 @@ an OpenWebUI image update requires reviewing and requalifying it.
 
 The live probe's saved synthetic SAT question and echo schema are in
 `live-request.json`; the echo response is a fixture and does not access real
-memory or tools. Live results and final cluster health are retained alongside
-this report after rollout. No broad accuracy score or Rust correctness claim is
-made by these budget tests.
+memory or tools. The deployed live control spent 257 reported reasoning tokens
+at a deliberately small 256-token test cap, rejected the pending tool, and
+produced 160 final-answer tokens with zero further reasoning. Cumulative usage
+was present and correct (`live-response.json`). The pre-deployment check is
+retained separately for provenance.
+
+A second deployed control used the previously reconstructed private SAT question
+and paper, the same small thinking cap and a synthetic echo schema. It produced
+3,853 final-answer tokens with zero final-pass reasoning, finishing in 69.86s;
+answer streaming began at 11.11s. This is a forced-finalization test, not a fresh
+32K benchmark replay or an accuracy comparison. The private Rust answer is saved
+outside Git. `sat-control-redacted.json` retains counts and timings only.
+
+Both deployed UI replicas matched the reviewed helper and patched middleware
+hashes. All six serving pods were ready with zero restarts, including the
+unchanged model ranks, and all five relevant Argo apps were healthy and synced
+(`cluster-health.json`). Final deployed source is committed in `c239e42`.
+No broad accuracy score or Rust correctness claim is made by these budget tests.
 
 References: [OpenWebUI native tool-loop behavior](https://docs.openwebui.com/features/extensibility/plugin/tools/),
 [Mia's per-request thinking-cap configuration](https://github.com/MiaAI-Lab/DeepSeek-v4.1-Flash-1017-2x-DGX-Sparks/blob/c7f2b85100f0a7b099c92a4e21825e30d93c9c51/docs/configuration.md).

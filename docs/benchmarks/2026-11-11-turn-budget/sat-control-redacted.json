@@ -1,0 +1,71 @@
+{
+  "passed": true,
+  "elapsed_seconds": 69.86236048099818,
+  "phases": [
+    {
+      "reasoning_effort": "high",
+      "thinking_budget": 256,
+      "max_tokens": 131072,
+      "tools_enabled": true,
+      "tool_choice": "required",
+      "usage": {
+        "completion_tokens": 333,
+        "prompt_tokens": 14263,
+        "total_tokens": 14596,
+        "completion_tokens_details": {
+          "reasoning_tokens": 257
+        },
+        "prompt_tokens_details": {
+          "cached_tokens": 12288
+        }
+      },
+      "finish_reason": "tool_calls",
+      "reasoning_chars": 1031,
+      "answer_chars": 0,
+      "request_id": "chatcmpl-78a2aaf7910f373ce136bc6b839877a7"
+    },
+    {
+      "reasoning_effort": "none",
+      "thinking_budget": 1,
+      "max_tokens": 130739,
+      "tools_enabled": false,
+      "tool_choice": "none",
+      "usage": {
+        "completion_tokens": 3853,
+        "prompt_tokens": 14150,
+        "total_tokens": 18003,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "cached_tokens": 12288
+        }
+      },
+      "finish_reason": "stop",
+      "reasoning_chars": 0,
+      "answer_chars": 14307,
+      "request_id": "chatcmpl-189837595d0225553e740ded6dd9d59e",
+      "first_answer_seconds": 11.111317556991708
+    }
+  ],
+  "executed_synthetic_tools": [],
+  "cumulative_usage": {
+    "completion_tokens_details": {
+      "reasoning_tokens": 257
+    },
+    "prompt_tokens_details": {
+      "cached_tokens": 24576
+    },
+    "input_tokens": 28413,
+    "output_tokens": 4186,
+    "total_tokens": 32599,
+    "prompt_tokens": 14150,
+    "completion_tokens": 3853,
+    "incomplete": false
+  },
+  "scope": "Real model and patched UI orchestrator; subprocess-local one-round guard, synthetic echo tool, no saved chat mutation.",
+  "answer_chars": 14307,
+  "note": "Uses the previously reconstructed private SAT question and paper. A small 256-token thinking cap and subprocess-local one-round guard with a synthetic echo tool exercise forced finalization; this is a control-path test, not an accuracy comparison or a complete fresh 32K run.",
+  "private_response_sha256": "eff544351085fecbaf06e309e0ae4b0816bce39e606059e5671dff22e6a9eb25",
+  "rust_code_blocks": 3
+}
