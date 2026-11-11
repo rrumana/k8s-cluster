@@ -23,6 +23,16 @@ spec:
       {{- with include "kagent.imagePullSecrets" (dict "root" . "local" .Values.ui.imagePullSecrets) }}{{- . | nindent 6 }}{{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      initContainers:
+        - name: prepare-tmp
+          image: harbor.rcrumana.xyz/apps-private/kagent-platform-python@sha256:4505e944b48506b63ebc62717c2dbdffdd8f1a57d64c0ee0aec687a7d44b01bb
+          command: [python3, -c, "import os; os.umask(0); os.makedirs('/tmp/nginx', mode=0o777, exist_ok=True)"]
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
       containers:
         - name: nginx-check
           image: {{ include "kagent.uiImage" . }}
@@ -34,7 +44,7 @@ spec:
             limits: {cpu: 100m, memory: 128Mi}
           volumeMounts:
             - {name: config, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf, readOnly: true}
-            - {name: tmp, mountPath: /tmp/nginx}
+            - {name: tmp, mountPath: /tmp}
       volumes:
         - name: config
           configMap:
