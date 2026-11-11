@@ -3,11 +3,3 @@ kind: Kustomization
 namespace: databases
 resources:
   - database.yaml
-  - externalsecret.yaml
-  - job.yaml
-configMapGenerator:
-  - name: kagent-database-bootstrap
-    files:
-      - sql/bootstrap.sql
-      - sql/kagent-setup.sql
-      - sql/substrate-setup.sql

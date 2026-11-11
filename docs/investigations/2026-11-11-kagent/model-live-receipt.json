@@ -1,0 +1,11 @@
+{
+  "checks": {
+    "invalid_key_rejected": true,
+    "other_endpoint_rejected": true,
+    "other_model_rejected": true,
+    "model_discovery": true,
+    "real_glm_stream": true,
+    "stream_chunks": 4
+  },
+  "checked_at_utc": "2026-11-11T04:18:12.859898+00:00"
+}

@@ -3,6 +3,8 @@ kind: ConfigMap
 metadata:
   name: {{ include "kagent.fullname" . }}-ui-config
   namespace: {{ include "kagent.namespace" . }}
+  annotations:
+    argocd.argoproj.io/sync-wave: '-2'
   labels:
     {{- include "kagent.labels" . | nindent 4 }}
 data:

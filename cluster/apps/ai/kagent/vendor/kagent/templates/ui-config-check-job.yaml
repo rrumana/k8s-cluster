@@ -1,0 +1,44 @@
+{{- if .Values.ui.apiRpcAllowlist }}
+# Validate the actual Nginx image/config before rolling the public-facing UI.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "kagent.fullname" . }}-ui-config-check
+  namespace: {{ include "kagent.namespace" . }}
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+    argocd.argoproj.io/sync-wave: '-1'
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 120
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with include "kagent.imagePullSecrets" (dict "root" . "local" .Values.ui.imagePullSecrets) }}{{- . | nindent 6 }}{{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: nginx-check
+          image: {{ include "kagent.uiImage" . }}
+          command: [nginx, -t, -c, /etc/nginx/nginx.conf]
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 128Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "kagent.fullname" . }}-ui-config
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 32Mi}
+{{- end }}

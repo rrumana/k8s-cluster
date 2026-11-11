@@ -1,0 +1,174 @@
+{
+  "kubernetes": "1.37.2",
+  "linkerd": "edge-26.11.1",
+  "requests": [
+    {
+      "client": "allowed-2ns2n",
+      "url": "http://server.kagent-platform-checks.svc.cluster.local:8080/",
+      "status": "200",
+      "forged_identity": false
+    },
+    {
+      "client": "allowed-2ns2n",
+      "url": "http://10.44.3.154:8080/",
+      "status": "200",
+      "forged_identity": false
+    },
+    {
+      "client": "allowed-2ns2n",
+      "url": "http://10.44.5.50:8080/",
+      "status": "200",
+      "forged_identity": false
+    },
+    {
+      "client": "allowed-5fwf2",
+      "url": "http://server.kagent-platform-checks.svc.cluster.local:8080/",
+      "status": "200",
+      "forged_identity": false
+    },
+    {
+      "client": "allowed-5fwf2",
+      "url": "http://10.44.3.154:8080/",
+      "status": "200",
+      "forged_identity": false
+    },
+    {
+      "client": "allowed-5fwf2",
+      "url": "http://10.44.5.50:8080/",
+      "status": "200",
+      "forged_identity": false
+    },
+    {
+      "client": "allowed-bhhm2",
+      "url": "http://server.kagent-platform-checks.svc.cluster.local:8080/",
+      "status": "200",
+      "forged_identity": false
+    },
+    {
+      "client": "allowed-bhhm2",
+      "url": "http://10.44.3.154:8080/",
+      "status": "200",
+      "forged_identity": false
+    },
+    {
+      "client": "allowed-bhhm2",
+      "url": "http://10.44.5.50:8080/",
+      "status": "200",
+      "forged_identity": false
+    },
+    {
+      "client": "allowed-j8777",
+      "url": "http://server.kagent-platform-checks.svc.cluster.local:8080/",
+      "status": "200",
+      "forged_identity": false
+    },
+    {
+      "client": "allowed-j8777",
+      "url": "http://10.44.3.154:8080/",
+      "status": "200",
+      "forged_identity": false
+    },
+    {
+      "client": "allowed-j8777",
+      "url": "http://10.44.5.50:8080/",
+      "status": "200",
+      "forged_identity": false
+    },
+    {
+      "client": "allowed-vpfsr",
+      "url": "http://server.kagent-platform-checks.svc.cluster.local:8080/",
+      "status": "200",
+      "forged_identity": false
+    },
+    {
+      "client": "allowed-vpfsr",
+      "url": "http://10.44.3.154:8080/",
+      "status": "200",
+      "forged_identity": false
+    },
+    {
+      "client": "allowed-vpfsr",
+      "url": "http://10.44.5.50:8080/",
+      "status": "200",
+      "forged_identity": false
+    },
+    {
+      "client": "allowed-wc7ls",
+      "url": "http://server.kagent-platform-checks.svc.cluster.local:8080/",
+      "status": "200",
+      "forged_identity": false
+    },
+    {
+      "client": "allowed-wc7ls",
+      "url": "http://10.44.3.154:8080/",
+      "status": "200",
+      "forged_identity": false
+    },
+    {
+      "client": "allowed-wc7ls",
+      "url": "http://10.44.5.50:8080/",
+      "status": "200",
+      "forged_identity": false
+    },
+    {
+      "client": "denied-v2",
+      "url": "http://server.kagent-platform-checks.svc.cluster.local:8080/",
+      "status": "403",
+      "forged_identity": false
+    },
+    {
+      "client": "denied-v2",
+      "url": "http://10.44.3.154:8080/",
+      "status": "403",
+      "forged_identity": false
+    },
+    {
+      "client": "denied-v2",
+      "url": "http://10.44.5.50:8080/",
+      "status": "403",
+      "forged_identity": false
+    },
+    {
+      "client": "denied-v2",
+      "url": "http://server.kagent-platform-checks.svc.cluster.local:8080/",
+      "status": "403",
+      "forged_identity": true
+    },
+    {
+      "client": "plaintext-v2",
+      "url": "http://server.kagent-platform-checks.svc.cluster.local:8080/",
+      "status": "403",
+      "forged_identity": false
+    },
+    {
+      "client": "plaintext-v2",
+      "url": "http://10.44.3.154:8080/",
+      "status": "403",
+      "forged_identity": false
+    },
+    {
+      "client": "plaintext-v2",
+      "url": "http://10.44.5.50:8080/",
+      "status": "403",
+      "forged_identity": false
+    },
+    {
+      "client": "plaintext-v2",
+      "url": "http://server.kagent-platform-checks.svc.cluster.local:8080/",
+      "status": "403",
+      "forged_identity": true
+    }
+  ],
+  "result": "passed",
+  "nodes": [
+    "eva-2",
+    "eva-3",
+    "spark-2",
+    "eva-1",
+    "spark-1",
+    "eva-4"
+  ],
+  "positive_mtls_metric": true,
+  "invalid_service_profile_rejected": true,
+  "finished_at_utc": "2026-11-11T04:11:09.551794+00:00"
+}

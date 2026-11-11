@@ -79,3 +79,25 @@ the official v1.5.1 JSON schemas; every current storedVersion is retained in the
 new CRDs. API-server dry-run with explicit field ownership passed for all eight
 CRDs and both safe-upgrade admission resources. Legacy TCPRoute CRDs remain
 untouched. The standard bundle is now independently owned through GitOps.
+
+Production Linkerd checks passed with CNI namespace explicitly set to service-mesh.
+The GitOps fixture exercised all six hosts: service and direct-Pod requests passed
+for the allowed mTLS service account; wrong service account, plaintext and forged
+identity header requests were denied; invalid ServiceProfile admission was denied.
+Proxy/viz checks passed. Public receipts are in `2026-11-11-kagent/`.
+
+Both Substrate API replicas completed migrations with the public CNPG CA and
+bounded connection pools. The certificate controller, IdP, router, egress,
+credential provider and all four Eva atelets are Ready. The internal kagent
+controller and two native workers are Ready on separate Eva hosts. The optional
+self-MCP registration is disabled. The frontend has an exact RPC allowlist,
+management RBAC is disabled, and NetworkPolicy isolates controller/UI ingress.
+No public ingress is enabled yet. The dedicated model boundary passed a real GLM
+SSE completion and credential/model/endpoint negative checks. Cilium drop tracing
+identified the required Linkerd transport port 4143; its egress rule now permits
+that port only to the shared model gateway Pods.
+
+The completed database-admin bootstrap Job, SQL ConfigMaps and temporary ESO
+record are being retired through GitOps; the retained Database and steady runtime
+connection Secrets remain. Tested mesh fixtures and completed probe/asset Jobs
+will be cascaded after their Application finalizers are reconciled.
