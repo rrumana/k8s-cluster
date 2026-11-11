@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { mapImageReference } from '../cluster/platform/automation/renovate/promoter.mjs';
 
 const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const catalogPath = path.join(
@@ -42,10 +43,10 @@ if (catalog.schemaVersion !== 1) fail(`unsupported artifact catalog schema: ${ca
 
 const destinationPrefixes = new Set();
 for (const mapping of catalog.imageMappings) {
-  if (!mapping.destinationPrefix.endsWith('/')) {
+  if (!mapping.matchExactRepository && !mapping.destinationPrefix.endsWith('/')) {
     fail(`image destination prefix must end in '/': ${mapping.destinationPrefix}`);
   }
-  if (!mapping.sourcePrefix.endsWith('/')) {
+  if (!mapping.matchExactRepository && !mapping.sourcePrefix.endsWith('/')) {
     fail(`image source prefix must end in '/': ${mapping.sourcePrefix}`);
   }
   if (destinationPrefixes.has(mapping.destinationPrefix)) {
@@ -59,7 +60,9 @@ for (const mapping of catalog.imageMappings) {
     fail(`renovate.json has no package rule for ${mapping.destinationPrefix}`);
     continue;
   }
-  if (!rule.matchPackageNames?.includes(`${mapping.destinationPrefix}**`)) {
+  const packageMatch = mapping.matchExactRepository
+    ? mapping.destinationPrefix : `${mapping.destinationPrefix}**`;
+  if (!rule.matchPackageNames?.includes(packageMatch)) {
     fail(`package rule does not match ${mapping.destinationPrefix}**`);
   }
   if (!rule.overridePackageName?.includes(mapping.sourcePrefix)) {
@@ -80,7 +83,10 @@ for (const file of scannedFiles) {
   const contents = fs.readFileSync(file, 'utf8');
   for (const match of contents.matchAll(mirrorPattern)) {
     const repository = match[0].replace(/\/$/, '');
-    if (!catalog.imageMappings.some((mapping) => `${repository}/`.startsWith(mapping.destinationPrefix))) {
+    const mappedNamespace = catalog.imageMappings.some((mapping) =>
+      !mapping.matchExactRepository && `${repository}/` === mapping.destinationPrefix,
+    );
+    if (!mappedNamespace && !mapImageReference(repository, catalog)) {
       fail(`${relative(file)} uses an unmapped Harbor mirror repository: ${repository}`);
     }
   }
@@ -171,6 +177,9 @@ for (const exception of catalog.mutableTagExceptions) {
 
 const mutablePattern = /(?:image:\s*|repository:\s*)["']?([^\s"']+:(?:latest|stable|main|edge|2-rootless))(?:@sha256:[a-f0-9]{64})?["']?/g;
 for (const file of scannedFiles) {
+  // Vendored chart defaults contain optional upstream examples. Their runtime
+  // overrides are checked in our values/manifests; do not rewrite vendor code.
+  if (relative(file).includes('/vendor/')) continue;
   const contents = fs.readFileSync(file, 'utf8');
   for (const match of contents.matchAll(mutablePattern)) {
     const whole = match[0];

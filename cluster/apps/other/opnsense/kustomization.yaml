@@ -11,4 +11,5 @@ labels:
   - pairs:
       app.kubernetes.io/name: opnsense
       app.kubernetes.io/managed-by: argocd
-    includeSelectors: true
+    # This Service routes to a manually managed external EndpointSlice.
+    includeSelectors: false

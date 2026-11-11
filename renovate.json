@@ -18,7 +18,8 @@
     "snapshots/**",
     "cluster/platform/base/data/data-operators/postgres-operator/cnpg-*.yaml",
     "cluster/platform/base/data/data-definitions/valkey/queue/storage-migration-copy-job.yaml",
-    "cluster/platform/registry/harbor/vendor/**"
+    "cluster/platform/registry/harbor/vendor/**",
+    "cluster/apps/ai/kagent/vendor/**"
   ],
   "argocd": {
     "managerFilePatterns": [
@@ -1390,6 +1391,71 @@
         "registry.k8s.io/descheduler/descheduler"
       ],
       "allowedVersions": "/^v?0\\.36\\.\\d+$/"
+    },
+    {
+      "description": "Upstream mapping: harbor.rcrumana.xyz/mirror/kagent-dev/ -> ghcr.io/kagent-dev/",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "harbor.rcrumana.xyz/mirror/kagent-dev/**"
+      ],
+      "overridePackageName": "{{replace 'harbor.rcrumana.xyz/mirror/kagent-dev/' 'ghcr.io/kagent-dev/' packageName}}",
+      "registryUrls": [
+        "https://ghcr.io"
+      ]
+    },
+    {
+      "description": "Upstream mapping: harbor.rcrumana.xyz/mirror/huggingface/ -> ghcr.io/huggingface/",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "harbor.rcrumana.xyz/mirror/huggingface/**"
+      ],
+      "overridePackageName": "{{replace 'harbor.rcrumana.xyz/mirror/huggingface/' 'ghcr.io/huggingface/' packageName}}",
+      "registryUrls": [
+        "https://ghcr.io"
+      ]
+    },
+    {
+      "description": "Upstream mapping: harbor.rcrumana.xyz/mirror/oauth2-proxy/ -> quay.io/oauth2-proxy/",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "harbor.rcrumana.xyz/mirror/oauth2-proxy/**"
+      ],
+      "overridePackageName": "{{replace 'harbor.rcrumana.xyz/mirror/oauth2-proxy/' 'quay.io/oauth2-proxy/' packageName}}",
+      "registryUrls": [
+        "https://quay.io"
+      ]
+    },
+    {
+      "description": "Upstream mapping: harbor.rcrumana.xyz/mirror/searxng/ -> docker.io/searxng/",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "harbor.rcrumana.xyz/mirror/searxng/**"
+      ],
+      "overridePackageName": "{{replace 'harbor.rcrumana.xyz/mirror/searxng/' 'docker.io/searxng/' packageName}}",
+      "registryUrls": [
+        "https://index.docker.io"
+      ]
+    },
+    {
+      "description": "Upstream mapping: harbor.rcrumana.xyz/mirror/agentgateway -> cr.agentgateway.dev/agentgateway",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "harbor.rcrumana.xyz/mirror/agentgateway"
+      ],
+      "overridePackageName": "cr.agentgateway.dev/agentgateway",
+      "registryUrls": [
+        "https://cr.agentgateway.dev"
+      ]
     }
   ]
 }

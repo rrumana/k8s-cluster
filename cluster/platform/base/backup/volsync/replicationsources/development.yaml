@@ -14,6 +14,8 @@ spec:
     copyMethod: Snapshot
     storageClassName: cephfs-replicated
     cacheStorageClassName: ceph-block-app-replicated
+    # The RWX source is CephFS; its independent RBD metadata cache must be RWO.
+    cacheAccessModes: [ReadWriteOnce]
     volumeSnapshotClassName: ceph-filesystem-snap
     repository: gitea-data-backup-restic
     pruneIntervalDays: 14

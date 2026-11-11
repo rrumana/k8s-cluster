@@ -3,4 +3,4 @@ kind: ConfigMap
 metadata:
   name: argocd-cm
 data:
-  url: https://argocd.k8s.rcrumana.xyz
+  url: https://argocd.rcrumana.xyz

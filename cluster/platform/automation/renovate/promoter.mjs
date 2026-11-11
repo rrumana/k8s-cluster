@@ -40,13 +40,16 @@ function repositoryOnly(reference) {
 export function mapImageReference(reference, catalog) {
   const normalized = normalizeSourceReference(stripQuotes(reference));
   for (const mapping of catalog.imageMappings) {
-    if (normalized.startsWith(mapping.destinationPrefix)) {
+    const matches = (prefix) => mapping.matchExactRepository
+      ? repositoryOnly(normalized) === prefix
+      : normalized.startsWith(prefix);
+    if (matches(mapping.destinationPrefix)) {
       return {
         source: mapping.sourcePrefix + normalized.slice(mapping.destinationPrefix.length),
         destination: normalized,
       };
     }
-    if (normalized.startsWith(mapping.sourcePrefix)) {
+    if (matches(mapping.sourcePrefix)) {
       return {
         source: normalized,
         destination: mapping.destinationPrefix + normalized.slice(mapping.sourcePrefix.length),

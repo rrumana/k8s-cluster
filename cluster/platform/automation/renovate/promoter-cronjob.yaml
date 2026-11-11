@@ -11,6 +11,9 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
+      # Keep failed attempts for diagnosis, then expire them instead of leaving
+      # recovered failures on Radar indefinitely.
+      ttlSecondsAfterFinished: 86400
       backoffLimit: 1
       activeDeadlineSeconds: 1800
       template:

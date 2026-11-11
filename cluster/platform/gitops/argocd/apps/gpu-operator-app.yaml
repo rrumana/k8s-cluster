@@ -5,8 +5,9 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "0"
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
+  # Argo removes this application's resource finalizer after GPU delete-hook
+  # reconciliation. Re-adding it from the root creates a perpetual drift loop.
+  # Preserve the running operator if this Application is ever removed.
 spec:
   project: default
   sources:

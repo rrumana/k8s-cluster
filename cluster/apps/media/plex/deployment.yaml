@@ -46,7 +46,7 @@ spec:
             - name: VERSION
               value: "docker"
             - name: ADVERTISE_IP
-              value: "http://plex.k8s.rcrumana.xyz:32400/"
+              value: "https://plex.rcrumana.xyz/"
           ports:
             - name: web
               containerPort: 32400
