@@ -4,7 +4,7 @@ kind: Deployment
 metadata:
   name: vllm-glm-rank-0
 spec:
-  replicas: 1
+  replicas: 0 # Parked for the paired DeepSeek performance pilot.
   revisionHistoryLimit: 2
   strategy: {type: Recreate}
   selector:
