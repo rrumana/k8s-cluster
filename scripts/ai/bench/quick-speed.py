@@ -78,6 +78,8 @@ def request(origin, model, fixture, timeout):
         if response.status != 200:
             return {'error': f'HTTP {response.status}', 'body': response.read(2048).decode(errors='replace')}
         for raw in response:
+            if time.perf_counter()-started > timeout:
+                raise TimeoutError('total request deadline exceeded')
             line = raw.decode('utf-8').strip()
             if not line.startswith('data:'):
                 continue

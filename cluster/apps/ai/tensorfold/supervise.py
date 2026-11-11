@@ -29,6 +29,10 @@ class MemoryGuard:
         return self.hard_samples >= 2 or now-self.since >= self.hold
 
 
+def shard_fits(context, pool):
+    return pool % 4096 == 0 and pool//2 >= ((context+18+2047)//2048)*2048
+
+
 def available_gib():
     for line in Path('/proc/meminfo').read_text().splitlines():
         if line.startswith('MemAvailable:'):
@@ -44,9 +48,15 @@ def main():
     context = int(os.environ['CONTEXT'])
     pool = int(os.environ['POOL'])
     parallel = int(os.environ['PARALLEL'])
+    shard = os.environ.get('KV_SHARD', '0')
+    prompt_cache = float(os.environ.get('PROMPT_CACHE_GIB', '0.5'))
     if not (0 <= rank <= 1 and 1 <= context <= 1048576 and pool >= context
             and pool % 4096 == 0 and 1 <= parallel <= 16):
         raise SystemExit('invalid rank/context/pool/parallel configuration')
+    if shard not in ('0', '1') or (shard == '1' and not shard_fits(context, pool)):
+        raise SystemExit('KV sharding requires two owner parts that each fit a full context plus round padding')
+    if not 0.125 <= prompt_cache <= 4:
+        raise SystemExit('prompt cache must be between 0.125 and 4 GiB')
     data = Path('/data/deepseek41')
     if not (data / 'prepared.json').is_file():
         raise SystemExit('local model preparation receipt is missing')
@@ -66,6 +76,7 @@ def main():
     if available_gib() < minimum:
         raise SystemExit(f'need {minimum} GiB available before load; have {available_gib():.2f}')
     knobs = {k: os.environ[k] for k in ['CONTEXT', 'POOL', 'PARALLEL', 'DRAFTS', 'RDMA', 'PAIR_GENERATION']}
+    knobs.update(KV_SHARD=shard, PROMPT_CACHE_GIB=prompt_cache)
     fingerprint = hashlib.sha256(json.dumps(knobs, sort_keys=True).encode()).hexdigest()
     synchronize(rank, '192.168.100.10', '192.168.100.11', fingerprint,
                 timeout=1800, port=25061)
@@ -80,8 +91,12 @@ def main():
                TF_RDMA_IDLE_S='2', TF_RDMA_NAP_US='500',
                TF_DS_GRAPHS='1', TF_DS_GRAPH_CAP='128', TF_DS_HC_SIDE='1',
                TF_DS_L2_PREFETCH='1', TF_DS_ENGRAM_AIO='1',
+               TF_DS_PREFILL_INTERLEAVE_MS='250',
                TF_DS_CONNECT_S='1800', TF_TP_WORLD='2',
                TF_TP_MASTER='192.168.100.10', TF_TP_PORT='29620')
+    if shard == '1':
+        env.update(TF_DS_KV_SHARD='1', TF_DS_KV_SHARD_CARRY='1',
+                   TF_DS_KV_SHARD_TWINS='1', TF_DS_KV_SHARD_CHECK='1024')
     if rdma:
         env['TF_RDMA_DEVICES'] = 'rocep1s0f1,roceP2p1s0f1'
     else:
@@ -91,6 +106,7 @@ def main():
                    '--host', '192.168.1.19', '--port', '8888',
                    '--name', 'DeepSeek-V4.1-Flash-1017', '--context', str(context),
                    '--parallel', str(parallel), '--max-tokens', '32768',
+                   '--prompt-cache-gib', str(prompt_cache),
                    '--temperature', '1.0', '--top-p', '0.95', '--top-k', '20',
                    '--thinking', '--reasoning-effort', 'high',
                    '--api-key-file', '/auth/VLLM_API_KEY']
@@ -104,6 +120,8 @@ def main():
                    '--side', '1', '--prefetch', '1', '--aio', '1']
         if rdma:
             command += ['--rdma', 'rocep1s0f1,roceP2p1s0f1']
+    print(json.dumps({'event': 'rank_launch', 'rank': rank, 'settings': knobs,
+                      'available_gib': available_gib()}), flush=True)
     child = subprocess.Popen(command, env=env, start_new_session=True)
     stopping = False
 
@@ -119,9 +137,16 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     guard = MemoryGuard(floor=float(os.environ.get('MEMGUARD_GIB', '2.5')))
+    lowest = available_gib()
+    next_report = time.monotonic()+10
     while child.poll() is None:
         free = available_gib()
         now = time.monotonic()
+        lowest = min(lowest, free)
+        if now >= next_report:
+            print(json.dumps({'event': 'host_memory', 'rank': rank,
+                              'available_gib': free, 'minimum_available_gib': lowest}), flush=True)
+            next_report = now+10
         if guard.sample(free, now):
             try:
                 os.killpg(child.pid, signal.SIGKILL)

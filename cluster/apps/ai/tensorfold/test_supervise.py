@@ -1,9 +1,14 @@
 import unittest
 
-from supervise import MemoryGuard
+from supervise import MemoryGuard, shard_fits
 
 
 class MemoryGuardTest(unittest.TestCase):
+    def test_sharded_owner_parts_include_round_padding(self):
+        self.assertFalse(shard_fits(1048576, 2097152))
+        self.assertTrue(shard_fits(1048576, 2101248))
+        self.assertTrue(shard_fits(1048576, 4202496))
+        self.assertFalse(shard_fits(524288, 1048576))
     def test_recovers_from_prefill_transient(self):
         guard = MemoryGuard()
         self.assertFalse(guard.sample(2.0, 0))

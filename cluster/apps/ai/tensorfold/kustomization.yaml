@@ -16,6 +16,8 @@ configMapGenerator:
       - PARALLEL=4
       - DRAFTS=1
       - RDMA=1
+      - KV_SHARD=0
+      - PROMPT_CACHE_GIB=0.5
       - PAIR_GENERATION=mia-c7f2b85-256k-pool1m-c4-1
       - MIN_AVAIL_GIB=112
       - MEMGUARD_GIB=2.5
