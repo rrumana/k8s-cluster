@@ -12,6 +12,7 @@ CONFIG = '''pid file = /tmp/deepseek41-rsync.pid
 lock file = /tmp/deepseek41-rsync.lock
 log file = /tmp/deepseek41-rsync.log
 use chroot = false
+munge symlinks = false
 max connections = 1
 [stage]
 path = /var/lib/ai/models/deepseek41
