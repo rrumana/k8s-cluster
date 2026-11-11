@@ -1,0 +1,109 @@
+"""Local synthetic tests: authentication, model/routing boundaries, streaming/cancel."""
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import importlib.util
+import json
+import os
+from pathlib import Path
+import threading
+import unittest
+
+os.environ["AGENT_API_KEY"] = "synthetic-agent-key"
+os.environ["GATEWAY_MASTER_KEY"] = "synthetic-master-key"
+spec = importlib.util.spec_from_file_location("proxy", Path(__file__).with_name("proxy.py"))
+proxy = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(proxy)
+received = []
+cancelled = threading.Event()
+
+
+class Upstream(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        received.append((self.path, self.headers["Authorization"], body))
+        if body.get("stream"):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(b'data: {"fixture":true}\n\n')
+            self.wfile.flush()
+            self.connection.settimeout(3)
+            if self.connection.recv(1) == b"":
+                cancelled.set()
+            self.close_connection = True
+        else:
+            data = b'{"choices":[]}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+
+class Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+        proxy.UPSTREAM_HOST = "127.0.0.1"
+        proxy.UPSTREAM_PORT = cls.upstream.server_port
+        cls.server = proxy.Server(("127.0.0.1", 0), proxy.Handler)
+        for s in (cls.server, cls.upstream):
+            threading.Thread(target=s.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.upstream.shutdown()
+        cls.server.server_close()
+        cls.upstream.server_close()
+
+    def request(self, body=None, key="synthetic-agent-key", path="/v1/chat/completions", method="POST"):
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        conn.request(method, path, body=json.dumps(body or {"model": proxy.MODEL, "messages": []}),
+                     headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+        res = conn.getresponse()
+        status, data = res.status, res.read()
+        conn.close()
+        return status, data
+
+    def test_auth_model_and_routing_boundary(self):
+        count = len(received)
+        self.assertEqual(self.request(key="invalid")[0], 401)
+        self.assertEqual(self.request({"model": "unapproved", "messages": []})[0], 403)
+        self.assertEqual(self.request({"model": proxy.MODEL, "messages": [], "api_base": "http://unapproved"})[0], 400)
+        self.assertEqual(self.request(path="/v1/embeddings")[0], 404)
+        self.assertEqual(len(received), count)
+
+    def test_master_key_is_replaced_and_not_returned(self):
+        status, data = self.request()
+        self.assertEqual(status, 200)
+        self.assertNotIn(b"synthetic-master-key", data)
+        self.assertEqual(received[-1][0:2], ("/v1/chat/completions", "Bearer synthetic-master-key"))
+
+    def test_concurrency_limit(self):
+        self.assertTrue(proxy.MODEL_SLOTS.acquire(False))
+        self.assertTrue(proxy.MODEL_SLOTS.acquire(False))
+        try:
+            self.assertEqual(self.request()[0], 429)
+        finally:
+            proxy.MODEL_SLOTS.release()
+            proxy.MODEL_SLOTS.release()
+
+    def test_stream_and_cancellation(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        conn.request("POST", "/v1/chat/completions", json.dumps({"model": proxy.MODEL, "messages": [], "stream": True}),
+                     {"Authorization": "Bearer synthetic-agent-key", "Content-Type": "application/json"})
+        res = conn.getresponse()
+        self.assertEqual(res.status, 200)
+        self.assertEqual(res.read1(100), b'data: {"fixture":true}\n\n')
+        res.close()
+        conn.close()
+        self.assertTrue(cancelled.wait(3), "downstream cancellation did not close upstream")
+
+
+if __name__ == "__main__":
+    unittest.main()

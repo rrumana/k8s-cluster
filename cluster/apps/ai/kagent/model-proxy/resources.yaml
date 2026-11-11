@@ -1,0 +1,78 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: kagent-model}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: kagent-model}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: kagent-model}}
+  template:
+    metadata:
+      labels: {app: kagent-model}
+      annotations:
+        linkerd.io/inject: enabled
+        # App bearer auth and NetworkPolicy guard inbound actor traffic;
+        # Linkerd supplies the authenticated identity to the shared gateway.
+        config.linkerd.io/default-inbound-policy: all-unauthenticated
+    spec:
+      serviceAccountName: kagent-model
+      automountServiceAccountToken: false
+      nodeSelector: {homelab.rcrumana.xyz/node-plane: storage}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: proxy
+          image: harbor.rcrumana.xyz/apps-private/kagent-platform-python@sha256:4505e944b48506b63ebc62717c2dbdffdd8f1a57d64c0ee0aec687a7d44b01bb
+          command: [python3, /app/proxy.py]
+          ports: [{name: http, containerPort: 8000}]
+          envFrom: [{secretRef: {name: kagent-model-proxy}}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: '1', memory: 256Mi}
+          readinessProbe: {httpGet: {path: /healthz, port: http}}
+          livenessProbe: {httpGet: {path: /healthz, port: http}}
+          volumeMounts: [{name: code, mountPath: /app, readOnly: true}]
+      volumes: [{name: code, configMap: {name: kagent-model-code}}]
+      imagePullSecrets: [{name: harbor-pull-creds}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: kagent-model}
+spec:
+  selector: {app: kagent-model}
+  ports: [{name: http, port: 8000, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: kagent-model}
+spec:
+  podSelector: {matchLabels: {app: kagent-model}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ate-system}}
+          podSelector: {matchLabels: {app: atenet-egress}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: kagent, app.kubernetes.io/component: controller}}
+      ports: [{protocol: TCP, port: 8000}]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ai}}
+          podSelector: {matchLabels: {app: llm-gateway}}
+      ports: [{protocol: TCP, port: 4000}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: service-mesh}}
+      ports: [{protocol: TCP}]

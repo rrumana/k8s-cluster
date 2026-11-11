@@ -1,0 +1,180 @@
+"""Bounded GLM-only client boundary. Request bodies and credentials are never logged."""
+import hmac
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+import select
+import socket
+import threading
+
+MODEL = "GLM-5.3-Flash"
+UPSTREAM_HOST = "llm-gateway.ai.svc.cluster.local"
+UPSTREAM_PORT = 4000
+MAX_BODY = 4 * 1024 * 1024
+CLIENT_KEY = os.environ["AGENT_API_KEY"]
+MASTER_KEY = os.environ["GATEWAY_MASTER_KEY"]
+MODEL_SLOTS = threading.BoundedSemaphore(2)
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 16
+    slots = threading.BoundedSemaphore(16)
+
+    def process_request(self, request, address):
+        if not self.slots.acquire(blocking=False):
+            try:
+                request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+            finally:
+                self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, address):
+        try:
+            super().process_request_thread(request, address)
+        finally:
+            self.slots.release()
+
+    def handle_error(self, request, address):
+        # Default traceback can contain request context; emit no private data.
+        print("model proxy connection ended", flush=True)
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(15)
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, code, value):
+        data = json.dumps(value, separators=(",", ":")).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        self.wfile.write(data)
+
+    def authenticated(self):
+        values = self.headers.get_all("Authorization", [])
+        return len(values) == 1 and hmac.compare_digest(
+            values[0].encode(), ("Bearer " + CLIENT_KEY).encode()
+        )
+
+    def do_GET(self):
+        if self.path == "/healthz":
+            return self.reply(200, {"ready": True})
+        if not self.authenticated():
+            return self.reply(401, {"error": "unauthorized"})
+        if self.path != "/v1/models":
+            return self.reply(404, {"error": "unknown endpoint"})
+        self.reply(200, {"object": "list", "data": [{"id": MODEL, "object": "model", "owned_by": "local"}]})
+
+    def do_POST(self):
+        if not self.authenticated():
+            return self.reply(401, {"error": "unauthorized"})
+        if self.path != "/v1/chat/completions":
+            return self.reply(404, {"error": "unknown endpoint"})
+        if not MODEL_SLOTS.acquire(blocking=False):
+            return self.reply(429, {"error": "model concurrency limit reached"})
+        try:
+            self.forward()
+        finally:
+            MODEL_SLOTS.release()
+
+    def forward(self):
+        try:
+            if self.headers.get("Transfer-Encoding") or self.headers.get("Content-Encoding", "identity") != "identity":
+                return self.reply(400, {"error": "unsupported body encoding"})
+            lengths = self.headers.get_all("Content-Length", [])
+            length = int(lengths[0]) if len(lengths) == 1 else -1
+            if length <= 0 or length > MAX_BODY:
+                return self.reply(413, {"error": "request body exceeds limit"})
+            raw = self.rfile.read(length)
+            if len(raw) != length:
+                return self.reply(400, {"error": "incomplete request body"})
+            body = json.loads(raw)
+            if not isinstance(body, dict) or body.get("model") != MODEL:
+                return self.reply(403, {"error": "model is not allowed"})
+            allowed = {"model", "messages", "tools", "tool_choice", "parallel_tool_calls",
+                       "temperature", "top_p", "max_tokens", "max_completion_tokens", "stop",
+                       "stream", "stream_options", "presence_penalty", "frequency_penalty",
+                       "seed", "response_format", "reasoning_effort", "verbosity", "n"}
+            if set(body) - allowed or body.get("n", 1) != 1:
+                return self.reply(400, {"error": "unsupported completion option"})
+            if not isinstance(body.get("messages"), list) or len(body["messages"]) > 256:
+                return self.reply(400, {"error": "invalid messages"})
+            for field in ("max_tokens", "max_completion_tokens"):
+                if field in body and (type(body[field]) is not int or not 1 <= body[field] <= 8192):
+                    return self.reply(400, {"error": "output token limit must be 1 through 8192"})
+            if not any(f in body for f in ("max_tokens", "max_completion_tokens")):
+                body["max_tokens"] = 8192
+            data = json.dumps(body, separators=(",", ":")).encode()
+        except (ValueError, TypeError, RecursionError, socket.timeout):
+            return self.reply(400, {"error": "invalid JSON request"})
+
+        upstream = http.client.HTTPConnection(UPSTREAM_HOST, UPSTREAM_PORT, timeout=300)
+        stop = threading.Event()
+        watcher = None
+        started = False
+        try:
+            upstream.request("POST", "/v1/chat/completions", body=data, headers={
+                "Authorization": "Bearer " + MASTER_KEY,
+                "Content-Type": "application/json",
+                "Accept": "text/event-stream" if body.get("stream") else "application/json",
+            })
+            upstream_socket = upstream.sock
+
+            def cancel_on_disconnect():
+                while not stop.wait(0.25):
+                    try:
+                        ready, _, _ = select.select([self.connection], [], [], 0)
+                        if ready and not self.connection.recv(1, socket.MSG_PEEK):
+                            upstream_socket.shutdown(socket.SHUT_RDWR)
+                            return
+                    except OSError:
+                        return
+
+            watcher = threading.Thread(target=cancel_on_disconnect, daemon=True)
+            watcher.start()
+            response = upstream.getresponse()
+            if response.status != 200:
+                return self.reply(502, {"error": "model upstream rejected request", "upstream_status": response.status})
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream" if body.get("stream") else "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            started = True
+            self.close_connection = True
+            while chunk := response.read1(65536):
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except (OSError, http.client.HTTPException):
+            if not started:
+                try:
+                    self.reply(502, {"error": "model upstream unavailable"})
+                except OSError:
+                    pass
+        finally:
+            stop.set()
+            upstream.close()
+            if watcher:
+                watcher.join(timeout=1)
+
+
+if __name__ == "__main__":
+    if not CLIENT_KEY or not MASTER_KEY:
+        raise RuntimeError("model credentials are missing")
+    Server(("0.0.0.0", 8000), Handler).serve_forever()
