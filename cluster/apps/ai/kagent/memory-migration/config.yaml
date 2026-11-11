@@ -1,0 +1,7 @@
+database:
+  schema: kagent
+  vectorSchema: extensions
+  vectorEnabled: true
+  owner:
+    role: kagent_owner
+    urlFile: /run/database/ownerConnectionString

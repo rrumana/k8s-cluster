@@ -37,5 +37,11 @@ class ResearchBoundary(unittest.TestCase):
             with self.assertRaises(ValueError):server.call(name,args)
         for args in [{'query':'ok'}, {'query':'normal','limit':True}, {'query':'normal','limit':100}]:
             with self.assertRaises(ValueError):server.search(**args)
+    def test_article_body_precedes_navigation(self):
+        body='<nav>' + 'navigation ' * 5000 + '</nav><main><p>actual article</p></main>'
+        with patch.object(f, 'fetch', return_value={'url':'https://example.com','content_type':'text/html','body':body}):
+            value=f.read_public_url('https://example.com')
+            self.assertEqual(value['untrusted_source_text'], 'actual article')
+            self.assertFalse(value['truncated'])
 
 if __name__=='__main__':unittest.main()
