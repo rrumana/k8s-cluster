@@ -435,6 +435,8 @@ substrateWorkerPool:
 # ==============================================================================
 
 ui:
+  # Optional exact Connect RPC names; an empty list keeps upstream behavior.
+  apiRpcAllowlist: []
   # -- ServiceAccount settings for the UI pod
   serviceAccount:
     # -- Annotations to add to the UI ServiceAccount.
@@ -924,3 +926,7 @@ oauth2-proxy:
 #               property: api_key
 # @default -- []
 extraObjects: []
+
+# Local packaging: omit the optional controller self-MCP registration.
+apiToolServer:
+  enabled: true

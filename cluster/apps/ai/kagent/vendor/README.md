@@ -15,6 +15,9 @@ Do not enable releases before the runtime, recovery, and identity checks pass.
 
 Local packaging changes:
 
+- UI can enforce an exact RPC allowlist and disable the public MCP path. The
+  optional controller self-MCP RemoteMCPServer can be omitted independently.
+
 - Separate atelet supports a credential-provider init image and a projected
   registry Secret. The executable stays in a Pod emptyDir, the read-only Harbor
   credential stays in a Secret volume, and neither is mounted into actors.

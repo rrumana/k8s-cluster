@@ -71,6 +71,52 @@ ui:
     enabled: false
   httpRoute:
     enabled: false
+  apiRpcAllowlist:
+  - kagent.api.v1.AgentTemplateService/ListAgentTemplates
+  - kagent.api.v1.AgentTemplateService/GetAgentTemplate
+  - kagent.api.v1.AgentService/ListAgents
+  - kagent.api.v1.AgentService/GetAgent
+  - kagent.api.v1.CheckpointService/CreateCheckpoint
+  - kagent.api.v1.CheckpointService/GetCheckpoint
+  - kagent.api.v1.CheckpointService/ListCheckpoints
+  - kagent.api.v1.CheckpointService/DeleteCheckpoint
+  - kagent.api.v1.CheckpointService/ForkSession
+  - kagent.api.v1.CheckpointService/UpdateCheckpointName
+  - kagent.api.v1.EgressPolicyService/ListEgressPolicies
+  - kagent.api.v1.EgressPolicyService/GetEgressPolicy
+  - kagent.api.v1.HarnessService/ListHarnesses
+  - kagent.api.v1.ModelService/ListModelConfigs
+  - kagent.api.v1.ModelService/GetModelConfig
+  - kagent.api.v1.ModelService/ListSupportedModelProviders
+  - kagent.api.v1.ModelService/ListConfiguredProviders
+  - kagent.api.v1.ModelService/ListProviderModels
+  - kagent.api.v1.ModelService/ListSupportedModels
+  - kagent.api.v1.PromptTemplateService/ListPromptTemplates
+  - kagent.api.v1.PromptTemplateService/GetPromptTemplate
+  - kagent.api.v1.SandboxTemplateService/ListSandboxTemplates
+  - kagent.api.v1.SandboxService/GetSandbox
+  - kagent.api.v1.SandboxService/ListSandboxes
+  - kagent.api.v1.ScheduledRunService/GetScheduledRun
+  - kagent.api.v1.ScheduledRunService/ListScheduledRuns
+  - kagent.api.v1.ScheduledRunService/GetScheduledRunExecution
+  - kagent.api.v1.ScheduledRunService/ListScheduledRunExecutions
+  - kagent.api.v1.SessionService/CreateSession
+  - kagent.api.v1.SessionService/GetSession
+  - kagent.api.v1.SessionService/ListSessions
+  - kagent.api.v1.SessionService/UpdateSessionName
+  - kagent.api.v1.SessionService/RevertSession
+  - kagent.api.v1.SessionService/DeleteSession
+  - kagent.api.v1.SessionService/ListSessionShares
+  - kagent.api.v1.SystemService/GetVersion
+  - kagent.api.v1.SystemService/GetCurrentUser
+  - kagent.api.v1.SystemService/ListNamespaces
+  - kagent.api.v1.SystemService/GetSubstrateSummary
+  - kagent.api.v1.SystemService/ListSubstrateActors
+  - kagent.api.v1.SystemService/ListSubstrateWorkers
+  - kagent.api.v1.ToolService/ListTools
+  - kagent.api.v1.ToolService/ListToolServers
+  - kagent.api.v1.ToolService/ListToolServerTypes
+  - kagent.api.v1.ToolService/ListMCPAppTools
 substrateWorkerPool:
   create: true
   name: kagent-default
@@ -100,4 +146,6 @@ providers:
 kagent-tools:
   enabled: false
 oauth2-proxy:
+  enabled: false
+apiToolServer:
   enabled: false
