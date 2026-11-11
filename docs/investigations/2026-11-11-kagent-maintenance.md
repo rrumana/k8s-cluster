@@ -101,3 +101,25 @@ The completed database-admin bootstrap Job, SQL ConfigMaps and temporary ESO
 record are being retired through GitOps; the retained Database and steady runtime
 connection Secrets remain. Tested mesh fixtures and completed probe/asset Jobs
 will be cascaded after their Application finalizers are reconciled.
+
+The admin UI is live at https://agents.rcrumana.xyz behind the qualified OIDC
+proxy. Public TLS, Authentik PKCE redirect, unauthenticated API denial and forged
+identity denial passed. The owner confirmed login and chat work. Authentik has
+one enabled owner-only policy, verified email, a matching confidential-client
+secret, and a successful blueprint. Ingress policy admits only kagent/kagent-admin.
+
+Native qualification completed an exact PLATFORM_OK GLM A2A artifact, a second
+turn after worker replacement, and durable sandbox restore from eva-3 onto a new
+worker on eva-4 with the sentinel intact. Synthetic Session and Sandbox instances
+were deleted. The temporary worker exclusion was reverted in GitOps; two workers
+are Ready on separate Evas. The controller verifies existing migrations and no
+longer mounts the database owner connection string.
+
+The assistant and SRE incident commander are Ready. The SRE completed a live
+cluster_overview + storage_health conversation. Tool output now identifies
+resource namespaces explicitly. The cluster tools passed live metrics/events/
+storage reads and direct subresource denial checks: no Secrets, ConfigMaps,
+pod logs, exec, node proxy, token creation or writes. Unrelated Pod access to the
+controller and UI was denied. Completed mesh, TLS probe and upload Applications
+were retired through GitOps. Researcher, independent database restore and further
+account/memory qualification remain in progress; unattended operation stays off.

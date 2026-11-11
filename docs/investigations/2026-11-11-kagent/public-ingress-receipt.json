@@ -1,0 +1,9 @@
+{
+  "url": "https://agents.rcrumana.xyz",
+  "checks": {
+    "trusted_tls_and_authentik_redirect": true,
+    "public_unauthenticated_api_denied": true,
+    "public_forged_identity_denied": true
+  },
+  "checked_at_utc": "2026-11-11T04:52:20.541832+00:00"
+}

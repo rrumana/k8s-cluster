@@ -93,7 +93,7 @@ def call(name, args):
     if name == "storage_health":
         ceph = get("/apis/ceph.rook.io/v1/namespaces/rook-ceph/cephclusters")["items"]
         pg = get("/apis/postgresql.cnpg.io/v1/namespaces/databases/clusters")["items"]
-        return {"ceph": [{"name": o["metadata"]["name"], "phase": o.get("status", {}).get("phase"), "health": o.get("status", {}).get("ceph", {}).get("health")} for o in ceph], "postgres": [{"name": o["metadata"]["name"], "readyInstances": o.get("status", {}).get("readyInstances"), "instances": o.get("status", {}).get("instances"), "phase": clean(o.get("status", {}).get("phase", ""))} for o in pg]}
+        return {"ceph": [{"namespace": "rook-ceph", "name": o["metadata"]["name"], "phase": o.get("status", {}).get("phase"), "health": o.get("status", {}).get("ceph", {}).get("health")} for o in ceph], "postgres": [{"namespace": "databases", "name": o["metadata"]["name"], "readyInstances": o.get("status", {}).get("readyInstances"), "instances": o.get("status", {}).get("instances"), "phase": clean(o.get("status", {}).get("phase", ""))} for o in pg]}
     if name == "resource_usage":
         path = f"/apis/metrics.k8s.io/v1beta1/namespaces/{namespace(args)}/pods" if "namespace" in args else "/apis/metrics.k8s.io/v1beta1/nodes"
         items = get(path)["items"][:100]
