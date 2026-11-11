@@ -79,6 +79,15 @@ spec:
             - name: syslog
               containerPort: 5514
               protocol: UDP
+          # Route UI traffic only after the systemd-managed HTTPS listener is up.
+          # Readiness failure leaves recovery running without restarting MongoDB.
+          readinessProbe:
+            tcpSocket:
+              port: uos-ui
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
           securityContext:
             privileged: true
             allowPrivilegeEscalation: true
