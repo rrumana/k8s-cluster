@@ -1,0 +1,21 @@
+{
+  "checks": {
+    "five_read_only_tools": true,
+    "live_nodes": true,
+    "workload_status": true,
+    "storage_health": true,
+    "live_metrics": true,
+    "bounded_events": true,
+    "traversal_and_secrets_denied": true,
+    "denied_get_secrets": true,
+    "denied_get_configmaps": true,
+    "denied_get_pods/log": true,
+    "denied_get_nodes/proxy": true,
+    "denied_create_pods/exec": true,
+    "denied_create_pods": true,
+    "denied_delete_pods": true,
+    "denied_create_serviceaccounts/token": true,
+    "direct_controller_and_ui_network_bypass_denied": true
+  },
+  "checked_at_utc": "2026-11-11T04:38:56.329952+00:00"
+}

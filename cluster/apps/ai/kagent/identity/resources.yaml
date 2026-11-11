@@ -1,122 +1,196 @@
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: kagent-auth-proxy}
+metadata:
+  name: kagent-auth-proxy
 spec:
   replicas: 2
-  selector: {matchLabels: {app: kagent-auth-proxy}}
+  selector:
+    matchLabels:
+      app: kagent-auth-proxy
   template:
-    metadata: {labels: {app: kagent-auth-proxy}}
+    metadata:
+      labels:
+        app: kagent-auth-proxy
     spec:
       automountServiceAccountToken: false
-      nodeSelector: {homelab.rcrumana.xyz/node-plane: storage}
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
       affinity:
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              podAffinityTerm:
-                labelSelector: {matchLabels: {app: kagent-auth-proxy}}
-                topologyKey: kubernetes.io/hostname
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  app: kagent-auth-proxy
+              topologyKey: kubernetes.io/hostname
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
-        seccompProfile: {type: RuntimeDefault}
+        seccompProfile:
+          type: RuntimeDefault
       containers:
-        - name: oauth2-proxy
-          image: harbor.rcrumana.xyz/mirror/oauth2-proxy/oauth2-proxy@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
-          args:
-            - --http-address=0.0.0.0:4180
-            - --provider=oidc
-            - --provider-display-name=Authentik
-            - --oidc-issuer-url=https://auth.rcrumana.xyz/application/o/kagent/
-            - --redirect-url=https://agents.rcrumana.xyz/oauth2/callback
-            - --scope=openid email profile offline_access
-            - --code-challenge-method=S256
-            - --upstream=http://kagent-ui.kagent.svc.cluster.local:8080/
-            - --upstream-timeout=30m
-            - --flush-interval=100ms
-            - --reverse-proxy=true
-            - --whitelist-domain=agents.rcrumana.xyz
-            - --authenticated-emails-file=/etc/oauth2-proxy/allowed-emails
-            - --skip-provider-button=true
-            - --skip-jwt-bearer-tokens=false
-            - --pass-authorization-header=true
-            - --skip-auth-strip-headers=true
-            - --pass-user-headers=false
-            - --pass-basic-auth=false
-            - --pass-access-token=false
-            - --set-authorization-header=false
-            - --cookie-name=__Host-kagent
-            - --cookie-path=/
-            - --cookie-secure=true
-            - --cookie-httponly=true
-            - --cookie-samesite=lax
-            - --cookie-expire=8h
-            - --cookie-refresh=2m
-            - --api-route=^/api/
-            - --request-logging=false
-            - --auth-logging=false
-          env:
-            - name: OAUTH2_PROXY_CLIENT_ID
-              valueFrom: {secretKeyRef: {name: kagent-oauth2-proxy, key: client-id}}
-            - name: OAUTH2_PROXY_CLIENT_SECRET
-              valueFrom: {secretKeyRef: {name: kagent-oauth2-proxy, key: client-secret}}
-            - name: OAUTH2_PROXY_COOKIE_SECRET
-              valueFrom: {secretKeyRef: {name: kagent-oauth2-proxy, key: cookie-secret}}
-          ports: [{name: http, containerPort: 4180}]
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities: {drop: [ALL]}
-          resources:
-            requests: {cpu: 25m, memory: 96Mi}
-            limits: {cpu: '1', memory: 256Mi}
-          readinessProbe: {httpGet: {path: /ready, port: http}}
-          livenessProbe: {httpGet: {path: /ping, port: http}}
-          volumeMounts: [{name: policy, mountPath: /etc/oauth2-proxy, readOnly: true}]
-      volumes: [{name: policy, configMap: {name: kagent-auth-proxy-policy}}]
-      imagePullSecrets: [{name: harbor-pull-creds}]
+      - name: oauth2-proxy
+        image: harbor.rcrumana.xyz/mirror/oauth2-proxy/oauth2-proxy@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+        args:
+        - --http-address=0.0.0.0:4180
+        - --provider=oidc
+        - --provider-display-name=Authentik
+        - --oidc-issuer-url=https://auth.rcrumana.xyz/application/o/kagent/
+        - --redirect-url=https://agents.rcrumana.xyz/oauth2/callback
+        - --scope=openid email profile offline_access
+        - --code-challenge-method=S256
+        - --upstream=http://kagent-ui.kagent.svc.cluster.local:8080/
+        - --upstream-timeout=30m
+        - --flush-interval=100ms
+        - --reverse-proxy=true
+        - --whitelist-domain=agents.rcrumana.xyz
+        - --authenticated-emails-file=/etc/oauth2-proxy/allowed-emails
+        - --skip-provider-button=true
+        - --skip-jwt-bearer-tokens=false
+        - --pass-authorization-header=true
+        - --skip-auth-strip-headers=true
+        - --pass-user-headers=false
+        - --pass-basic-auth=false
+        - --pass-access-token=false
+        - --set-authorization-header=false
+        - --cookie-name=__Host-kagent
+        - --cookie-path=/
+        - --cookie-secure=true
+        - --cookie-httponly=true
+        - --cookie-samesite=lax
+        - --cookie-expire=8h
+        - --cookie-refresh=2m
+        - --api-route=^/api/
+        - --request-logging=false
+        - --auth-logging=false
+        - --trusted-proxy-ip=10.44.0.0/16
+        env:
+        - name: OAUTH2_PROXY_CLIENT_ID
+          valueFrom:
+            secretKeyRef:
+              name: kagent-oauth2-proxy
+              key: client-id
+        - name: OAUTH2_PROXY_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: kagent-oauth2-proxy
+              key: client-secret
+        - name: OAUTH2_PROXY_COOKIE_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: kagent-oauth2-proxy
+              key: cookie-secret
+        ports:
+        - name: http
+          containerPort: 4180
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 25m
+            memory: 96Mi
+          limits:
+            cpu: '1'
+            memory: 256Mi
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: http
+        livenessProbe:
+          httpGet:
+            path: /ping
+            port: http
+        volumeMounts:
+        - name: policy
+          mountPath: /etc/oauth2-proxy
+          readOnly: true
+      volumes:
+      - name: policy
+        configMap:
+          name: kagent-auth-proxy-policy
+      imagePullSecrets:
+      - name: harbor-pull-creds
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: kagent-auth-proxy}
+metadata:
+  name: kagent-auth-proxy
 spec:
-  selector: {app: kagent-auth-proxy}
-  ports: [{name: http, port: 4180, targetPort: http}]
+  selector:
+    app: kagent-auth-proxy
+  ports:
+  - name: http
+    port: 4180
+    targetPort: http
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {name: kagent-auth-proxy-ingress}
+metadata:
+  name: kagent-auth-proxy-ingress
 spec:
-  podSelector: {matchLabels: {app: kagent-auth-proxy}}
-  policyTypes: [Ingress]
+  podSelector:
+    matchLabels:
+      app: kagent-auth-proxy
+  policyTypes:
+  - Ingress
   ingress:
-    - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-haproxy}}
-      ports: [{protocol: TCP, port: 4180}]
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-haproxy
+    ports:
+    - protocol: TCP
+      port: 4180
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
-metadata: {name: kagent-auth-proxy-egress}
+metadata:
+  name: kagent-auth-proxy-egress
 spec:
-  endpointSelector: {matchLabels: {app: kagent-auth-proxy}}
+  endpointSelector:
+    matchLabels:
+      app: kagent-auth-proxy
   egress:
-    - toEndpoints:
-        - matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}
-      toPorts:
-        - ports: [{port: '53', protocol: UDP}, {port: '53', protocol: TCP}]
-          rules: {dns: [{matchPattern: '*'}]}
-    - toEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: kagent
-            app.kubernetes.io/name: kagent
-            app.kubernetes.io/component: ui
-      toPorts:
-        - ports: [{port: '8080', protocol: TCP}]
-    - toFQDNs: [{matchName: auth.rcrumana.xyz}]
-      toPorts:
-        - ports: [{port: '443', protocol: TCP}]
-    - toEndpoints:
-        - matchLabels: {k8s:io.kubernetes.pod.namespace: ingress-haproxy}
-      toPorts:
-        - ports: [{port: '443', protocol: TCP}, {port: '8443', protocol: TCP}]
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:k8s-app: kube-dns
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: UDP
+      - port: '53'
+        protocol: TCP
+      rules:
+        dns:
+        - matchPattern: '*'
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kagent
+        app.kubernetes.io/name: kagent
+        app.kubernetes.io/component: ui
+    toPorts:
+    - ports:
+      - port: '8080'
+        protocol: TCP
+  - toFQDNs:
+    - matchName: auth.rcrumana.xyz
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: ingress-haproxy
+    toPorts:
+    - ports:
+      - port: '443'
+        protocol: TCP
+      - port: '8443'
+        protocol: TCP

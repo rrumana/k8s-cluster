@@ -15,7 +15,7 @@ config:
     grpcReflection: false
   database:
     vectorEnabled: false
-    skipMigrations: false
+    skipMigrations: true
   sessions:
     idleTtl: 0s
   sandboxes:
@@ -133,14 +133,6 @@ substrateWorkerPool:
     nodeSelector:
       homelab.rcrumana.xyz/node-plane: storage
     priorityClassName: kagent-background
-    # Temporary cross-node restore qualification; remove after the test.
-    nodeAffinity:
-      requiredDuringSchedulingIgnoredDuringExecution:
-        nodeSelectorTerms:
-        - matchExpressions:
-          - key: kubernetes.io/hostname
-            operator: NotIn
-            values: [eva-3]
     resources:
       requests:
         cpu: '1'
@@ -158,6 +150,8 @@ providers:
     config:
       baseUrl: http://kagent-model.kagent.svc.cluster.local:8000/v1
       apiFormat: chatCompletions
+      maxTokens: 4096
+      reasoningEffort: none
 kagent-tools:
   enabled: false
 oauth2-proxy:

@@ -1,0 +1,12 @@
+{
+  "checks": {
+    "oidc_pkce_redirect": true,
+    "secure_csrf_cookie": true,
+    "missing_rejected": true,
+    "forged_identity_rejected": true,
+    "forged_cookie_rejected": true,
+    "forged_token_rejected": true,
+    "expired_token_rejected": true
+  },
+  "checked_at_utc": "2026-11-11T04:45:15.868229+00:00"
+}
