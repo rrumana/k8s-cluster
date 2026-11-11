@@ -87,3 +87,4 @@ labels:
   - pairs:
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
+  - kagent-secret-bootstrap-app.yaml

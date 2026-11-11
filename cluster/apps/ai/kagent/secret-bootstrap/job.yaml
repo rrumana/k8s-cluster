@@ -1,0 +1,50 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kagent-vault-bootstrap-v1
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels: {app: kagent-vault-bootstrap}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector: {homelab.rcrumana.xyz/node-plane: storage}
+      imagePullSecrets: [{name: harbor-pull-creds}]
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: provision
+          image: harbor.rcrumana.xyz/apps-private/kagent-platform-python@sha256:4505e944b48506b63ebc62717c2dbdffdd8f1a57d64c0ee0aec687a7d44b01bb
+          args: [/app/provision.py]
+          env: [{name: VAULT_ADDR, value: 'http://vault-active.security.svc:8200'}]
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: '1', memory: 256Mi}
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: code, mountPath: /app, readOnly: true}
+            - {name: bootstrap-auth, mountPath: /bootstrap-auth, readOnly: true}
+            - {name: scratch, mountPath: /scratch}
+            - {name: temporary, mountPath: /tmp}
+      volumes:
+        - name: code
+          projected:
+            sources:
+              - configMap: {name: kagent-secret-provisioner}
+              - configMap: {name: kagent-pki-generator}
+        - name: bootstrap-auth
+          secret:
+            secretName: kagent-vault-bootstrap-input
+            defaultMode: 0440
+        - {name: scratch, emptyDir: {medium: Memory, sizeLimit: 16Mi}}
+        - {name: temporary, emptyDir: {medium: Memory, sizeLimit: 16Mi}}

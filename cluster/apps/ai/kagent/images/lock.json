@@ -1,0 +1,74 @@
+{
+  "runtime_images": [
+    {
+      "source": "ghcr.io/kagent-dev/kagent/controller:1.0.0",
+      "destination": "harbor.rcrumana.xyz/mirror/kagent-dev/kagent/controller:1.0.0",
+      "digest": "sha256:a85cc7452b403e879f592a094dfb3fb3f40b3552a2c1c91956184c7280850ed5"
+    },
+    {
+      "source": "ghcr.io/kagent-dev/kagent/ui:1.0.0",
+      "destination": "harbor.rcrumana.xyz/mirror/kagent-dev/kagent/ui:1.0.0",
+      "digest": "sha256:f51f882aef6b6e1b8616fb87e3429961197720a95c01832dbb1a76b8958c0206"
+    },
+    {
+      "source": "ghcr.io/kagent-dev/substrate/ate-idp-server:v1.0.0",
+      "destination": "harbor.rcrumana.xyz/mirror/kagent-dev/substrate/ate-idp-server:v1.0.0",
+      "digest": "sha256:81c2f4f06eb9aed61b67bb850645bdc9b35a4ef9daba1153add58b81e42a1d1d"
+    },
+    {
+      "source": "ghcr.io/kagent-dev/substrate/ateapi:v1.0.0",
+      "destination": "harbor.rcrumana.xyz/mirror/kagent-dev/substrate/ateapi:v1.0.0",
+      "digest": "sha256:41a6a83530702b6e9b2bb30468d1961cc7c3c2db1bb5ed4095d7d6f49a1edcc6"
+    },
+    {
+      "source": "ghcr.io/kagent-dev/substrate/atecontroller:v1.0.0",
+      "destination": "harbor.rcrumana.xyz/mirror/kagent-dev/substrate/atecontroller:v1.0.0",
+      "digest": "sha256:9dbc2618bb3901f54b4b4a6cf6b6f650364f678170faed69e278625142dc04f6"
+    },
+    {
+      "source": "ghcr.io/kagent-dev/substrate/atelet:v1.0.0",
+      "destination": "harbor.rcrumana.xyz/mirror/kagent-dev/substrate/atelet:v1.0.0",
+      "digest": "sha256:c4deb4a264d5bfd2e7221ae057ba59b7845ed33a5c82806991f9d6341f78e3a6"
+    },
+    {
+      "source": "ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.0.0",
+      "destination": "harbor.rcrumana.xyz/mirror/kagent-dev/substrate/ateworker-gvisor:v1.0.0",
+      "digest": "sha256:ba3b63e1d307f7dc5e5191d586811c8736bd3f69ec6209f5f4ea061fed5ffeee"
+    },
+    {
+      "source": "ghcr.io/kagent-dev/substrate/kubernetes-secrets:v1.0.0",
+      "destination": "harbor.rcrumana.xyz/mirror/kagent-dev/substrate/kubernetes-secrets:v1.0.0",
+      "digest": "sha256:7722a1733aa83efd79e665654bc580b34d18539f1160d992dfb1dd89f7d89abe"
+    },
+    {
+      "source": "ghcr.io/kagent-dev/substrate/objectstore-plugin:v1.0.0",
+      "destination": "harbor.rcrumana.xyz/mirror/kagent-dev/substrate/objectstore-plugin:v1.0.0",
+      "digest": "sha256:c079030bb7b66b8d46e9a4489180375c59b93c9047ecb5687c92831eab5a9c11"
+    },
+    {
+      "source": "ghcr.io/kagent-dev/substrate/podcertcontroller:v1.0.0",
+      "destination": "harbor.rcrumana.xyz/mirror/kagent-dev/substrate/podcertcontroller:v1.0.0",
+      "digest": "sha256:9fe4100674d200aa83af3b994b0ca3dcfc814f922ceb49ff4edafc1bdb1648c1"
+    },
+    {
+      "source": "cr.agentgateway.dev/agentgateway:v1.7.0@sha256:60216aafb03d37f94e952ff3d51d2f630a65b10ecaebdc0a864882f92610c45b",
+      "destination": "harbor.rcrumana.xyz/mirror/agentgateway:v1.7.0",
+      "digest": "sha256:60216aafb03d37f94e952ff3d51d2f630a65b10ecaebdc0a864882f92610c45b"
+    },
+    {
+      "source": "ghcr.io/kagent-dev/kagent/golang-adk@sha256:f62e9f2820d3325ca147a5d39802dc3e9c914bee97b3e021bd38f6f5df10e3bf",
+      "destination": "harbor.rcrumana.xyz/mirror/kagent-dev/kagent/golang-adk:1.0.0",
+      "digest": "sha256:f62e9f2820d3325ca147a5d39802dc3e9c914bee97b3e021bd38f6f5df10e3bf"
+    },
+    {
+      "source": "ghcr.io/kagent-dev/kagent/sandbox-guest@sha256:354825706868fc4d39300fe7795f4fa04d1eb53c3c93fb5b65b5da76f8222db7",
+      "destination": "harbor.rcrumana.xyz/mirror/kagent-dev/kagent/sandbox-guest:1.0.0",
+      "digest": "sha256:354825706868fc4d39300fe7795f4fa04d1eb53c3c93fb5b65b5da76f8222db7"
+    }
+  ],
+  "platform_python": {
+    "image": "harbor.rcrumana.xyz/apps-private/kagent-platform-python@sha256:4505e944b48506b63ebc62717c2dbdffdd8f1a57d64c0ee0aec687a7d44b01bb",
+    "source": "python-tools.nix",
+    "nixpkgs_nar_hash": "sha256-Wojg9lIH/hDH91iDVH2/EPw8oDSpxjxhXONbU1yf4Zg="
+  }
+}
