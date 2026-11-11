@@ -38,3 +38,23 @@ recovery metadata and all four Eva Kubernetes/CNI/kubelet configuration archives
 were also created. The Vault active Service returned a standby redirect because
 of a stale active label, so the snapshot used a loopback-only tunnel directly to
 the verified Raft leader; no Vault configuration or membership was changed.
+
+All three control planes completed the 1.37.2/etcd 3.7.0 upgrade before any
+kubelet was advanced. Each direct API endpoint passed three consecutive readyz
+and authenticated node-GET samples. A graceful restart of the old local API
+container released stalled mirror-pod operations during each local etcd
+replacement; no credential or RBAC changes were needed. The temporary startup
+Node-authorizer/cache errors settled before the next host was touched.
+
+The create-only credential Job completed on Eva 4. It initialized only the four
+declared kagent KV records (PKI, PostgreSQL, model client key, OIDC/cookie keys),
+validated the signing pools, and did not replace any existing credential. The
+temporary bootstrap input Secret was deleted; the bootstrap Application is being
+retired through GitOps to remove its completed Pod and mounted input volume.
+
+Kubelet maintenance drains movable workloads through normal PDBs. Disk-bound
+OSDs, monitors and MDS Pods remain running for the short kubelet-only update:
+the kernel and containerd are unchanged, and no host reboot is required for this
+package change. Kubernetes static Pods and DaemonSets also remain managed by
+their normal lifecycle. CNPG automatically switched Eva 1's primaries to other
+hosts after cordon; all five clusters returned to three ready replicas.
