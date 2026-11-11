@@ -19,7 +19,7 @@ spec:
         app: plex
     spec:
       nodeSelector:
-        kubernetes.io/hostname: eva-2
+        homelab.rcrumana.xyz/node-plane: storage
       tolerations:
         - key: homelab.rcrumana.xyz/storage
           operator: Equal
