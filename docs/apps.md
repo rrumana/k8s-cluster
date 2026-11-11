@@ -374,6 +374,7 @@ operations record.
 
 - Argo CD continuously syncs platform and application definitions from this repo.
 - Vault stores secret authority and External Secrets materializes runtime `Secret` objects where apps need them.
+- Vault network clients use verified HTTPS; loopback HTTP is retained only for pod-local recovery. See the [November hardening record](cluster-hardening-2026-11-11.md) for rollout evidence, Radar triage, and pending host work.
 - Harbor sits in front of more and more runtime image pulls and OCI chart sources.
 - cert-manager issues the TLS material used by HAProxy ingresses and Harbor.
 - MetalLB provides LAN IPs for HAProxy plus the directly exposed media and UniFi services.
