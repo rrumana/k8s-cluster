@@ -9,7 +9,7 @@ spec:
   source:
     repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
     targetRevision: main
-    path: cluster/bootstrap/argocd
+    path: cluster/platform/gitops/argocd/installation
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd
