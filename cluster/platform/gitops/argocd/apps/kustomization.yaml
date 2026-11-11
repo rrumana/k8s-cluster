@@ -2,6 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
+  - radar-retirement-app.yaml
   - kagent-observability-app.yaml
   - kagent-memory-policy-app.yaml
   - kagent-embeddings-app.yaml
@@ -104,5 +105,3 @@ labels:
   - pairs:
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
-
-  - radar-retirement-app.yaml
