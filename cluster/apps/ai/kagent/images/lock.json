@@ -80,5 +80,12 @@
     "version": "v7.15.6",
     "source": "quay.io/oauth2-proxy/oauth2-proxy",
     "image": "harbor.rcrumana.xyz/mirror/oauth2-proxy/oauth2-proxy@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"
+  },
+  "searxng": {
+    "version": "2026.11.9-57ff753ad",
+    "source": "docker.io/searxng/searxng",
+    "image": "harbor.rcrumana.xyz/mirror/searxng/searxng@sha256:287af61f1a13e86d02974fcde91a3413a9945788de38b61ffbc491d81a19bcc2",
+    "license": "AGPL-3.0-or-later",
+    "source_url": "https://github.com/searxng/searxng/tree/57ff753ad"
   }
 }
