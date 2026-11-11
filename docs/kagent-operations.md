@@ -20,6 +20,11 @@ and original/revision dates. `read_paper` returns bounded arXiv HTML excerpts wi
 continuation offsets, source hashes and explicit coverage. PDF parsing is not
 installed; PDF-only papers must remain labeled abstract-only.
 
+The next implementation is described in the
+[deep research plan](kagent-deep-research-plan.md), including the completed
+DeepSeek test, targeted reading, report verification, compaction, staged rollout,
+and acceptance gates. That document is a plan, not a record of deployed features.
+
 `trending_papers` uses Hugging Face's JSON API for community discovery, which is
 not primary verification. `search_public_web` queries private SearXNG with
 DuckDuckGo, Brave and Wikipedia; partial provider failures remain explicit.
