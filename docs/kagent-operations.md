@@ -45,7 +45,7 @@ rejected, and TEI now receives no credential. Do not pass API_KEY to that backen
 ## Desired state and access
 
 The authoritative source is Gitea `rcrumana/k8s-cluster`, branch `main`.
-Node package source is `rcrumana/cluster-node`, branch `master`, commit48f74b0
+Node package source is `rcrumana/cluster-node`, branch `master`, commit 48f74b0
 for this upgrade. Permanent changes go through the repositories and Argo.
 Temporary operational cordon/drain, diagnostic port forwards and removable test
 inputs must be cleaned up. Do not use imperative apply/Helm installation for
@@ -69,8 +69,8 @@ The existing Prometheus stack scrapes kagent's controller over verified internal
 TLS with its own service account and a /metrics-only reader binding. The internal
 metrics certificate is separate from the public UI certificate. PrometheusRule
 `kagent-platform` alerts on unavailable deployments and overdue memory cleanup.
-Missing/invalid credentials return no metrics; upstream currently returns500 for
-a malformed token rather than401. A valid unprivileged service account gets403.
+Missing/invalid credentials return no metrics; upstream currently returns 500 for
+a malformed token rather than 401. A valid unprivileged service account gets 403.
 Coordinate metrics CA/leaf/trust replacement if that CA is renewed or replaced.
 
 No kagent schedules, account tools, Alertmanager-to-agent bridge, outbound personal

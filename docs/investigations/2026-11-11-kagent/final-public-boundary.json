@@ -1,0 +1,9 @@
+{
+  "result": "PASS",
+  "tls": "verified default public trust",
+  "status": {
+    "root": 302,
+    "api": 401,
+    "forged": 401
+  }
+}
