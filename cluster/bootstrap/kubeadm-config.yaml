@@ -1,11 +1,16 @@
 apiVersion: kubeadm.k8s.io/v1beta4
 kind: ClusterConfiguration
 # renovate: datasource=github-releases depName=kubernetes/kubernetes versioning=loose
-kubernetesVersion: v1.36.6
-# Same-minor patches are explicit because kubeadm defaults can lag upstream.
+kubernetesVersion: v1.37.2
+# Explicit pins: the reviewed one-minor etcd upgrade accompanies Kubernetes 1.37.2.
+apiServer:
+  extraArgs:
+    - name: runtime-config
+      value: certificates.k8s.io/v1beta1=true
+# Substrate 1.0.0 still calls the beta certificate APIs; GA remains enabled.
 etcd:
   local:
-    imageTag: 3.6.16-0
+    imageTag: 3.7.0-0
 dns:
   imageTag: v1.14.6
 networking:
