@@ -51,7 +51,7 @@ kind: CronJob
 metadata:
   name: kagent-memory-expiry
   annotations:
-    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   suspend: true
   schedule: '*/5 * * * *'

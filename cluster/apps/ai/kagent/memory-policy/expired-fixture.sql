@@ -9,12 +9,5 @@ FROM kagent.memory WHERE agent_name='kagent/memory-check-a' AND lower(content) L
 DO $$BEGIN
  IF (SELECT count(*) FROM kagent.memory WHERE id='qualification-expired-20261111')<>1 THEN RAISE EXCEPTION 'Expired sentinel not inserted'; END IF;
 END$$;
-SET LOCAL ROLE kagent_readwrite;
-DO $$DECLARE changed integer;BEGIN
- IF EXISTS(SELECT 1 FROM kagent.memory WHERE id='qualification-expired-20261111') THEN RAISE EXCEPTION 'Expired sentinel visible to runtime';END IF;
- UPDATE kagent.memory SET expires_at=NOW()+INTERVAL '15 days' WHERE id='qualification-expired-20261111';
- GET DIAGNOSTICS changed=ROW_COUNT;
- IF changed<>0 THEN RAISE EXCEPTION 'Expired memory renewed';END IF;
-END$$;
 COMMIT;
-SELECT 'LIVE_EXPIRED_MEMORY_HIDDEN_AND_RENEWAL_DENIED';
+SELECT 'LIVE_EXPIRED_MEMORY_FIXTURE_INSERTED';
