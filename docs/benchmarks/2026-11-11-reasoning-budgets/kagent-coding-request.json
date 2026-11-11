@@ -1,0 +1,16 @@
+{
+  "jsonrpc": "2.0",
+  "id": "budget-coding-20261111",
+  "method": "SendMessage",
+  "params": {
+    "message": {
+      "messageId": "d0b802de-e7bc-49b6-9da8-b8d89074e201",
+      "role": "ROLE_USER",
+      "parts": [
+        {
+          "text": "Self-contained budget qualification. Do not delegate or use tools, and do not save memory. Implement a pure Python function plan(jobs), where jobs maps task names to lists of prerequisite task names. Return the lexicographically smallest valid topological ordering. Deduplicate prerequisite edges. Raise ValueError for a missing prerequisite or any cycle, including self-cycles. Never mutate the input. Provide one Python code block with imports and the function, no executable main program. Explain the correctness argument in at most 150 words."
+        }
+      ]
+    }
+  }
+}

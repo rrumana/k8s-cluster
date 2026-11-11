@@ -1,0 +1,19 @@
+{
+  "jsonrpc": "2.0",
+  "id": "budget-research-20261111",
+  "method": "SendMessage",
+  "params": {
+    "message": {
+      "messageId": "1dd0b147-30e3-4b1f-ae7f-1ef394590d8f",
+      "role": "ROLE_USER",
+      "parts": [
+        {
+          "text": "Public-source budget qualification. Research the release date of Python 3.14.0 and its minimum supported macOS version. Use official python.org sources and cite two direct source URLs. Use your search/fetch tools, distinguish the original 3.14.0 release from later bugfix versions, and finish with a concise answer. This narrow test should need at most four search/fetch calls. Do not save long-term memory and do not access any personal or cluster data."
+        }
+      ]
+    },
+    "configuration": {
+      "historyLength": 50
+    }
+  }
+}

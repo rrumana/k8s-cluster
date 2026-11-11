@@ -1,0 +1,35 @@
+{
+  "status": "selected-profiles-active-and-functionally-qualified",
+  "policy_commit": "c28f6fc00c964bf0f31e11811b8532b070854eca",
+  "profiles": {
+    "chat": {
+      "effort": "high",
+      "thinking_budget": 32768,
+      "total_output": 131072
+    },
+    "agent": {
+      "effort": "high",
+      "thinking_budget": 16384,
+      "total_output": 65536
+    },
+    "extended_agent": {
+      "effort": "high",
+      "thinking_budget": 32768,
+      "total_output": 131072
+    }
+  },
+  "checks": {
+    "gateway_policy_unit_tests_passed": 7,
+    "agent_proxy_unit_tests_passed": 7,
+    "litellm_integration_cases_passed": 7,
+    "live_api_cases_passed": 10,
+    "concurrent_default_agent_requests_passed": 16,
+    "native_samples_with_16_live": 19,
+    "coding_graphs_passed": 4096,
+    "coding_edge_cases_passed": 4,
+    "research_search_fetch_calls": 3,
+    "private_sat_runs_producing_answers": 2
+  },
+  "scope": "Narrow functional and budget checks, no broad accuracy assessment, no full 128K generation or renewed maximum-context residency qualification. See README.md for remaining limits.",
+  "private_source_or_outputs_committed": false
+}

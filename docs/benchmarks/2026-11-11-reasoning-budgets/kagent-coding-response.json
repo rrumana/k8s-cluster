@@ -1,0 +1,64 @@
+{
+  "status": 200,
+  "elapsed_seconds": 31.75738339597592,
+  "response": {
+    "jsonrpc": "2.0",
+    "id": "budget-coding-20261111",
+    "result": {
+      "task": {
+        "id": "01a1ca0f-db27-7464-9d1c-3c719c107900",
+        "artifacts": [
+          {
+            "artifactId": "01a1ca10-365a-7cc3-8987-fa7f10f9cc9f",
+            "metadata": {
+              "kagent.dev/a2a/timeline-position": "2026-11-11T10:03:50.508289Z",
+              "kagent.dev/a2a/usage": {
+                "candidatesTokenCount": 1422,
+                "promptTokenCount": 1783,
+                "totalTokenCount": 3205
+              }
+            },
+            "parts": [
+              {
+                "text": "```python\nimport heapq\n\n\ndef plan(jobs):\n    nodes = list(jobs.keys())\n    node_set = set(nodes)\n\n    indegree = {name: 0 for name in nodes}\n    dependents = {name: [] for name in nodes}\n\n    for task in nodes:\n        seen = set()\n        for prereq in jobs[task]:\n            if prereq not in node_set:\n                raise ValueError(\n                    f\"missing prerequisite {prereq!r} for task {task!r}\"\n                )\n            if prereq in seen:\n                continue\n            seen.add(prereq)\n            indegree[task] += 1\n            dependents[prereq].append(task)\n\n    ready = [name for name in nodes if indegree[name] == 0]\n    heapq.heapify(ready)\n\n    order = []\n    while ready:\n        name = heapq.heappop(ready)\n        order.append(name)\n        for dependent in dependents[name]:\n            indegree[dependent] -= 1\n            if indegree[dependent] == 0:\n                heapq.heappush(ready, dependent)\n\n    if len(order) != len(nodes):\n        remaining = sorted(node_set.difference(order))\n        raise ValueError(f\"cycle detected among tasks: {remaining!r}\")\n\n    return order\n```\n\nCorrectness: every prerequisite is checked against the node set, so a missing prerequisite raises `ValueError` before ordering begins. Duplicate edges collapse into a per-task `seen` set, so indegree counts distinct prerequisites and each dependent is decremented once per distinct edge. Kahn's algorithm emits a node only when all its distinct prerequisites are emitted, so every task follows its prerequisites. A self-cycle leaves indegree \u2265 1, so the task is never emitted. Any cycle likewise leaves some node with indegree > 0, making the emitted count smaller than the node count and triggering `ValueError`. Lexicographic minimality follows by exchange: at each position any valid completion must begin with some zero-indegree node, so choosing the heap minimum cannot exceed any alternative ordering. The input is only read, never mutated. Complexity is O(V + E) plus heap overhead, O((V + E) log V)."
+              }
+            ]
+          }
+        ],
+        "contextId": "01a1ca0f-d9cb-7dcf-960b-b346180e45f8",
+        "history": [
+          {
+            "messageId": "d0b802de-e7bc-49b6-9da8-b8d89074e201",
+            "contextId": "01a1ca0f-d9cb-7dcf-960b-b346180e45f8",
+            "metadata": {
+              "kagent.dev/a2a/timeline-position": "2026-11-11T10:03:18.951355639Z"
+            },
+            "parts": [
+              {
+                "text": "Self-contained budget qualification. Do not delegate or use tools, and do not save memory. Implement a pure Python function plan(jobs), where jobs maps task names to lists of prerequisite task names. Return the lexicographically smallest valid topological ordering. Deduplicate prerequisite edges. Raise ValueError for a missing prerequisite or any cycle, including self-cycles. Never mutate the input. Provide one Python code block with imports and the function, no executable main program. Explain the correctness argument in at most 150 words."
+              }
+            ],
+            "role": "ROLE_USER",
+            "taskId": "01a1ca0f-db27-7464-9d1c-3c719c107900"
+          }
+        ],
+        "metadata": {
+          "https://google.github.io/adk-docs/a2a/a2a-extension/": true,
+          "https://kagent.dev/extensions/usage/v1": {
+            "cachedInputTokens": 0,
+            "inputTokens": 1783,
+            "outputTokens": 1422,
+            "reasoningTokens": 0,
+            "totalTokens": 3205
+          },
+          "kagent.dev/a2a/task-created-at": "2026-11-11T10:03:19.227296Z"
+        },
+        "status": {
+          "state": "TASK_STATE_COMPLETED",
+          "timestamp": "2026-11-11T10:03:50.510Z"
+        }
+      }
+    }
+  },
+  "identity": "Dedicated synthetic test subject via administrator port-forward; no real user credential or history replayed."
+}

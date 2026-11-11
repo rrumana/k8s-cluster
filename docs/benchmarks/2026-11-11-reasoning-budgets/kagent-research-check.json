@@ -1,0 +1,40 @@
+{
+  "passed": true,
+  "elapsed_seconds": 22.472010850004153,
+  "task_completed": true,
+  "tool_calls": [
+    {
+      "name": "research_context",
+      "args": null
+    },
+    {
+      "name": "search_public_web",
+      "args": {
+        "limit": 5,
+        "query": "python.org Python 3.14.0 release page macOS minimum version"
+      }
+    },
+    {
+      "name": "read_public_url",
+      "args": {
+        "url": "https://www.python.org/downloads/release/python-3140/"
+      }
+    },
+    {
+      "name": "read_public_url",
+      "args": {
+        "url": "https://docs.python.org/3.14/using/mac.html"
+      }
+    }
+  ],
+  "public_search_fetch_calls": 3,
+  "source_urls": [
+    "https://docs.python.org/3.14/using/mac.html",
+    "https://www.python.org/downloads/release/python-3140/"
+  ],
+  "claims_checked": {
+    "python_3140_release": "2025-10-07",
+    "official_installer_minimum_macos": "10.15 Catalina"
+  },
+  "verification": "Both claims checked independently against the fetched official python.org release page and the macOS documentation. Narrow functional research check, not a broad accuracy benchmark."
+}
