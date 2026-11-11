@@ -71,6 +71,11 @@ spec:
             - name: pipelines
               mountPath: /usr/share/data-prepper/pipelines/pipelines.yaml
               subPath: pipelines.yaml
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
       volumes:
         - name: config
           configMap:
@@ -84,3 +89,4 @@ spec:
             items:
               - key: ca.crt
                 path: ca.crt
+      automountServiceAccountToken: false

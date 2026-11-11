@@ -87,7 +87,13 @@ spec:
               port: http
             periodSeconds: 5
             failureThreshold: 72
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
       volumes:
         - name: gateway-config
           configMap:
             name: llm-gateway-config
+      automountServiceAccountToken: false

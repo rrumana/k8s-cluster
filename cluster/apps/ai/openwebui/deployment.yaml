@@ -56,6 +56,11 @@ spec:
           volumeMounts:
             - {name: turn-budget, mountPath: /budget, readOnly: true}
             - {name: patched-middleware, mountPath: /patched}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
         # Upstream rewrites files in STATIC_DIR at every startup. Populate a
         # writable replacement from the image before mounting it over the
         # root-owned image directory in the non-root application container.
@@ -73,6 +78,11 @@ spec:
             limits: {memory: 128Mi}
           volumeMounts:
             - {name: static, mountPath: /writable-static}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
         - name: trust-bundle
           image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.13.0@sha256:2272b0fb7c8783a016bcc179abb467cfa34590c99c5e6560fe0e9155b4820a09
           command: [python, -c]
@@ -88,6 +98,11 @@ spec:
           volumeMounts:
             - {name: trust, mountPath: /trust}
             - {name: data-ca, mountPath: /data-ca, readOnly: true}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
       containers:
         - name: openwebui
           image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.13.0@sha256:2272b0fb7c8783a016bcc179abb467cfa34590c99c5e6560fe0e9155b4820a09
@@ -139,3 +154,4 @@ spec:
           emptyDir: {}
         - name: tmp
           emptyDir: {sizeLimit: 4Gi}
+      automountServiceAccountToken: false
