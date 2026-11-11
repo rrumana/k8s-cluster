@@ -5,7 +5,7 @@ resources:
   - kagent-fleet-app.yaml
   - kagent-admin-app.yaml
   - kagent-cluster-tools-app.yaml
-  - kagent-runtime-check-app.yaml
+  - kagent-research-app.yaml
   - kagent-app.yaml
   - kagent-model-app.yaml
   - substrate-app.yaml

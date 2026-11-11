@@ -1,0 +1,10 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [resources.yaml]
+configMapGenerator:
+- name: kagent-research-code
+  namespace: agent-research
+  files: [server.py, public_fetch.py]
+- name: kagent-search-settings
+  namespace: agent-research
+  files: [settings.yml]
