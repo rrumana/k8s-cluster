@@ -4,3 +4,5 @@ metadata:
   name: argocd-cm
 data:
   url: https://argocd.rcrumana.xyz
+  # Preserve the existing bootstrap administrator capabilities.
+  accounts.admin: apiKey, login

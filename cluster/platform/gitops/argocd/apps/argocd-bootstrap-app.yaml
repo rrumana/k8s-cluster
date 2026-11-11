@@ -1,0 +1,21 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd-bootstrap
+  namespace: argocd
+  # No cascade finalizer: removing this declaration must not delete Argo itself.
+spec:
+  project: default
+  source:
+    repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
+    targetRevision: main
+    path: cluster/bootstrap/argocd
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
