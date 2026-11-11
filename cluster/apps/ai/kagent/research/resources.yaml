@@ -41,6 +41,8 @@ kind: ExternalSecret
 metadata:
   name: kagent-search-key
   namespace: agent-research
+  annotations:
+    force-sync: "20261111-model-key-v2"
 spec:
   refreshInterval: 1h
   secretStoreRef:
