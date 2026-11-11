@@ -354,7 +354,7 @@ Rollback is a GitOps restoration/revert of the rule change from pre-change revis
 
 ### Post-rebalance deep scrub and trim (2026-11-10 UTC)
 
-The owner requested recovery completion, then a full scrub, then SSD trim. The dated [maintenance workflow](../cluster/platform/base/storage/rook-ceph/maintenance/2026-11-10/maintenance.py) implements that sequence as a one-shot GitOps Job, in a separate `ceph-post-rebalance-maintenance` Argo application. It does not change the Ceph cluster application's normal synchronization or the established network/recovery tuning.
+The owner requested recovery completion, then a full scrub, then SSD trim. The dated [archived maintenance workflow](https://git.rcrumana.xyz/rcrumana/k8s-cluster/src/commit/e3a5d7dfe836a8778f8254e6faa83e368adb351a/cluster/platform/base/storage/rook-ceph/maintenance/2026-11-10/maintenance.py) implements that sequence as a one-shot GitOps Job, in a separate `ceph-post-rebalance-maintenance` Argo application. It does not change the Ceph cluster application's normal synchronization or the established network/recovery tuning.
 
 At the 07:38 UTC diagnostic, all 15 OSDs were up/in and all 568 PGs active: 557 clean, ten remapped/backfilling, and one automatically deep-scrubbing. `BLUESTORE_SLOW_OP_ALERT` remained the only health warning. The falling PG count was traced to `cephfs-bulk`: its original 256 PGs were incrementally merging toward an autoscaler target of 64, with 223 still present and placement mapping at 212. Other pools' targets totaled 345, giving an eventual cluster total of 409 if targets remain unchanged. This is additional balancing, not removal of the pool's data. Neither this workflow nor the memory-alert change adjusted those targets. See [Ceph PG autoscaling](https://docs.ceph.com/en/tentacle/rados/operations/placement-groups/).
 
@@ -374,7 +374,7 @@ The coordinator has a namespaced ServiceAccount permitting only reads of Pods, g
 
 A failed worker writes a failure receipt and exits successfully **as an init container**, allowing the OSD to start; the coordinator treats that receipt as failure, restores normal configuration and stops the sequence. Each successful disk also retains a small `.post-rebalance-trim-20261110.json` receipt in its Rook OSD directory to avoid repeating the same trim after a coordinator restart. These receipts contain identities and counters, not credentials. Block-layer discard completion is the recorded result; it is not a secure-erasure certificate or additional logical pool capacity.
 
-Observe without modifying the cluster:
+Historical observation commands (the one-off resources were retired after completion):
 
 ```sh
 kubectl -n rook-ceph logs job/ceph-post-rebalance-20261110-r3 --tail=50
@@ -422,3 +422,34 @@ Validation: **37 tests passed locally and in Ceph's Python 3.9.25 runtime**. Que
 Rollout verified at **2026-11-10 17:45 UTC**, GitOps revision `017d26325aaa9cc439b0534ba89c58b3abe355d0`. Root was Synced/Healthy; maintenance was Synced/Progressing. The replacement Pod was Running on Eva 4 with zero restarts and the live script matched SHA-256 `8fad47970a280099b49bd89ca058e197a5a1b89108f4bc2f698bf12b8defa222`. The old coordinator was gone before the new one loaded the checkpoint; the recorded handoff required no error acknowledgement. The original cutoff `1794311799.3510146` was unchanged.
 
 The complete enqueue pass finished at 17:44:05 UTC. A subsequent live audit found **34 PGs verified, 375 remaining, 60 in the deep-scrub state**, and **zero remaining PGs neither queued nor already scrubbing**. The checkpoint recorded no error. OSD 0's native reservation report showed `scrubs_local: 4`, `osd_max_scrubs: 4`, and its remote reservation limit also 4; the native limits were retained. All 15 OSDs remained up/in, all PGs active/clean (with scrub flags where applicable), and the existing BlueStore slow-operation warning was the only health warning in the sampled status. No trim had started. Temporary source downloads, rendered manifests, validation snapshots and the isolated worktree were removed after recording verification.
+
+
+### Final result and retirement
+
+The full sequence finished at **2026-11-10 21:24:57 UTC (13:24:57 PST)**. All **409 PGs** passed the post-recovery deep-scrub verification by 20:02:32 UTC, then **all 15 OSDs** passed an offline BlueStore metadata check and allocator-aware trim. Every disk produced a successful receipt with positive completed-discard and discarded-sector counters. The final checkpoint had phase `complete`, no error, no active OSD and no pending scrub requests.
+
+|OSD|Node|Verified discarded TB (decimal)|Completed discard operations|
+|---|---|---:|---:|
+|0|eva-1|1.474|146,954|
+|1|eva-1|1.463|83,010|
+|2|eva-2|1.449|171,248|
+|3|eva-2|1.484|142,585|
+|4|eva-3|1.444|193,682|
+|5|eva-3|2.846|310,874|
+|6|eva-1|2.696|405,992|
+|7|eva-2|2.849|352,024|
+|8|eva-3|1.456|203,671|
+|9|eva-1|2.921|330,224|
+|10|eva-2|2.693|324,822|
+|11|eva-4|2.948|44,345|
+|12|eva-3|2.922|252,568|
+|13|eva-4|2.845|27,596|
+|14|eva-4|1.226|17,555|
+
+Total verified block-layer discard: **32,715,972,009,984 bytes (32.716 TB)** across **3,007,150 completed discard operations**. These are free extents reported to the SSDs, not an increase in logical cluster capacity or a secure-erasure certificate. The checkpoint's per-OSD results were archived in this table before deleting temporary state.
+
+The pre-cleanup audit at 2026-11-11 02:21 UTC found **HEALTH_OK**, **15/15 OSDs up/in**, and **409 active/clean PGs**, with all pool counts at their targets. Every OSD Deployment had its normal four init containers, no dated trim init and no `do-not-reconcile` maintenance hold. No per-OSD `noout` or other temporary flags remained.
+
+At the owner's request, GitOps retires the completed coordinator, both checkpoint ConfigMaps, script ConfigMap, ServiceAccount, Role and RoleBinding. Four brief node-pinned cleanup Jobs remove only this run's exact `.post-rebalance-trim-20261110.json` receipts (and matching `.next` files if present) from the 15 verified OSD directories. They run as Ceph UID/GID 167, without privileges, device mounts, credentials or API tokens. Directory and receipt identities must match the completed run before a file is unlinked. Five local boundary checks cover valid deletion, missing receipts, wrong directory identity, wrong receipt identity and symlink rejection. Drive data and production Ceph configuration are outside this cleanup.
+
+After receipt deletion is verified, the cleanup Jobs, script, maintenance Application, dated workflow directory and its dedicated tests are removed as well. The working implementation and its 37 passing runtime tests remain in Git history at `e3a5d7dfe836a8778f8254e6faa83e368adb351a`; this document is the retained operational record. The existing network policy, Ceph settings, enrolled disks and shared Ceph credentials remain in service.
