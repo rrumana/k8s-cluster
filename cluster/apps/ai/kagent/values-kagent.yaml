@@ -1,0 +1,103 @@
+global:
+  watchNamespaces:
+  - kagent
+  imageRegistry: harbor.rcrumana.xyz/mirror
+  imagePullSecrets:
+  - name: harbor-pull-creds
+nodeSelector:
+  homelab.rcrumana.xyz/node-plane: storage
+rbac:
+  managementEnabled: false
+config:
+  server:
+    auth:
+      mode: trusted-proxy
+    grpcReflection: false
+  database:
+    vectorEnabled: false
+    skipMigrations: false
+  sessions:
+    idleTtl: 0s
+  sandboxes:
+    guestImage: harbor.rcrumana.xyz/mirror/kagent-dev/kagent/sandbox-guest@sha256:354825706868fc4d39300fe7795f4fa04d1eb53c3c93fb5b65b5da76f8222db7
+  substrate:
+    apiEndpoint: dns:///api.ate-system.svc:443
+    routerUrl: https://atenet-router.ate-system.svc:443
+    actorJwtIssuer: https://idp.ate-system.svc
+  harnessImages:
+    kagent: harbor.rcrumana.xyz/mirror/kagent-dev/kagent/golang-adk@sha256:f62e9f2820d3325ca147a5d39802dc3e9c914bee97b3e021bd38f6f5df10e3bf
+    claude: ''
+    codex: ''
+  runtimeDefaults:
+    cpu: '1'
+    memory: 1Gi
+    builtinTools:
+      disableBash: true
+      disableFileSearch: true
+    telemetry: &id001
+      captureContent: false
+      captureRawApiBodies: false
+      openaiNativeTracing: false
+  telemetry: *id001
+controller:
+  replicas: 1
+  image:
+    tag: 1.0.0@sha256:a85cc7452b403e879f592a094dfb3fb3f40b3552a2c1c91956184c7280850ed5
+  substrateClientCertificate:
+    enabled: true
+  volumes:
+  - name: pg-ai-ca
+    secret:
+      secretName: pg-ai-ca
+      items:
+      - key: ca.crt
+        path: ca.crt
+  volumeMounts:
+  - name: pg-ai-ca
+    mountPath: /run/postgres-ca
+    readOnly: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: '2'
+      memory: 1Gi
+ui:
+  image:
+    tag: 1.0.0@sha256:f51f882aef6b6e1b8616fb87e3429961197720a95c01832dbb1a76b8958c0206
+  externalUrl: https://agents.rcrumana.xyz
+  route:
+    enabled: false
+  httpRoute:
+    enabled: false
+substrateWorkerPool:
+  create: true
+  name: kagent-default
+  replicas: 2
+  workerImage: harbor.rcrumana.xyz/mirror/kagent-dev/substrate/ateworker-gvisor@sha256:ba3b63e1d307f7dc5e5191d586811c8736bd3f69ec6209f5f4ea061fed5ffeee
+  template:
+    nodeSelector:
+      homelab.rcrumana.xyz/node-plane: storage
+    priorityClassName: kagent-background
+    resources:
+      requests:
+        cpu: '1'
+        memory: 2Gi
+      limits:
+        cpu: '4'
+        memory: 4Gi
+providers:
+  default: openAI
+  openAI:
+    provider: OpenAI
+    model: GLM-5.3-Flash
+    apiKeySecretRef: kagent-openai
+    apiKeySecretKey: OPENAI_API_KEY
+    config:
+      baseUrl: http://kagent-model.kagent.svc.cluster.local:8000/v1
+      apiFormat: chatCompletions
+kagent-tools:
+  enabled: false
+oauth2-proxy:
+  enabled: false
