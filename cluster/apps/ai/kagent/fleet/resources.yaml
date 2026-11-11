@@ -4,7 +4,10 @@ metadata:
   name: read-only-native
   namespace: kagent
 spec:
-  kagent: {}
+  kagent:
+    memory:
+      modelConfigRef: {name: local-embeddings}
+      ttlDays: 30
   substrate:
     workerPoolRef:
       name: kagent-default
