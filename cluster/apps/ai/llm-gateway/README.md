@@ -14,13 +14,13 @@ migration plan.
 
 The bundled model catalog avoids an Internet fetch during startup; catalog
 updates arrive with the next image update. This is not a blanket offline mode:
-configured model requests still reach the local vLLM service. The only model
-alias is `GLM-5.3-Flash`, and `reasoning_effort` is explicitly forwarded.
+configured model requests still reach the local TensorFold service. The only model
+alias is `DeepSeek-V4.1-Flash-1017`, and `reasoning_effort` is explicitly forwarded.
 
 HTTP readiness and liveness probes replace the previous TCP socket checks.
 The startup probe allows up to six minutes for initialization before liveness
 can restart a container. These probes check the proxy process, without spending
-model tokens; the separate GLM inference alert checks backend availability.
+model tokens; the separate DeepSeek inference alert checks backend availability.
 
 Before rollout, an isolated preview with outbound traffic denied verified model
 discovery, chat, streaming, tool calls, JSON mode, effort forwarding, invalid-key

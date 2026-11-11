@@ -38,8 +38,9 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
           resources:
-            requests: {cpu: 50m, memory: 128Mi}
-            limits: {cpu: '1', memory: 256Mi}
+            requests: {cpu: 50m, memory: 512Mi}
+            # Sixteen bounded JSON bodies plus decoded/re-encoded copies.
+            limits: {cpu: '1', memory: 2Gi}
           readinessProbe: {httpGet: {path: /healthz, port: http}}
           livenessProbe: {httpGet: {path: /healthz, port: http}}
           volumeMounts: [{name: code, mountPath: /app, readOnly: true}]

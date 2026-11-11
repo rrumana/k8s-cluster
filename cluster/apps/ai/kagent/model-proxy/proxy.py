@@ -1,4 +1,4 @@
-"""Bounded GLM-only client boundary. Request bodies and credentials are never logged."""
+"""Bounded DeepSeek client boundary. Request bodies and credentials are never logged."""
 import hmac
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -8,19 +8,21 @@ import select
 import socket
 import threading
 
-MODEL = "GLM-5.3-Flash"
+MODEL = "DeepSeek-V4.1-Flash-1017"
 UPSTREAM_HOST = "llm-gateway.ai.svc.cluster.local"
 UPSTREAM_PORT = 4000
-MAX_BODY = 4 * 1024 * 1024
+MAX_BODY = 8 * 1024 * 1024
 CLIENT_KEY = os.environ["AGENT_API_KEY"]
 MASTER_KEY = os.environ["GATEWAY_MASTER_KEY"]
-MODEL_SLOTS = threading.BoundedSemaphore(2)
+MAX_INFLIGHT = 16
+MODEL_SLOTS = threading.BoundedSemaphore(MAX_INFLIGHT)
 
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
-    request_queue_size = 16
-    slots = threading.BoundedSemaphore(16)
+    request_queue_size = 32
+    # Leave room for health checks and bounded refusals when model slots are full.
+    slots = threading.BoundedSemaphore(32)
 
     def process_request(self, request, address):
         if not self.slots.acquire(blocking=False):
@@ -124,7 +126,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError, RecursionError, socket.timeout):
             return self.reply(400, {"error": "invalid JSON request"})
 
-        upstream = http.client.HTTPConnection(UPSTREAM_HOST, UPSTREAM_PORT, timeout=300)
+        upstream = http.client.HTTPConnection(UPSTREAM_HOST, UPSTREAM_PORT, timeout=3600)
         stop = threading.Event()
         watcher = None
         started = False

@@ -10,6 +10,21 @@ spec:
     - {port: http, path: /metrics, interval: 30s}
 ---
 apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: tensorfold-deepseek41
+  labels: {release: kube-prometheus-stack}
+spec:
+  selector:
+    matchLabels: {ai.rcrumana.xyz/metrics: tensorfold}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      authorization:
+        credentials: {name: ai-inference, key: VLLM_API_KEY}
+---
+apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
   name: ai-serving
@@ -24,12 +39,12 @@ spec:
           labels: {severity: critical}
           annotations:
             summary: OpenWebUI has fewer than two available replicas
-        - alert: GLMInferenceUnavailable
-          expr: (sum(up{namespace="ai",service="vllm-glm"}) < 1) or absent(up{namespace="ai",service="vllm-glm"})
+        - alert: DeepSeekInferenceUnavailable
+          expr: (sum(up{namespace="ai",service="tensorfold-deepseek41"}) < 1) or absent(up{namespace="ai",service="tensorfold-deepseek41"})
           for: 5m
           labels: {severity: warning}
           annotations:
-            summary: Two-Spark GLM inference is unavailable
+            summary: Two-Spark DeepSeek inference is unavailable
         - alert: RAGInferenceUnavailable
           # Intentionally parked optional services are not availability failures.
           expr: (kube_deployment_status_replicas_available{namespace="ai",deployment=~"qwen3-(embedding|reranker)"} < 1) and on(namespace,deployment) (kube_deployment_spec_replicas{namespace="ai",deployment=~"qwen3-(embedding|reranker)"} > 0)

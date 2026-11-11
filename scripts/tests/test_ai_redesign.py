@@ -112,7 +112,7 @@ class ManifestContracts(unittest.TestCase):
         self.assertEqual(annotations["argocd.argoproj.io/sync-wave"], "0")
         container = job["spec"]["template"]["spec"]["containers"][0]
         self.assertNotIn("envFrom", container)
-        secret_refs = [e["valueFrom"]["secretKeyRef"]["key"] for e in container["env"] if "valueFrom" in e]
+        secret_refs = [e["valueFrom"]["secretKeyRef"]["key"] for e in container["env"] if "secretKeyRef" in e.get("valueFrom", {})]
         self.assertEqual(secret_refs, ["DATABASE_URL"])
         env = {entry["name"]: entry.get("value") for entry in container["env"]}
         self.assertEqual(env["WEBUI_AUTH"], "false")
@@ -186,7 +186,7 @@ class ManifestContracts(unittest.TestCase):
         config = next(d["data"]["config.yaml"] for d in self.gateway if d["kind"] == "ConfigMap")
         routes = yaml.safe_load(config)["model_list"]
         self.assertEqual(len(routes), 1)
-        self.assertEqual(routes[0]["model_name"], "GLM-5.3-Flash")
+        self.assertEqual(routes[0]["model_name"], "DeepSeek-V4.1-Flash-1017")
         self.assertNotIn("llama-swap", config)
 
     def test_openwebui_backup_is_explicitly_dormant(self):

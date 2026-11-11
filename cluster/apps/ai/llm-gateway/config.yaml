@@ -1,13 +1,13 @@
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
 model_list:
-  - model_name: GLM-5.3-Flash
+  - model_name: DeepSeek-V4.1-Flash-1017
     litellm_params:
-      model: openai/GLM-5.3-Flash
-      api_base: http://vllm-glm.ai.svc.cluster.local:8000/v1
+      model: openai/DeepSeek-V4.1-Flash-1017
+      api_base: http://tensorfold-deepseek41.ai.svc.cluster.local:8888/v1
       api_key: os.environ/VLLM_API_KEY
-      # Cold near-1M prefill can exceed ten minutes on the dual-Spark pair.
-      timeout: 1800
+      # A burst filling the shared 4M pool can require over 30 minutes of prefill.
+      timeout: 3600
       # This custom OpenAI-compatible model supports effort, but LiteLLM's
       # provider catalog does not recognize it. Forward rather than drop it.
       allowed_openai_params: [reasoning_effort]

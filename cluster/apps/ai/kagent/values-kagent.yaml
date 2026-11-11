@@ -175,7 +175,7 @@ providers:
   default: openAI
   openAI:
     provider: OpenAI
-    model: GLM-5.3-Flash
+    model: DeepSeek-V4.1-Flash-1017
     apiKeySecretRef: kagent-openai
     apiKeySecretKey: OPENAI_API_KEY
     defaultHeaders:

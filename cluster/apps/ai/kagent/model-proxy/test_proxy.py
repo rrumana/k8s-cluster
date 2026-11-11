@@ -84,14 +84,26 @@ class Tests(unittest.TestCase):
         self.assertNotIn(b"synthetic-master-key", data)
         self.assertEqual(received[-1][0:2], ("/v1/chat/completions", "Bearer synthetic-master-key"))
 
+    def test_oversized_body_is_refused_before_reading(self):
+        conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
+        conn.request('POST', '/v1/chat/completions', headers={
+            'Authorization': 'Bearer synthetic-agent-key',
+            'Content-Length': str(proxy.MAX_BODY+1),
+        })
+        response = conn.getresponse()
+        self.assertEqual(response.status, 413)
+        response.read()
+        conn.close()
+
     def test_concurrency_limit(self):
-        self.assertTrue(proxy.MODEL_SLOTS.acquire(False))
-        self.assertTrue(proxy.MODEL_SLOTS.acquire(False))
+        for _ in range(proxy.MAX_INFLIGHT):
+            self.assertTrue(proxy.MODEL_SLOTS.acquire(False))
         try:
             self.assertEqual(self.request()[0], 429)
+            self.assertEqual(self.request(path='/healthz', method='GET')[0], 200)
         finally:
-            proxy.MODEL_SLOTS.release()
-            proxy.MODEL_SLOTS.release()
+            for _ in range(proxy.MAX_INFLIGHT):
+                proxy.MODEL_SLOTS.release()
 
     def test_stream_and_cancellation(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
