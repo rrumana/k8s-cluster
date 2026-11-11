@@ -39,6 +39,9 @@ config:
       captureRawApiBodies: false
       openaiNativeTracing: false
   telemetry: *id001
+  metrics:
+    bindAddress: :8443
+    secure: true
 controller:
   replicas: 1
   image:
@@ -52,9 +55,20 @@ controller:
       items:
       - key: ca.crt
         path: ca.crt
+  - name: metrics-serving
+    secret:
+      secretName: kagent-metrics-serving
+      items:
+      - key: tls.crt
+        path: tls.crt
+      - key: tls.key
+        path: tls.key
   volumeMounts:
   - name: pg-ai-ca
     mountPath: /run/postgres-ca
+    readOnly: true
+  - name: metrics-serving
+    mountPath: /tmp/k8s-metrics-server/serving-certs
     readOnly: true
   resources:
     requests:
@@ -63,6 +77,21 @@ controller:
     limits:
       cpu: '2'
       memory: 1Gi
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+      prometheusServiceAccount:
+        name: kube-prometheus-stack-prometheus
+        namespace: monitoring
+      interval: 30s
+      scrapeTimeout: 10s
+      tlsConfig:
+        serverName: kagent-controller-metrics.kagent.svc.cluster.local
+        ca:
+          secret:
+            name: kagent-metrics-serving
+            key: ca.crt
 ui:
   image:
     tag: 1.0.0@sha256:f51f882aef6b6e1b8616fb87e3429961197720a95c01832dbb1a76b8958c0206
@@ -150,7 +179,7 @@ providers:
     apiKeySecretRef: kagent-openai
     apiKeySecretKey: OPENAI_API_KEY
     defaultHeaders:
-      X-Kagent-Credential-Revision: "20261111-v2"
+      X-Kagent-Credential-Revision: 20261111-v2
     config:
       baseUrl: http://kagent-model.kagent.svc.cluster.local:8000/v1
       apiFormat: chatCompletions
