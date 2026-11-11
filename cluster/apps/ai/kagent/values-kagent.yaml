@@ -133,6 +133,14 @@ substrateWorkerPool:
     nodeSelector:
       homelab.rcrumana.xyz/node-plane: storage
     priorityClassName: kagent-background
+    # Temporary cross-node restore qualification; remove after the test.
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+        - matchExpressions:
+          - key: kubernetes.io/hostname
+            operator: NotIn
+            values: [eva-3]
     resources:
       requests:
         cpu: '1'
