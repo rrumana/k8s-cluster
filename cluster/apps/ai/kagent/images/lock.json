@@ -70,5 +70,10 @@
     "image": "harbor.rcrumana.xyz/apps-private/kagent-platform-python@sha256:4505e944b48506b63ebc62717c2dbdffdd8f1a57d64c0ee0aec687a7d44b01bb",
     "source": "python-tools.nix",
     "nixpkgs_nar_hash": "sha256-Wojg9lIH/hDH91iDVH2/EPw8oDSpxjxhXONbU1yf4Zg="
+  },
+  "registry_provider": {
+    "image": "harbor.rcrumana.xyz/apps-private/kagent-registry-credential-provider@sha256:88eef27c27a2962961c7e248394bb8ed841be30e4ee6f79a965db3fa934d9133",
+    "source": "registry-provider.nix",
+    "credential_scope": "exact Harbor host; existing pull robot; atelet only"
   }
 }

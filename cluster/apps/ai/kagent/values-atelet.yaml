@@ -38,6 +38,12 @@ atelet:
     limits:
       cpu: '2'
       memory: 1Gi
+  registryAuthSecretName: harbor-pull-creds
+  imageCredentialProviderInitImage: harbor.rcrumana.xyz/apps-private/kagent-registry-credential-provider@sha256:88eef27c27a2962961c7e248394bb8ed841be30e4ee6f79a965db3fa934d9133
+  imageCredentialProviderConfigYAML: "apiVersion: kubelet.config.k8s.io/v1\nkind:\
+    \ CredentialProviderConfig\nproviders:\n- name: kagent-registry-credential-provider\n\
+    \  matchImages:\n  - harbor.rcrumana.xyz\n  defaultCacheDuration: 1m\n  apiVersion:\
+    \ credentialprovider.kubelet.k8s.io/v1\n  args:\n  - --docker-config=/run/registry-auth/config.json\n"
 otel:
   traces:
     enabled: false
