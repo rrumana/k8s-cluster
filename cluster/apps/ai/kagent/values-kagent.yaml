@@ -19,13 +19,13 @@ config:
   sessions:
     idleTtl: 0s
   sandboxes:
-    guestImage: harbor.rcrumana.xyz/mirror/kagent-dev/kagent/sandbox-guest@sha256:354825706868fc4d39300fe7795f4fa04d1eb53c3c93fb5b65b5da76f8222db7
+    guestImage: ghcr.io/kagent-dev/kagent/sandbox-guest@sha256:354825706868fc4d39300fe7795f4fa04d1eb53c3c93fb5b65b5da76f8222db7
   substrate:
     apiEndpoint: dns:///api.ate-system.svc:443
     routerUrl: https://atenet-router.ate-system.svc:443
     actorJwtIssuer: https://idp.ate-system.svc
   harnessImages:
-    kagent: harbor.rcrumana.xyz/mirror/kagent-dev/kagent/golang-adk@sha256:f62e9f2820d3325ca147a5d39802dc3e9c914bee97b3e021bd38f6f5df10e3bf
+    kagent: ghcr.io/kagent-dev/kagent/golang-adk@sha256:f62e9f2820d3325ca147a5d39802dc3e9c914bee97b3e021bd38f6f5df10e3bf
     claude: ''
     codex: ''
   runtimeDefaults:
@@ -75,7 +75,7 @@ substrateWorkerPool:
   create: true
   name: kagent-default
   replicas: 2
-  workerImage: harbor.rcrumana.xyz/mirror/kagent-dev/substrate/ateworker-gvisor@sha256:ba3b63e1d307f7dc5e5191d586811c8736bd3f69ec6209f5f4ea061fed5ffeee
+  workerImage: ghcr.io/kagent-dev/substrate/ateworker-gvisor@sha256:ba3b63e1d307f7dc5e5191d586811c8736bd3f69ec6209f5f4ea061fed5ffeee
   template:
     nodeSelector:
       homelab.rcrumana.xyz/node-plane: storage
