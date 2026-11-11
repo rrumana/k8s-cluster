@@ -108,7 +108,7 @@ spec:
             memory: 128Mi
           limits:
             cpu: '1'
-            memory: 256Mi
+            memory: 512Mi
         volumeMounts:
         - name: code
           mountPath: /app
@@ -406,5 +406,5 @@ spec:
     access denied
   protocol: STREAMABLE_HTTP
   url: http://kagent-research.agent-research.svc.cluster.local:8000/mcp
-  timeout: 30s
-  sseReadTimeout: 45s
+  timeout: 120s
+  sseReadTimeout: 150s

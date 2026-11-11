@@ -16,6 +16,17 @@ USER_AGENT = "HomelabKagentResearch/1.0 (read-only; https://agents.rcrumana.xyz)
 DENIED_SUFFIXES = ("rcrumana.xyz", "lab.home", "localhost", "local", "internal", "svc", "cluster.local")
 
 
+class FetchError(ValueError):
+    """Public-safe failure detail, distinct from a successful empty result."""
+    def __init__(self, code, message, retryable=False, retry_after=None):
+        super().__init__(message)
+        self.code, self.retryable, self.retry_after = code, retryable, retry_after
+
+    def detail(self):
+        return {"code": self.code, "message": str(self), "retryable": self.retryable,
+                "retry_after_seconds": self.retry_after}
+
+
 def validate_url(url):
     if not isinstance(url, str) or not 1 <= len(url) <= 2048 or any(ord(c) <= 32 for c in url):
         raise ValueError("Invalid public URL")
@@ -69,7 +80,7 @@ class PinnedHTTP(http.client.HTTPConnection):
         self.close()
 
 
-def fetch(url):
+def fetch(url, *, max_bytes=MAX_BYTES, accepted_types=None):
     deadline = time.monotonic() + 20
     for _ in range(4):
         p, host, port = validate_url(url)
@@ -82,7 +93,7 @@ def fetch(url):
         timer.start()
         try:
             path = urlunsplit(("", "", p.path or "/", p.query, ""))
-            conn.request("GET", path, headers={"User-Agent": USER_AGENT, "Accept": "text/html, text/plain, application/json", "Accept-Encoding": "identity"})
+            conn.request("GET", path, headers={"User-Agent": USER_AGENT, "Accept": "text/html, text/plain, application/json, application/atom+xml, application/xml", "Accept-Encoding": "identity"})
             r = conn.getresponse()
             if r.status in (301, 302, 303, 307, 308):
                 location = r.getheader("Location")
@@ -91,22 +102,25 @@ def fetch(url):
                 url = urljoin(url, location)
                 continue
             if r.status != 200:
-                raise ValueError("Public source returned HTTP " + str(r.status))
+                retry_after = r.getheader("Retry-After", "")
+                retry_after = min(int(retry_after), 3600) if retry_after.isdigit() else None
+                code = {404: "NOT_FOUND", 429: "RATE_LIMITED", 401: "AUTH_REQUIRED", 403: "ACCESS_DENIED"}.get(r.status, "UPSTREAM_HTTP_ERROR")
+                raise FetchError(code, "Public source returned HTTP " + str(r.status), r.status == 429 or r.status >= 500, retry_after)
             content_type = r.getheader("Content-Type", "").split(";", 1)[0].strip().lower()
-            if content_type not in ("text/html", "text/plain", "application/json", "application/xhtml+xml"):
-                raise ValueError("Only text, HTML and JSON sources are supported")
+            if content_type not in (accepted_types or ("text/html", "text/plain", "application/json", "application/xhtml+xml")):
+                raise FetchError("UNSUPPORTED_CONTENT", "This source format is unsupported; no content was read")
             if r.getheader("Content-Encoding", "identity") not in ("", "identity"):
-                raise ValueError("Compressed source responses are not supported")
+                raise FetchError("UNSUPPORTED_ENCODING", "Source ignored the uncompressed-response request")
             chunks, size = [], 0
             while time.monotonic() < deadline:
-                data = r.read1(min(65536, MAX_BYTES + 1 - size))
+                data = r.read1(min(65536, max_bytes + 1 - size))
                 if not data:
                     return {"url": url, "content_type": content_type, "body": b"".join(chunks).decode("utf-8", "replace")}
                 size += len(data)
-                if size > MAX_BYTES:
-                    raise ValueError("Public source exceeded the 1 MiB read limit")
+                if size > max_bytes:
+                    raise FetchError("BODY_TOO_LARGE", "Public source exceeded its " + str(max_bytes) + " byte read limit; use a provider API or a paper-specific reader")
                 chunks.append(data)
-            raise ValueError("Public fetch exceeded its time budget")
+            raise FetchError("TIMEOUT", "Public fetch exceeded its time budget", True)
         finally:
             timer.cancel()
             conn.abort()
