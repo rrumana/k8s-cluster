@@ -1,0 +1,25 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: substrate-crds
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: '1'
+spec:
+  project: default
+  source:
+    repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
+    targetRevision: main
+    path: cluster/apps/ai/kagent/vendor/substrate-crds
+    helm:
+      releaseName: substrate-crds
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ate-system
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+    - ServerSideApply=true
+    - DisableClientSideApplyMigration=true

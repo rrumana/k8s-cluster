@@ -2,6 +2,10 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
+  - gateway-api-app.yaml
+  - kagent-crds-app.yaml
+  - substrate-crds-app.yaml
+  - substrate-podcert-app.yaml
   - kagent-database-check-app.yaml
   - kagent-sandbox-assets-app.yaml
   - kagent-database-bootstrap-app.yaml

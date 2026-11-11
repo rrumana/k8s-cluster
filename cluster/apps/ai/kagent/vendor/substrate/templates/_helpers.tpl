@@ -184,7 +184,10 @@ are emitted without a tag, letting `ko resolve` supply the digest at build time.
 {{- end -}}
 {{- $registry := printf "%s/%s" (default $ctx.Values.image.registry (($ctx.Values.global).imageRegistry)) $ctx.Values.image.repository -}}
 {{- $tag := $ctx.Values.image.tag | default $ctx.Chart.AppVersion -}}
-{{- if ne $tag "<none>" -}}
+{{- $digest := index ($ctx.Values.image.digests | default dict) $name -}}
+{{- if $digest -}}
+{{- printf "%s/%s@%s" $registry $name $digest -}}
+{{- else if ne $tag "<none>" -}}
 {{- printf "%s/%s:%s" $registry $name $tag -}}
 {{- else -}}
 {{- printf "%s/%s" $registry $name -}}

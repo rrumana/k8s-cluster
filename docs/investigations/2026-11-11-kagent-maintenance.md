@@ -73,3 +73,9 @@ transient input Secret deleted. All standing backup schedules remain paused.
 
 The owner also requested cleanup of legacy hostname placements. The separate
 workload placement audit records Plex/ARR migration and its verification.
+
+Gateway API adoption preflight: all four existing route/class/gateway specs passed
+the official v1.5.1 JSON schemas; every current storedVersion is retained in the
+new CRDs. API-server dry-run with explicit field ownership passed for all eight
+CRDs and both safe-upgrade admission resources. Legacy TCPRoute CRDs remain
+untouched. The standard bundle is now independently owned through GitOps.

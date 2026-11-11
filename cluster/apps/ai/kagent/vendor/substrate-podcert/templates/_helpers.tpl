@@ -32,7 +32,10 @@ limitations under the License.
 {{- end -}}
 {{- $registry := default $ctx.Values.image.registry $ctx.Values.global.imageRegistry -}}
 {{- $tag := default $ctx.Chart.AppVersion $ctx.Values.image.tag -}}
-{{- if eq $tag "<none>" -}}
+{{- $digest := index ($ctx.Values.image.digests | default dict) $name -}}
+{{- if $digest -}}
+{{- printf "%s/%s/%s@%s" $registry $ctx.Values.image.repository $name $digest -}}
+{{- else if eq $tag "<none>" -}}
 {{- printf "%s/%s/%s" $registry $ctx.Values.image.repository $name -}}
 {{- else -}}
 {{- printf "%s/%s/%s:%s" $registry $ctx.Values.image.repository $name $tag -}}

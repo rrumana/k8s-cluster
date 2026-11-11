@@ -15,6 +15,11 @@ Do not enable releases before the runtime, recovery, and identity checks pass.
 
 Local packaging changes:
 
+- Substrate component images accept an optional `image.digests` map, used to
+  pin each mirrored runtime artifact independently. Original version labels remain.
+- The four gVisor asset URLs point to the verified, private retained S3 bucket;
+  their upstream SHA-256 values and enabled runtime versions are unchanged.
+
 - Substrate, atelet, and podcert accept `nodeSelector` and `tolerations`. Use the
   Eva storage-plane label and its taint; exclude Spark inference hosts.
 - Atelet accepts an optional `priorityClassName`, empty by default. Assistant

@@ -79,7 +79,12 @@ substrate release references.
 {{- $name := index . 0 -}}
 {{- $ctx := index . 1 -}}
 {{- $registry := default $ctx.Values.image.registry (($ctx.Values.global).imageRegistry) -}}
+{{- $digest := index ($ctx.Values.image.digests | default dict) $name -}}
+{{- if $digest -}}
+{{- printf "%s/%s/%s@%s" $registry $ctx.Values.image.repository $name $digest -}}
+{{- else -}}
 {{- printf "%s/%s/%s:%s" $registry $ctx.Values.image.repository $name ($ctx.Values.image.tag | default $ctx.Chart.AppVersion) -}}
+{{- end -}}
 {{- end -}}
 
 {{/* imagePullSecrets for a pod spec. Copied from the substrate chart. */}}

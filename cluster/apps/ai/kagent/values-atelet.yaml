@@ -1,0 +1,47 @@
+global:
+  imageRegistry: harbor.rcrumana.xyz/mirror
+  imagePullSecrets:
+  - name: harbor-pull-creds
+image:
+  tag: v1.0.0
+  digests:
+    ate-idp-server: sha256:81c2f4f06eb9aed61b67bb850645bdc9b35a4ef9daba1153add58b81e42a1d1d
+    ateapi: sha256:41a6a83530702b6e9b2bb30468d1961cc7c3c2db1bb5ed4095d7d6f49a1edcc6
+    atecontroller: sha256:9dbc2618bb3901f54b4b4a6cf6b6f650364f678170faed69e278625142dc04f6
+    atelet: sha256:c4deb4a264d5bfd2e7221ae057ba59b7845ed33a5c82806991f9d6341f78e3a6
+    ateworker-gvisor: sha256:ba3b63e1d307f7dc5e5191d586811c8736bd3f69ec6209f5f4ea061fed5ffeee
+    kubernetes-secrets: sha256:7722a1733aa83efd79e665654bc580b34d18539f1160d992dfb1dd89f7d89abe
+    objectstore-plugin: sha256:c079030bb7b66b8d46e9a4489180375c59b93c9047ecb5687c92831eab5a9c11
+    podcertcontroller: sha256:9fe4100674d200aa83af3b994b0ca3dcfc814f922ceb49ff4edafc1bdb1648c1
+nodeSelector:
+  homelab.rcrumana.xyz/node-plane: storage
+substrateReleaseName: substrate
+priorityClassName: kagent-background
+preview:
+- PerTemplateSnapshotLocation
+- GoldenEgressPolicy
+objectStore:
+  backend: s3
+  endpoint: http://rook-ceph-rgw-backups.rook-ceph.svc:80
+  region: us-east-1
+  pathStyle: true
+  credentialsSecret: kagent-snapshots
+atelet:
+  extraArgs:
+  - --image-cache-max-bytes=8589934592
+  - --snapshot-cache-max-bytes=8589934592
+  - --sandbox-asset-cache-max-bytes=1073741824
+  resources:
+    requests:
+      cpu: 100m
+      memory: 384Mi
+    limits:
+      cpu: '2'
+      memory: 1Gi
+otel:
+  traces:
+    enabled: false
+  metrics:
+    enabled: false
+  logs:
+    enabled: false
