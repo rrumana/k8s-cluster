@@ -53,3 +53,9 @@ spec:
       method: any
       number: 1
       dataDurability: preferred
+  resources:
+    requests:
+      cpu: 100m
+      memory: 768Mi
+    limits:
+      memory: 4Gi

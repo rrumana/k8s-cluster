@@ -19,3 +19,9 @@ rsync-tls:
   repository: harbor.rcrumana.xyz/mirror/backube/volsync
 syncthing:
   repository: harbor.rcrumana.xyz/mirror/backube/volsync
+resources:
+  requests:
+    cpu: 100m
+    memory: 192Mi
+  limits:
+    memory: 1Gi

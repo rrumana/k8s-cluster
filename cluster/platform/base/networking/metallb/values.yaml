@@ -7,9 +7,12 @@ controller:
   image:
     repository: harbor.rcrumana.xyz/mirror/metallb/controller
   resources:
-    requests: {cpu: 100m, memory: 64Mi}
-    limits: {cpu: 500m, memory: 256Mi}
-
+    requests:
+      cpu: 100m
+      memory: 192Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
 speaker:
   nodeSelector:
     homelab.rcrumana.xyz/node-plane: storage

@@ -24,6 +24,12 @@ discover:
           operator: In
           values:
           - storage
+  resources:
+    requests:
+      cpu: 10m
+      memory: 192Mi
+    limits:
+      memory: 512Mi
 nodeSelector:
   node-role.kubernetes.io/control-plane: ''
 csi:
@@ -77,3 +83,9 @@ scaleDownOperator: false
 # Household backup access policy stays declarative in its ObjectBucketClaim.
 # Do not enable bucketOwner or lifecycle controls for arbitrary OBC authors.
 obcAllowAdditionalConfigFields: "maxObjects,maxSize,bucketPolicy"
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi

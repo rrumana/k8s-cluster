@@ -37,6 +37,30 @@ spec:
         memory: 8Gi
       limits:
         memory: 8Gi
+    mon:
+      requests:
+        cpu: 100m
+        memory: 768Mi
+      limits:
+        memory: 2Gi
+    mgr:
+      requests:
+        cpu: 250m
+        memory: 1Gi
+      limits:
+        memory: 12Gi
+    crashcollector:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+    exporter:
+      requests:
+        cpu: 25m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
 
   # Ceph traffic stays on the primary LAN until a dedicated storage network is
   # introduced and validated.
