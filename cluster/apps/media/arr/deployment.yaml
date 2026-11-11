@@ -6,7 +6,7 @@ metadata:
     argocd.argoproj.io/sync-wave: "-30"
   labels: { app: arr-stack }
 spec:
-  replicas: 0
+  replicas: 1
   strategy: { type: Recreate }
   selector:
     matchLabels: { app: arr-stack }
@@ -22,7 +22,7 @@ spec:
     spec:
       terminationGracePeriodSeconds: 180
       nodeSelector:
-        kubernetes.io/hostname: eva-3
+        homelab.rcrumana.xyz/node-plane: storage
       tolerations:
         - key: homelab.rcrumana.xyz/storage
           operator: Equal
@@ -64,9 +64,10 @@ spec:
             sizeLimit: 128Mi
         - name: media
           persistentVolumeClaim:
-            claimName: media-library-bulk-torrent-eva-3
+            claimName: media-library-bulk-torrent
         - name: temp
-          hostPath: { path: /var/lib/qbit-temp, type: DirectoryOrCreate }
+          persistentVolumeClaim:
+            claimName: media-library-bulk-torrent
         - name: pf-state
           emptyDir: {}
         - name: pf-sync
@@ -131,7 +132,7 @@ spec:
           volumeMounts:
             - { name: qbit-config, mountPath: /config }
             - { name: gluetun,     mountPath: /gluetun }
-            - { name: temp,        mountPath: /temp }
+            - { name: temp,        mountPath: /temp, subPath: Torrent/.incomplete }
             - { name: jellyseerr-config, mountPath: /seerr-config }
         - name: configure-seerr-identity
           image: harbor.rcrumana.xyz/proxy-ghcr/seerr-team/seerr:v3.5.1@sha256:d8fab675b55ad293ded98fd71efcfd46054cbad9746534ae1cc4794a88c0b3be
@@ -384,7 +385,7 @@ spec:
           volumeMounts:
             - { name: qbit-config, mountPath: /config }
             - { name: media,       mountPath: /media }
-            - { name: temp,        mountPath: /temp }
+            - { name: temp,        mountPath: /temp, subPath: Torrent/.incomplete }
           resources:
             requests: { cpu: "300m", memory: "2Gi" }
             limits:   { cpu: "2", memory: "8Gi" }

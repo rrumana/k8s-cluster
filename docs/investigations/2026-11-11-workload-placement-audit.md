@@ -27,5 +27,12 @@ in pod anti-affinity and spread constraints separate replicas; they do not pin
 them to named nodes. Rook's OSD/monitor/exporter/crashcollector pins are generated
 by its operator for local disks/daemon state and should remain under Rook control.
 
-No placement changes were made by the audit itself. Owner's cleanup preference
-is pending separately from the Kubernetes upgrade.
+The owner authorized both changes. Plex now uses the storage-plane selector and
+was scheduled on eva-4. ARR was stopped through GitOps before the copy. A temporary
+GitOps Job copied and SHA-256 verified all 49 scratch files (3,202,950 bytes) into
+`Torrent/.incomplete` on CephFS; the original host copy is preserved. ARR now uses
+a new, portable static alias to the same CephFS root, retaining `noatime` and
+`rasize=32768`; `/temp` mounts that durable subdirectory. Both old bound aliases
+are retained, avoiding deletion or immutable PV/PVC changes. The temporary copy
+Job is retired after successful ARR startup. No application hostname pins remain
+beyond the explicitly retained GPU placements.
