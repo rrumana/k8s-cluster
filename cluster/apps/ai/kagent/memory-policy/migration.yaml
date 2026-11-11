@@ -1,0 +1,103 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: kagent-memory-policy-owner
+  annotations:
+    argocd.argoproj.io/sync-wave: '-5'
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: vault
+    kind: ClusterSecretStore
+  target:
+    name: kagent-memory-policy-owner
+    creationPolicy: Owner
+  data:
+  - secretKey: PGPASSWORD
+    remoteRef:
+      key: apps/ai/kagent-postgres
+      property: kagent-owner-password
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kagent-memory-retention-policy-v1
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app: kagent-memory-policy
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 26
+        runAsGroup: 26
+        seccompProfile:
+          type: RuntimeDefault
+      imagePullSecrets:
+      - name: harbor-pull-creds
+      containers:
+      - name: postgres
+        image: harbor.rcrumana.xyz/mirror/cloudnative-pg/postgresql:18.6@sha256:899d3ed526b659d77935dde0e6bf2d69dbbf17d3d8c6486ca8cfd04bd3c18533
+        command:
+        - psql
+        - -X
+        - -v
+        - ON_ERROR_STOP=1
+        args:
+        - -f
+        - /policy/policy.sql
+        env:
+        - name: PGHOST
+          value: pg-ai-rw.databases.svc.cluster.local
+        - name: PGDATABASE
+          value: kagent
+        - name: PGUSER
+          value: kagent_owner_user
+        - name: PGSSLMODE
+          value: verify-full
+        - name: PGSSLROOTCERT
+          value: /run/postgres-ca/ca.crt
+        - name: PGOPTIONS
+          value: -c role=kagent_owner -c statement_timeout=30000 -c lock_timeout=5000
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: kagent-memory-policy-owner
+              key: PGPASSWORD
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 25m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 128Mi
+        volumeMounts:
+        - name: ca
+          mountPath: /run/postgres-ca
+          readOnly: true
+        - name: policy
+          mountPath: /policy
+          readOnly: true
+      volumes:
+      - name: ca
+        secret:
+          secretName: pg-ai-ca
+          items:
+          - key: ca.crt
+            path: ca.crt
+      - name: policy
+        configMap:
+          name: live-kagent-memory-policy
