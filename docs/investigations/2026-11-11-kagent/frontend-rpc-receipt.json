@@ -1,0 +1,13 @@
+{
+  "checks": {
+    "AgentService/CreateAgent_blocked": true,
+    "AgentService/UpdateAgent_blocked": true,
+    "ModelService/CreateModelConfig_blocked": true,
+    "SandboxTemplateService/CreateSandboxTemplate_blocked": true,
+    "SandboxService/CreateSandbox_blocked": true,
+    "ScheduledRunService/CreateScheduledRun_blocked": true,
+    "read_rpc_permitted": true,
+    "public_mcp_blocked": true
+  },
+  "checked_at_utc": "2026-11-11T04:49:07.046963+00:00"
+}
