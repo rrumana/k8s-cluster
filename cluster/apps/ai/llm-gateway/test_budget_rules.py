@@ -43,6 +43,10 @@ class BudgetRulesTests(unittest.TestCase):
         other = {'model': 'another-model'}
         self.assertIs(apply_budget(other), other)
 
+    def test_streaming_always_requests_usage_for_turn_accounting(self):
+        result = apply_budget({'model': MODEL, 'stream': True, 'stream_options': {'include_usage': False}})
+        self.assertTrue(result['stream_options']['include_usage'])
+
 
 if __name__ == '__main__':
     unittest.main()

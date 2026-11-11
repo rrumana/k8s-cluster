@@ -40,4 +40,7 @@ def apply_budget(data):
     # enable_thinking switch can override effort=none. The engine ignores the
     # cap when thinking is disabled.
     result['thinking_budget'] = budget
+    # Orchestrators need native usage to carry budgets across tool continuations.
+    if result.get('stream'):
+        result['stream_options'] = dict(result.get('stream_options') or {}, include_usage=True)
     return result

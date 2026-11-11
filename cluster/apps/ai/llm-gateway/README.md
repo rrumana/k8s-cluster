@@ -34,6 +34,13 @@ and generated tokens. The engine reserves the requested output during admission,
 so a large allowance reduces simultaneous prompt capacity even if the answer
 eventually ends early. These are per-model-turn limits, not a whole agent-run budget.
 
+OpenWebUI additionally carries its reply budget across tool continuations. The
+gateway always requests streamed native usage so that accounting is measured.
+On exhaustion, the UI orchestrator rejects pending tool calls and makes one
+final synthesis request with thinking and tools disabled. Its pinned-source
+overlay and regression coverage live in `../openwebui/`. Kagent's limits remain
+per model turn; this UI fix does not impose a whole-run budget on coding agents.
+
 HTTP readiness and liveness probes replace the previous TCP socket checks.
 The startup probe allows up to six minutes for initialization before liveness
 can restart a container. These probes check the proxy process, without spending
