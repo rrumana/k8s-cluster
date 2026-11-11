@@ -3,12 +3,7 @@ kind: Kustomization
 
 resources:
   - kagent-memory-policy-app.yaml
-  - kagent-memory-policy-check-app.yaml
-  - kagent-memory-check-app.yaml
-  - kagent-model-key-rotation-app.yaml
-  - kagent-memory-migration-app.yaml
   - kagent-embeddings-app.yaml
-  - kagent-recovery-check-app.yaml
   - kagent-fleet-app.yaml
   - kagent-admin-app.yaml
   - kagent-cluster-tools-app.yaml

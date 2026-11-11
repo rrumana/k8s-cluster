@@ -73,6 +73,8 @@ spec:
       app: kagent-research
   template:
     metadata:
+      annotations:
+        homelab.rcrumana.xyz/credential-revision: "20261111-v2"
       labels:
         app: kagent-research
     spec:
@@ -154,6 +156,8 @@ spec:
       app: kagent-search
   template:
     metadata:
+      annotations:
+        homelab.rcrumana.xyz/credential-revision: "20261111-v2"
       labels:
         app: kagent-search
     spec:
