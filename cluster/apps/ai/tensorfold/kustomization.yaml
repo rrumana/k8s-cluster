@@ -18,7 +18,7 @@ configMapGenerator:
       - RDMA=1
       - KV_SHARD=0
       - PROMPT_CACHE_GIB=0.5
-      - PAIR_GENERATION=mia-c7f2b85-256k-pool1m-c4-1
+      - PAIR_GENERATION=mia-c7f2b85-256k-pool1m-c4-2
       - MIN_AVAIL_GIB=112
       - MEMGUARD_GIB=2.5
 labels:

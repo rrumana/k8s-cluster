@@ -8,6 +8,7 @@ import resource
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 from pair_barrier import synchronize
@@ -75,6 +76,15 @@ def main():
     minimum = float(os.environ.get('MIN_AVAIL_GIB', '112'))
     if available_gib() < minimum:
         raise SystemExit(f'need {minimum} GiB available before load; have {available_gib():.2f}')
+    key_file = None
+    if rank == 0:
+        # Kubernetes projects Secrets as symlinks. TensorFold deliberately accepts
+        # only a private regular key file; keep this copy in the container layer.
+        key_dir = Path(tempfile.mkdtemp(prefix='tensorfold-auth-'))
+        key_file = key_dir/'api.key'
+        descriptor = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, 'wb') as handle:
+            handle.write(Path('/auth/VLLM_API_KEY').read_bytes())
     knobs = {k: os.environ[k] for k in ['CONTEXT', 'POOL', 'PARALLEL', 'DRAFTS', 'RDMA', 'PAIR_GENERATION']}
     knobs.update(KV_SHARD=shard, PROMPT_CACHE_GIB=prompt_cache)
     fingerprint = hashlib.sha256(json.dumps(knobs, sort_keys=True).encode()).hexdigest()
@@ -109,7 +119,7 @@ def main():
                    '--prompt-cache-gib', str(prompt_cache),
                    '--temperature', '1.0', '--top-p', '0.95', '--top-k', '20',
                    '--thinking', '--reasoning-effort', 'high',
-                   '--api-key-file', '/auth/VLLM_API_KEY']
+                   '--api-key-file', str(key_file)]
         if not drafts:
             command.append('--no-drafts')
     else:
