@@ -118,6 +118,16 @@ enables SAML for the existing `admin` account without changing its roles or reco
 credential. It does not wait on storage maintenance or reconcile storage resources.
 Sync this Application again after changing the Authentik SAML signing certificate.
 
+Infrastructure Vault uses a separate owner-only OIDC application for
+`secrets.rcrumana.xyz` and local CLI callbacks on port 8250. Its `homelab-owner`
+role pins the Authentik subject and issues renewable one-hour tokens capped at
+eight hours. The policy permits application-secret administration and system
+visibility; seal, auth-backend and policy changes retain separate recovery access.
+The `vault-identity` Application uses a ten-minute Kubernetes-authenticated role
+limited to this OIDC configuration and named policy. Bootstrap its role with
+`python3 scripts/seed-vault-identity-auth.py`; root credentials stay on the PC.
+Vaultwarden remains independent at `vault.rcrumana.xyz`.
+
 Browser access and programmatic access have separate authentication contracts.
 Use Authentik for human entry points while retaining secure native credentials
 for APIs and service integrations. Vaultwarden deliberately keeps its independent

@@ -322,7 +322,7 @@ class AdminForwardAuthContracts(unittest.TestCase):
                 self.assertEqual(bindings[0]["identifiers"]["policy"], "everyday-admin-policy")
 
     def test_new_admin_sso_and_proxy_applications_remain_owner_only(self):
-        for slug in ("argocd", "grafana", "harbor", "ceph", "unifi", "opnsense", "plex", "collabora-admin"):
+        for slug in ("argocd", "grafana", "harbor", "ceph", "unifi", "opnsense", "plex", "collabora-admin", "vault"):
             with self.subTest(application=slug):
                 app = next(entry for entry in self.identity if entry.get("id") == f"{slug}-application")
                 self.assertEqual(app["attrs"]["policy_engine_mode"], "all")
@@ -344,6 +344,14 @@ class AdminForwardAuthContracts(unittest.TestCase):
         self.assertEqual(ceph["attrs"]["acs_url"], "https://ceph.rcrumana.xyz/auth/saml2")
         self.assertEqual(ceph["attrs"]["sign_assertion"], "true")
         self.assertEqual(ceph["attrs"]["sign_response"], "true")
+
+        vault = next(entry for entry in self.identity if entry.get("id") == "vault-provider")
+        self.assertEqual(vault["attrs"]["sub_mode"], "user_uuid")
+        self.assertEqual({entry["url"] for entry in vault["attrs"]["redirect_uris"]}, {
+            "https://secrets.rcrumana.xyz/ui/vault/auth/oidc/oidc/callback",
+            "http://localhost:8250/oidc/callback", "http://127.0.0.1:8250/oidc/callback",
+        })
+        self.assertTrue(all(entry["matching_mode"] == "strict" for entry in vault["attrs"]["redirect_uris"]))
 
     def test_native_admin_sso_preserves_machine_and_recovery_authentication(self):
         dex = yaml.safe_load((ROOT / "cluster/bootstrap/argocd/patch-argocd-cm-identity.yaml").read_text())

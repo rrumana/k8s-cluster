@@ -25,6 +25,6 @@ spec:
             matchExpressions:
               - key: app
                 operator: In
-                values: [kagent-vault-bootstrap, kagent-model-key-rotation]
+                values: [kagent-vault-bootstrap, kagent-model-key-rotation, vault-identity-reconciler]
       ports:
         - {protocol: TCP, port: 8443}

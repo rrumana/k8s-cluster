@@ -1,0 +1,59 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: vault-identity-reconcile
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app: vault-identity-reconciler
+    spec:
+      restartPolicy: Never
+      serviceAccountName: vault-identity-reconciler
+      automountServiceAccountToken: false
+      imagePullSecrets: [{name: harbor-pull-creds}]
+      nodeSelector: {homelab.rcrumana.xyz/node-plane: storage}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: configure
+          image: harbor.rcrumana.xyz/proxy-dockerhub/library/python:3.14.8-alpine@sha256:f6a589d43c42b9e7f7dc67a12d37132491f362859a5d750607710cc56da3bc72
+          command: [python3, /identity/reconcile.py]
+          env:
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef: {name: vault-oidc, key: client-secret}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 128Mi}
+          volumeMounts:
+            - {name: identity, mountPath: /identity, readOnly: true}
+            - {name: vault-ca, mountPath: /vault-ca, readOnly: true}
+            - {name: identity-auth, mountPath: /identity-auth, readOnly: true}
+      volumes:
+        - name: identity
+          configMap: {name: vault-identity}
+        - name: vault-ca
+          secret:
+            secretName: vault-api-tls
+            items: [{key: ca.crt, path: ca.crt}]
+        - name: identity-auth
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: vault
+                  expirationSeconds: 600
+                  path: token
