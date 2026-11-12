@@ -416,8 +416,8 @@ spec:
   description: General public research with versioned web/PDF passages, optional scholarly discovery and staged claim review
   protocol: STREAMABLE_HTTP
   url: http://kagent-research.agent-research.svc.cluster.local:8000/mcp
-  timeout: 120s
-  sseReadTimeout: 150s
+  timeout: 300s
+  sseReadTimeout: 330s
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor

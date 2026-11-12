@@ -30,7 +30,7 @@ def schema(properties, required):
 
 
 TOOLS = [
-    {"name": "research_context", "description": "Get the current date and reader capabilities. The six-month window is a default specifically for recent ML papers; choose sources and dates appropriate to the actual research question.", "inputSchema": schema({}, [])},
+    {"name": "research_context", "description": "Get the current date and reader capabilities. Select ml_papers context when recent scholarly ML work is the topic.", "inputSchema": schema({"topic_kind":{"type":"string","enum":["general","ml_papers"],"description":"Default general; ml_papers adds the recent-publication window"}}, [])},
     {"name": "search_papers", "description": "Discover scholarly papers through primary arXiv metadata, filtered by ORIGINAL publication date. Defaults to the past six calendar months. Use topic/category queries and pagination to build a diverse candidate pool. Compact discovery is the default; request full abstracts only for promising candidates.", "inputSchema": schema({"query": {"type": "string", "maxLength": 256}, "published_after": {"type": "string", "description": "YYYY-MM-DD; default six months ago"}, "published_before": {"type": "string", "description": "YYYY-MM-DD; default today"}, "limit": {"type": "integer", "minimum": 1, "maximum": 20}, "start": {"type": "integer", "minimum": 0, "maximum": 1000}, "sort_by": {"type": "string", "enum": ["relevance", "submittedDate"], "description": "Use relevance for topical surveys; submittedDate for newest papers"}, "view": {"type": "string", "enum": ["compact", "abstracts"]}}, ["query"])},
     {"name": "get_papers", "description": "Fetch primary abstracts, authors, original/revision dates and canonical IDs for up to20 arXiv IDs in one batch. Deduplicates versions and reports missing IDs. Use this to verify candidates found in blogs or community lists.", "inputSchema": schema({"paper_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 20}}, ["paper_ids"])},
     {"name": "read_paper", "description": "Read a bounded excerpt of primary arXiv HTML full text. Follow next_offset to read more. Report exact reading coverage; unavailable HTML is not a full-paper review. For PDF sources use open_document.", "inputSchema": schema({"paper_id": {"type": "string"}, "offset": {"type": "integer", "minimum": 0}, "max_chars": {"type": "integer", "minimum": 1000, "maximum": 24000}}, ["paper_id"])},
@@ -102,7 +102,7 @@ def call(name, args):
     if name == "search_public_web":
         return search(**args)
     if name == "research_context":
-        return papers.context()
+        return papers.context(**args)
     if name == 'prepare_research_review':
         return reports.prepare_research_review(**args)
     if name == 'validate_research_report':
@@ -156,7 +156,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200 if self.path == "/healthz" else 405, {"ready": True} if self.path == "/healthz" else None)
 
     def do_POST(self):
-        self.connection.settimeout(120)
+        self.connection.settimeout(300)
         if self.path != "/mcp" or self.headers.get("Origin"):
             return self.reply(403)
         try:

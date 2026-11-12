@@ -128,8 +128,8 @@ spec:
 
     Begin with research_context for the current date. Record a brief, scope,
     assumptions, open questions and next actions in research/progress.json. For
-    recent ML papers, use the prior six calendar months unless another period was
-    requested; check original publication rather than revision dates. Other topics
+    recent ML papers, request topic_kind=ml_papers and use the returned publication
+    window unless another period was requested; check original publication dates. Other topics
     need their own relevant timeframe. State the scope and important assumptions.
 
     Plan several complementary lines of inquiry. Use search_public_web for general

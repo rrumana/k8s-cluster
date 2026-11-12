@@ -24,7 +24,7 @@ class PaperTools(unittest.TestCase):
         self.assertEqual(papers.recent_window(),(datetime.date(2026,5,10),datetime.date(2026,11,10)))
         with patch.object(papers,'now',return_value=datetime.datetime(2024,8,31,tzinfo=NOW.tzinfo)):
             self.assertEqual(papers.recent_window()[0],datetime.date(2024,2,29))
-        self.assertEqual(server.call('research_context',{})['recent_papers_default']['months'],6)
+        self.assertEqual(server.call('research_context',{'topic_kind':'ml_papers'})['recent_papers_default']['months'],6)
     def test_original_date_excludes_old_paper_with_recent_revision(self):
         body=feed(entry('2501.12345v3','2025-01-01T00:00:00Z'),entry('2611.12345v1','2026-11-11T03:00:00Z'))
         with patch.object(papers,'fetch',return_value={'body':body}),patch.object(papers.time,'sleep'):

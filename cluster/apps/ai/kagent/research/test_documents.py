@@ -59,6 +59,19 @@ class EvidenceWorkflow(unittest.TestCase):
         revised=copy.deepcopy(self.report);revised['claims'][0]['statement']='A changed claim'
         self.assertNotEqual(packet['review_packet_id'],reports.validate_report(revised)['review_packet_id'])
 
+    def test_general_context_does_not_add_an_academic_date_window(self):
+        result=server.call('research_context',{})
+        self.assertNotIn('recent_papers_default',result)
+        self.assertIn('current_time',result)
+        academic=server.call('research_context',{'topic_kind':'ml_papers'})
+        self.assertEqual(academic['recent_papers_default']['months'],6)
+
+    def test_optional_empty_fields_do_not_invalidate_a_review_packet(self):
+        plain=reports.review_fingerprint(self.report)
+        self.report['gaps']=[]
+        self.report['claims'][0]['caveat']=''
+        self.assertEqual(plain,reports.review_fingerprint(self.report))
+
     def test_general_product_report_has_primary_citation_and_exact_coverage(self):
         result=reports.validate_report(self.report)
         self.assertIn('(https://example.com/product)',result['markdown'])

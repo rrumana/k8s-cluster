@@ -39,14 +39,17 @@ def recent_window():
     return date(year, month, min(today.day, calendar.monthrange(year, month)[1])), today
 
 
-def context():
-    first, last = recent_window()
-    return {'current_time': now().isoformat(), 'timezone': 'America/Los_Angeles',
-            'recent_papers_default': {'months': 6, 'published_after': first.isoformat(), 'published_before': last.isoformat()},
-            'policy': 'Investigate the requested topic thoroughly, follow important claims to their evidence, and preserve progress. Use the publication window only for recent ML-paper requests. Respect provider pacing and retry guidance.',
-            'reading_levels': ['discovery_only', 'primary_abstract_returned', 'primary_full_text_excerpt_returned'],
-            'limits': {'generic_page_bytes': 1048576, 'paper_html_bytes': 8388608, 'paper_metadata_batch': 20, 'per_fetch_seconds': 20},
-            'full_text_note': 'Use open_document for public web pages and bounded PDF text extraction; paper_outline adds scholarly metadata. Extraction may omit figures or complex tables; inspect quality and reading coverage.'}
+def context(topic_kind="general"):
+    if topic_kind not in ('general','ml_papers'):
+        raise ValueError('Use general or ml_papers context')
+    result={'current_time':now().isoformat(),'timezone':'America/Los_Angeles',
+            'policy':'Investigate the requested topic thoroughly, follow important claims to their evidence, and preserve progress. Respect actual provider pacing and retry guidance.',
+            'limits':{'generic_page_bytes':1048576,'document_bytes':8388608,'per_fetch_seconds':20},
+            'reader_note':'Public web pages and PDF text are supported. Extraction may omit figures or complex tables; inspect quality and reading coverage.'}
+    if topic_kind=='ml_papers':
+        first,last=recent_window()
+        result['recent_papers_default']={'months':6,'published_after':first.isoformat(),'published_before':last.isoformat(),'date_field':'original publication'}
+    return result
 
 
 def cached(key, ttl, provider, factory):
