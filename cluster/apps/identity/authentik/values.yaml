@@ -43,7 +43,7 @@ global:
   podAnnotations:
     # ExternalSecret-backed environment values are read only at pod startup.
     # Bump this whenever a blueprint introduces a new !Env dependency.
-    identity.rcrumana.xyz/config-revision: "2026-11-12-public-admin"
+    identity.rcrumana.xyz/config-revision: "2026-11-12-remote-access"
     linkerd.io/inject: enabled
     config.linkerd.io/skip-outbound-ports: "587"
 
@@ -57,6 +57,26 @@ global:
       type: RuntimeDefault
 
   env:
+    - name: AUTHENTIK_OIDC_VAULT_CLIENT_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: authentik-config
+          key: AUTHENTIK_OIDC_VAULT_CLIENT_SECRET
+    - name: AUTHENTIK_OIDC_POMERIUM_CLIENT_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: authentik-config
+          key: AUTHENTIK_OIDC_POMERIUM_CLIENT_SECRET
+    - name: AUTHENTIK_QBIT_BROWSER_USERNAME
+      valueFrom:
+        secretKeyRef:
+          name: authentik-config
+          key: AUTHENTIK_QBIT_BROWSER_USERNAME
+    - name: AUTHENTIK_QBIT_BROWSER_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: authentik-config
+          key: AUTHENTIK_QBIT_BROWSER_PASSWORD
     - name: AUTHENTIK_OIDC_ARGOCD_CLIENT_SECRET
       valueFrom:
         secretKeyRef:

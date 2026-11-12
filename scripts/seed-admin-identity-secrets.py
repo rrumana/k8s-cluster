@@ -26,7 +26,7 @@ def main():
         current = json.loads(result.stdout)["data"]
         data, version = current["data"], current["metadata"]["version"]
     added = []
-    for app in ("argocd", "grafana", "harbor"):
+    for app in ("argocd", "grafana", "harbor", "vault", "pomerium"):
         key = app + "-client-secret"
         if key not in data:
             data[key] = secrets.token_urlsafe(48)
