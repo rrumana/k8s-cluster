@@ -61,7 +61,7 @@ the old data was rebound.
 
 | Mechanism | Current protection and limitation |
 | --- | --- |
-| Workstation Restic | NixOS schedules nightly encrypted backups to RGW and a monthly full read check. Client configuration lives in `nixos-desktop/modules/backups.nix`. |
+| Workstation Restic | NixOS schedules nightly encrypted backups to RGW and a monthly full read check. The shared engine is `nixos-machines/modules/common/backups.nix`, with its existing job preserved by `modules/workstation/backups.nix`. |
 | iPhone archive Restic | Separate repository for completed Finder/MobileSync backups; client workflow is in [recovery.md](recovery.md). An unfinished Finder folder is not a restorable phone backup. |
 | VolSync | All deployed ReplicationSources are paused by the [Kustomize safety patch](../cluster/platform/base/backup/volsync/replicationsources/kustomization.yaml), including Gitea. A declared schedule is not a completed backup. |
 | PostgreSQL | All five ScheduledBackups are suspended and WAL archiving is held while object-store backup configuration is absent. Three database instances do not provide point-in-time recovery. |

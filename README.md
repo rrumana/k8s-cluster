@@ -6,7 +6,7 @@ applications; two NVIDIA GB10 Spark workers provide GPU compute.
 
 Gitea is the [authoritative repository](https://git.rcrumana.xyz/rcrumana/k8s-cluster).
 Argo CD reconciles `main`. Persistent cluster changes belong in code; node changes
-belong in the [cluster-node repository](https://git.rcrumana.xyz/rcrumana/cluster-node).
+belong in the [nixos-machines repository](https://git.rcrumana.xyz/rcrumana/nixos-machines).
 Use cluster access for diagnostics and scoped, temporary operations, then clean up
 those temporary changes.
 

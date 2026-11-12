@@ -28,7 +28,7 @@ overwritten. GitHub is a downstream mirror, not another write authority.
 | Source | Owns |
 | --- | --- |
 | This repository | Kubernetes platform, workloads, desired node labels and bootstrap definitions |
-| [cluster-node](https://git.rcrumana.xyz/rcrumana/cluster-node) | Eva operating systems, host firewall, containerd, CNI seed files and control-plane hardening |
+| [nixos-machines](https://git.rcrumana.xyz/rcrumana/nixos-machines) | Eva operating systems, host firewall, containerd, CNI seed files and control-plane hardening |
 | Spark bootstrap/upgrade tools in `scripts/` | Source-backed package and runtime preparation for the non-NixOS workers |
 | External infrastructure | OPNsense routing/firewall, split DNS, Cloudflare DNS, SMTP, physical networks and independent recovery media |
 

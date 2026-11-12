@@ -87,14 +87,14 @@ claims and Raft membership throughout maintenance.
 The independent PC provides the manual fallback:
 
 ```sh
-python3 ~/Dev/github/cluster-node/scripts/vault-recovery.py status
-python3 ~/Dev/github/cluster-node/scripts/vault-recovery.py unseal
+python3 ~/Dev/github/nixos-machines/scripts/vault-recovery.py status
+python3 ~/Dev/github/nixos-machines/scripts/vault-recovery.py unseal
 ```
 
 The helper sends shares from the local bundle over stdin and refuses unexpected
 seal/uninitialized states. It does not initialize, rejoin or restart Vault.
 Rekeying requires replacing all three host credentials. The authoritative host
-procedure is the [node recovery guide](https://git.rcrumana.xyz/rcrumana/cluster-node/src/branch/master/docs/recovery.md).
+procedure is the [machine recovery guide](https://git.rcrumana.xyz/rcrumana/nixos-machines/src/branch/main/docs/recovery.md#vault-recovery).
 
 For a new Raft snapshot, discover the active leader first and verify the resulting
 archive/checksum. A standby redirect can produce an incomplete download. Keep
@@ -110,7 +110,7 @@ any starts writing with it. Restore the matched key/provider on every API server
 when restoring encrypted state. Do not disable the module or remove an old key
 while live records or retained snapshots require it.
 
-Follow the [node hardening guide](https://git.rcrumana.xyz/rcrumana/cluster-node/src/branch/master/docs/control-plane-hardening.md)
+Follow the [machine hardening procedure](https://git.rcrumana.xyz/rcrumana/nixos-machines/src/branch/main/docs/recovery.md#control-plane-hardening)
 for deployment, rotation and a deliberate return to plaintext. Bootstrap and
 managed kubeadm source retain the necessary mounts/flags. Audit policy must be
 materialized as a file available inside the API container; a host symlink alone
