@@ -47,8 +47,17 @@ async function main() {
         const child = embedded.childProcess;
         if (child) {
             const stopped = new Promise(resolve => child.once("close", resolve));
-            embedded.stop();
-            await stopped;
+            // MariaDB ignores SIGINT in this image; SIGTERM flushes and closes
+            // it cleanly before the application's database process can start.
+            child.kill("SIGTERM");
+            let timeout;
+            try {
+                await Promise.race([stopped, new Promise((_, reject) => {
+                    timeout = setTimeout(() => reject(new Error("Database shutdown timed out")), 30000);
+                })]);
+            } finally {
+                clearTimeout(timeout);
+            }
         }
     }
 }
