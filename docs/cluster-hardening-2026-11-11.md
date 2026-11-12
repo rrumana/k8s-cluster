@@ -1,8 +1,10 @@
 # Cluster hardening and Radar cleanup — 2026-11-11
 
 Workload changes were committed to Gitea `main` and reconciled through Argo.
-No mutating kubectl commands or node rebuilds were used. The original dirty
-checkout was preserved; implementation used an isolated worktree.
+No mutating kubectl commands were used. The original dirty checkout was
+preserved; implementation used isolated worktrees. After review, the owner
+authorized merging and deploying the host preparation; the completed rollout
+is recorded in [the November 11–12 execution record](control-plane-hardening-2026-11-12.md).
 
 ## Decisions and boundaries
 
@@ -89,14 +91,12 @@ requests/limits and GPU model reservations remain unchanged.
 
 A scheduler-accounting snapshot after these changes showed 228.83 GiB requested
 against **241.74 GiB allocatable**, including effective init/native-sidecar
-requests. Per-node requests were Eva 1: 60.05, Eva 2: 55.13, Eva 3: 59.56, Eva 4:
-54.09 GiB. This is scheduling headroom, not free physical RAM. Packing is tight
-on Eva 1/3, and some infrastructure containers still request no memory. Blindly
-applying all proposed application increases plus host/control-plane reservations
-would exceed the budget. Remaining priorities include API-server memory,
-LiteLLM/OpenWebUI, qBittorrent and selected application bursts; use another
-capacity review and measurements before adding those reservations. Do not infer
-GPU unified-memory demand from cgroup working sets alone.
+requests. This measures scheduler reservations rather than physical usage.
+The owner confirmed adequate actual free memory on the Evas and intentional
+high memory utilization on the Sparks, and did not request a capacity review.
+The security rollout therefore proceeded with host/control-plane reservations
+disabled. Remaining application requests can be tuned separately with measured
+demand; do not infer GPU unified-memory demand from cgroup working sets alone.
 
 Disabled unused API-token automounting on ordinary application ServiceAccounts;
 existing pods inherit this on their next rollout. OpenWebUI, LiteLLM, Data Prepper
@@ -119,21 +119,25 @@ and membership sets; differences were ordering only. No storage restart was
 needed. Ceph subsequently reported HEALTH_OK, all 15 OSDs up/in, three monitors
 in quorum, and all 409 PGs active+clean.
 
-## Prepared host changes — not deployed
+## Host hardening — merged and deployed after review
 
-The `cluster-node` branch `codex/cluster-hardening-20261111`, commit `527118d`,
-contains disabled-by-default preparation for API Secretbox encryption,
-metadata-only audit logging, authenticated metrics serving certificates and
-capacity-gated reservations. Five focused tests and a full enabled Eva 1 build
-passed; default configuration retains Kubernetes 1.37.2 and enables none of
-those changes. See its [rollout guide](https://git.rcrumana.xyz/rcrumana/cluster-node/src/branch/codex/cluster-hardening-20261111/docs/control-plane-hardening.md).
+The reviewed `cluster-node` branch `codex/cluster-hardening-20261111` at `3e9bd74`
+was merged into `master`. The owner explicitly authorized initiating hardening,
+and the declared NixOS configuration was deployed sequentially through the
+existing SSH workflow. Eva 1–3 now have Secretbox encryption, Metadata audit
+logging and authenticated metrics. Host/component reservations remain disabled;
+Kubernetes stays at 1.37.2. No reboots or etcd/kubelet restarts were required.
 
-The current host deployment workflow is SSH-based. It was not run under the
-GitOps-only instruction. A future rollout needs an agreed host reconciliation
-path, fresh recovery material, staged decryption on every API server before
-any encrypted writes, a scoped Secret rewrite/verification Job, and kubeadm
-upgrade persistence. Scheduler/controller/etcd scrape enablement and audit-log
-shipping depend on that rollout and remain pending.
+All 280 current Secrets were rewritten and privately verified encrypted in etcd;
+temporary rewrite permissions were revoked. All nine scheduler/controller/etcd
+metrics targets are UP with verified TLS. Audit writes and Secret-access metadata
+are reaching OpenSearch from all three nodes. Kubeadm source and the live
+GitOps-managed ConfigMap preserve the new flags and mounts for upgrades.
+
+See the [execution record](control-plane-hardening-2026-11-12.md) and
+[node operations guide](https://git.rcrumana.xyz/rcrumana/cluster-node/src/branch/master/docs/control-plane-hardening.md)
+for recovery copies, key retention, verification and the resolved first-node
+audit-policy mount incident.
 
 ## Validation
 
