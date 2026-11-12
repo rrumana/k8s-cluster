@@ -26,10 +26,12 @@ let
   '';
 in pkgs.dockerTools.buildLayeredImage {
   name = "jellyfin-eva";
-  tag = "12.4-20261112-v1";
+  tag = "12.4-20261112-v2";
   fromImage = builtins.path { path = baseArchive; name = "jellyfin-amd64-base.tar"; };
   created = "1970-01-01T00:00:01Z";
-  contents = [ glue python pkgs.openssh ];
+  # References under /opt pull their Nix store closures into the image without
+  # replacing Ubuntu's merged-/usr symlinks at /bin and /lib.
+  contents = [ glue ];
   extraCommands = ''
     mkdir -p etc var/empty
     ${pkgs.python3}/bin/python3 - ${builtins.path { path = baseArchive; name = "jellyfin-amd64-base.tar"; }} <<'PY'
