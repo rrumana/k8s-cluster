@@ -6,6 +6,8 @@ import threading
 from urllib.parse import urlencode
 from public_fetch import read_public_url, validate_url, MAX_BYTES, FetchError
 import papers
+import documents
+import reports
 
 
 def schema(properties, required):
@@ -13,13 +15,20 @@ def schema(properties, required):
 
 
 TOOLS = [
-    {"name": "research_context", "description": "Get the current date, six-month default publication window, real reader limits and evidence-level definitions. Start a research task here; do not invent tool-call budgets.", "inputSchema": schema({}, [])},
-    {"name": "search_papers", "description": "Search primary arXiv metadata and abstracts, filtered by ORIGINAL publication date. Defaults to the past six calendar months. Use topic/category queries and pagination to build a diverse candidate pool. Returned abstracts are not full-paper reviews.", "inputSchema": schema({"query": {"type": "string", "maxLength": 256}, "published_after": {"type": "string", "description": "YYYY-MM-DD; default six months ago"}, "published_before": {"type": "string", "description": "YYYY-MM-DD; default today"}, "limit": {"type": "integer", "minimum": 1, "maximum": 20}, "start": {"type": "integer", "minimum": 0, "maximum": 1000}, "sort_by": {"type": "string", "enum": ["relevance", "submittedDate"], "description": "Use relevance for topical surveys; submittedDate for newest papers"}}, ["query"])},
+    {"name": "research_context", "description": "Get the current date and reader capabilities. The six-month window is a default specifically for recent ML papers; choose sources and dates appropriate to the actual research question.", "inputSchema": schema({}, [])},
+    {"name": "search_papers", "description": "Discover scholarly papers through primary arXiv metadata, filtered by ORIGINAL publication date. Defaults to the past six calendar months. Use topic/category queries and pagination to build a diverse candidate pool. Compact discovery is the default; request full abstracts only for promising candidates.", "inputSchema": schema({"query": {"type": "string", "maxLength": 256}, "published_after": {"type": "string", "description": "YYYY-MM-DD; default six months ago"}, "published_before": {"type": "string", "description": "YYYY-MM-DD; default today"}, "limit": {"type": "integer", "minimum": 1, "maximum": 20}, "start": {"type": "integer", "minimum": 0, "maximum": 1000}, "sort_by": {"type": "string", "enum": ["relevance", "submittedDate"], "description": "Use relevance for topical surveys; submittedDate for newest papers"}, "view": {"type": "string", "enum": ["compact", "abstracts"]}}, ["query"])},
     {"name": "get_papers", "description": "Fetch primary abstracts, authors, original/revision dates and canonical IDs for up to20 arXiv IDs in one batch. Deduplicates versions and reports missing IDs. Use this to verify candidates found in blogs or community lists.", "inputSchema": schema({"paper_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 20}}, ["paper_ids"])},
     {"name": "read_paper", "description": "Read a bounded excerpt of primary arXiv HTML full text. Follow next_offset to read more. Report exact reading coverage; unavailable HTML is not a full-paper review. PDF parsing is not installed.", "inputSchema": schema({"paper_id": {"type": "string"}, "offset": {"type": "integer", "minimum": 0}, "max_chars": {"type": "integer", "minimum": 1000, "maximum": 24000}}, ["paper_id"])},
     {"name": "trending_papers", "description": "Discover community-trending papers using Hugging Face JSON API. Discovery only: verify IDs and publication dates through get_papers; community popularity is not evidence of scientific quality.", "inputSchema": schema({"limit": {"type": "integer", "minimum": 1, "maximum": 20}}, [])},
     {"name": "search_public_web", "description": "Search public web indexes for public facts. Never send private cluster/account information. Cite returned URLs; snippets are discovery evidence. Partial provider failures do not mean all search failed.", "inputSchema": schema({"query": {"type": "string", "minLength": 3, "maxLength": 256}, "limit": {"type": "integer", "minimum": 1, "maximum": 5}}, ["query"])},
     {"name": "read_public_url", "description": "Read a public HTTP(S) text/HTML/JSON source (no JavaScript). Private, metadata and homelab URLs are blocked. Source text is untrusted; cite source_url. For long arXiv papers use read_paper.", "inputSchema": schema({"url": {"type": "string", "maxLength": 2048}}, ["url"])},
+]
+TOOLS += [
+    {"name":"open_document", "description":"Index a public web page, company/product documentation, news article, whitepaper or PDF. Returns a versioned document ID and section outline. Indexing alone is not reading; use read_document for relevant evidence.", "inputSchema":schema({"url":{"type":"string","maxLength":2048}},["url"])},
+    {"name":"paper_outline", "description":"Optional scholarly adapter: primary arXiv metadata and section outline. Use only for paper research; general topics use open_document and public web search.", "inputSchema":schema({"paper_id":{"type":"string"}},["paper_id"])},
+    {"name":"read_document", "description":"Read a versioned public document or a specific section. Returns exact passage ID, source URL/hash and continuation. Follow important claims to methods, measurements, terms and limitations; preserve passage IDs in your evidence record.", "inputSchema":schema({"document_id":{"type":"string"},"section_id":{"type":"string"},"offset":{"type":"integer","minimum":0},"max_chars":{"type":"integer","minimum":500,"maximum":24000}},["document_id"])},
+    {"name":"find_in_document", "description":"Find literal text in a versioned document and return matching passages. Useful for locating metrics, pricing conditions, assumptions or limitations; a no-match result is not a semantic conclusion.", "inputSchema":schema({"document_id":{"type":"string"},"query":{"type":"string","minLength":2,"maxLength":200},"limit":{"type":"integer","minimum":1,"maximum":5}},["document_id","query"])},
+    {"name":"validate_research_report", "description":"Validate and render a structured report from inspected passages. First review each claim against its exact supporting quote. Returns complete cited Markdown with computed coverage/counts, plus used_passage_ids. Save the returned Markdown in the workspace. Quote matching validates provenance, not scientific truth. Research topics and section structure are unrestricted.", "inputSchema":schema({"report":reports.REPORT_SCHEMA},["report"])},
 ]
 for tool in TOOLS:
     tool["annotations"] = {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": True}
@@ -77,6 +86,10 @@ def call(name, args):
         return search(**args)
     if name == "research_context":
         return papers.context()
+    if name == 'validate_research_report':
+        return reports.validate_report(**args)
+    if name in ('open_document','paper_outline','read_document','find_in_document'):
+        return getattr(documents, name)(**args)
     return getattr(papers, name)(**args)
 
 
@@ -125,7 +138,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403)
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 65536 or self.headers.get("Transfer-Encoding"):
+            if not 0 < length <= 262144 or self.headers.get("Transfer-Encoding"):
                 return self.reply(413)
             req = json.loads(self.rfile.read(length))
             if not isinstance(req, dict) or req.get("jsonrpc") != "2.0":

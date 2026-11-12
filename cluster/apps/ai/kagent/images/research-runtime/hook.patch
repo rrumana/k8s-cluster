@@ -1,0 +1,14 @@
+diff --git a/go/adk/pkg/agent/agent.go b/go/adk/pkg/agent/agent.go
+index b5363b6..2969127 100644
+--- a/go/adk/pkg/agent/agent.go
++++ b/go/adk/pkg/agent/agent.go
+@@ -175,6 +175,9 @@ func createGoogleADKAgent(ctx context.Context, agentConfig *configv1.ADKAgentCon
+ 			makeOnToolErrorCallback(log),
+ 		},
+ 	}
++	if os.Getenv("KAGENT_RESEARCH_REPORT_GATE") == "1" {
++		attachResearchGate(&llmAgentConfig)
++	}
+ 	if agentConfig.Output != nil {
+ 		llmAgentConfig.OutputSchema, err = adkoutputschema.ToGenAISchema(agentConfig.Output.JsonSchema)
+ 		if err != nil {

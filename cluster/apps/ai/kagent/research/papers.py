@@ -18,6 +18,7 @@ _CACHE = OrderedDict()
 _LOCK = threading.Lock()
 _GATES = {'arxiv': threading.Lock(), 'huggingface': threading.Lock(), 'web': threading.Lock()}
 _LAST = {}
+_COOLDOWNS = {}
 _CACHE_BYTES = 0
 CACHE_BYTES = 16 * 1024 * 1024
 CACHE_ENTRIES = 48
@@ -39,7 +40,7 @@ def context():
     first, last = recent_window()
     return {'current_time': now().isoformat(), 'timezone': 'America/Los_Angeles',
             'recent_papers_default': {'months': 6, 'published_after': first.isoformat(), 'published_before': last.isoformat()},
-            'policy': 'Use original publication dates, not revision dates. Research may continue while useful and requested; there is no six-call ceiling. Do not invent remaining call budgets. Respect provider pacing and retry guidance.',
+            'policy': 'Investigate the requested topic thoroughly, follow important claims to their evidence, and preserve progress. Use the publication window only for recent ML-paper requests. Respect provider pacing and retry guidance.',
             'reading_levels': ['discovery_only', 'primary_abstract_returned', 'primary_full_text_excerpt_returned'],
             'limits': {'generic_page_bytes': 1048576, 'paper_html_bytes': 8388608, 'paper_metadata_batch': 20, 'per_fetch_seconds': 20},
             'full_text_note': 'Paper HTML is supported. PDF parsing is not installed; PDF-only papers must be labeled abstract-only.'}
@@ -55,6 +56,9 @@ def cached(key, ttl, provider, factory):
     # Serialize each provider, including concurrent duplicate requests. Recheck
     # after admission so the duplicate uses the first response instead of retrying.
     with _GATES[provider]:
+        remaining = _COOLDOWNS.get(provider, 0) - time.monotonic()
+        if remaining > 0:
+            raise FetchError('RATE_LIMITED', 'Provider is cooling down; use another source or resume after the retry interval', True, int(remaining)+1)
         with _LOCK:
             item = _CACHE.get(key)
             if item and time.monotonic() - item[0] < ttl:
@@ -66,6 +70,10 @@ def cached(key, ttl, provider, factory):
             time.sleep(pause)
         try:
             value = factory()
+        except FetchError as error:
+            if error.code == 'RATE_LIMITED':
+                _COOLDOWNS[provider] = time.monotonic() + (error.retry_after or 30)
+            raise
         finally:
             _LAST[provider] = time.monotonic()
         weight = len(json.dumps(value, ensure_ascii=False).encode())
@@ -135,13 +143,15 @@ def api(params):
     return cached(url, 300, 'arxiv', run)
 
 
-def search_papers(query, published_after=None, published_before=None, limit=20, start=0, sort_by="relevance"):
+def search_papers(query, published_after=None, published_before=None, limit=20, start=0, sort_by="relevance", view="compact"):
     if not isinstance(query, str) or not 1 <= len(query) <= 256 or any(ord(c) < 32 for c in query):
         raise ValueError('Use a short public-topic search query')
     if type(limit) is not int or not 1 <= limit <= 20 or type(start) is not int or not 0 <= start <= 1000:
         raise ValueError('Use limit1–20 and start0–1000')
     if sort_by not in ('relevance', 'submittedDate'):
         raise ValueError('Use relevance or submittedDate sorting')
+    if view not in ('compact','abstracts'):
+        raise ValueError('Use compact or abstracts view')
     first, last = dates(published_after, published_before)
     # Explicit provider date filter plus independent validation of returned dates.
     first_utc = datetime.combine(first, daytime.min, now().tzinfo).astimezone(timezone.utc)
@@ -155,7 +165,7 @@ def search_papers(query, published_after=None, published_before=None, limit=20, 
         except ValueError:
             raise FetchError('INVALID_PROVIDER_DATA', 'Paper has an invalid original publication date') from None
         if first <= published <= last:
-            papers.append(p)
+            papers.append(p if view == 'abstracts' else {k:v for k,v in p.items() if k not in ('abstract','authors','coverage')} | {'abstract_preview':p['abstract'][:450], 'reading_level':'discovery_only'})
     return {**result, 'papers': papers, 'publication_window': {'after': str(first), 'before': str(last), 'field': 'original publication'},
             'next_start': start + limit if len(result['papers']) == limit and start + limit <= 1000 else None,
             'notice': 'Date-filtered primary abstracts, not full-paper reviews or an exhaustive ranking of importance. Diversify topic queries before selection.'}

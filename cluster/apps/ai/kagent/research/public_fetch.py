@@ -1,6 +1,7 @@
 """Credential-free public IPv4 fetches with pinned DNS, redirects and size/time bounds."""
 import http.client
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 import ipaddress
 import json
@@ -80,7 +81,7 @@ class PinnedHTTP(http.client.HTTPConnection):
         self.close()
 
 
-def fetch(url, *, max_bytes=MAX_BYTES, accepted_types=None):
+def fetch(url, *, max_bytes=MAX_BYTES, accepted_types=None, binary=False):
     deadline = time.monotonic() + 20
     for _ in range(4):
         p, host, port = validate_url(url)
@@ -103,7 +104,13 @@ def fetch(url, *, max_bytes=MAX_BYTES, accepted_types=None):
                 continue
             if r.status != 200:
                 retry_after = r.getheader("Retry-After", "")
-                retry_after = min(int(retry_after), 3600) if retry_after.isdigit() else None
+                if retry_after.isdigit():
+                    retry_after = min(int(retry_after), 3600)
+                else:
+                    try:
+                        retry_after = max(0, min(3600, int((parsedate_to_datetime(retry_after)-datetime.now(timezone.utc)).total_seconds())))
+                    except (ValueError,TypeError,OverflowError):
+                        retry_after = None
                 code = {404: "NOT_FOUND", 429: "RATE_LIMITED", 401: "AUTH_REQUIRED", 403: "ACCESS_DENIED"}.get(r.status, "UPSTREAM_HTTP_ERROR")
                 raise FetchError(code, "Public source returned HTTP " + str(r.status), r.status == 429 or r.status >= 500, retry_after)
             content_type = r.getheader("Content-Type", "").split(";", 1)[0].strip().lower()
@@ -115,7 +122,8 @@ def fetch(url, *, max_bytes=MAX_BYTES, accepted_types=None):
             while time.monotonic() < deadline:
                 data = r.read1(min(65536, max_bytes + 1 - size))
                 if not data:
-                    return {"url": url, "content_type": content_type, "body": b"".join(chunks).decode("utf-8", "replace")}
+                    body = b"".join(chunks)
+                    return {"url": url, "content_type": content_type, "body": body if binary else body.decode("utf-8", "replace")}
                 size += len(data)
                 if size > max_bytes:
                     raise FetchError("BODY_TOO_LARGE", "Public source exceeded its " + str(max_bytes) + " byte read limit; use a provider API or a paper-specific reader")

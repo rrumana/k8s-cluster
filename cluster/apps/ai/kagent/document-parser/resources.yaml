@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kagent-document-parser
+  namespace: agent-research
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: kagent-document-parser}
+  template:
+    metadata:
+      labels: {app: kagent-document-parser}
+    spec:
+      serviceAccountName: kagent-public-research
+      automountServiceAccountToken: false
+      priorityClassName: kagent-background
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: parser
+        image: harbor.rcrumana.xyz/apps-private/kagent-document-parser@sha256:0558542ef3fda598b6ec0310d20b36001d1fa99dde7274aac3ded46609145af6
+        ports: [{name: http, containerPort: 8080}]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        resources:
+          requests: {cpu: 100m, memory: 128Mi}
+          limits: {cpu: '1', memory: 512Mi}
+        volumeMounts:
+        - {name: code, mountPath: /app, readOnly: true}
+        - {name: tmp, mountPath: /tmp}
+        readinessProbe:
+          httpGet: {path: /healthz, port: http}
+        livenessProbe:
+          httpGet: {path: /healthz, port: http}
+      volumes:
+      - name: code
+        configMap: {name: kagent-document-parser-code}
+      - name: tmp
+        emptyDir: {sizeLimit: 64Mi}
+      imagePullSecrets: [{name: harbor-pull-creds}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kagent-document-parser
+  namespace: agent-research
+spec:
+  selector: {app: kagent-document-parser}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kagent-document-parser
+  namespace: agent-research
+spec:
+  podSelector:
+    matchLabels: {app: kagent-document-parser}
+  policyTypes: [Ingress, Egress]
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels: {app: kagent-research}
+    ports: [{port: 8080, protocol: TCP}]
+  egress: []

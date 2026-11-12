@@ -1,0 +1,15 @@
+{
+  "upstream": "https://github.com/kagent-dev/kagent",
+  "commit": "a08cde76ad6482dd758a4220b14213d79185ac30",
+  "go": "1.27.3",
+  "build_script": "scripts/ai/kagent/build-research-runtime.sh",
+  "binary_sha256": "e6dde0cb5b73720cf4faedd06ac7047991e5b36d36a4d99354f0e0e7dfab7de3",
+  "runtime_image": "harbor.rcrumana.xyz/apps-private/kagent-research-runtime@sha256:371c6a24a4fa26d188da234a483557caad064b40d45f95e8c629a10507e75bf4",
+  "parser_image": "harbor.rcrumana.xyz/apps-private/kagent-document-parser@sha256:0558542ef3fda598b6ec0310d20b36001d1fa99dde7274aac3ded46609145af6",
+  "parser_license": "GPL-2.0-or-later (Poppler)",
+  "runtime_local_files": {
+    "hook.patch": "a22a4757338e78a86bf8c24a78dca505cba25bcbef5e7240a131ef8eef95180d",
+    "research_gate_test.go": "8b922ee6e105b953e06b85b6bcdd85171100b9a2fdc8c8c9f72d8e6ebf10ea39",
+    "research_gate.go": "e49b02f1a5002a5744619de8636465b0fcccce9dea0225ac532580400e07e5ad"
+  }
+}

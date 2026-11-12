@@ -1,0 +1,116 @@
+package agent
+
+import (
+	"encoding/json"
+	"fmt"
+	"iter"
+	"strings"
+	"testing"
+
+	adkagent "google.golang.org/adk/v2/agent"
+	adkmodel "google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/session"
+	"google.golang.org/genai"
+)
+
+func TestResearchPublicationGate(t *testing.T) {
+	t.Run("Given an investigation, when the model returns an unvalidated report, assert that completion is withheld", func(t *testing.T) {
+		ctx := newResearchTestContext()
+		ctx.state[researchActiveKey] = "invocation"
+		result, err := researchAfterModel(ctx, researchText("Here are the unsupported findings"), nil)
+		if err != nil || result == nil || !strings.Contains(result.Content.Parts[0].Text, "incomplete") {
+			t.Fatalf("unvalidated report escaped: result=%v error=%v", result, err)
+		}
+	})
+	t.Run("Given a validated report, when another model call is prepared, assert that the exact rendered report is delivered", func(t *testing.T) {
+		ctx := newResearchTestContext()
+		ctx.state[researchApprovedKey] = "invocation"
+		ctx.state[researchReportKey] = "Exact report [source](https://example.com)"
+		result, err := researchBeforeModel(ctx, &adkmodel.LLMRequest{})
+		if err != nil || result.Content.Parts[0].Text != ctx.state[researchReportKey] {
+			t.Fatalf("rendered report changed: %v %v", result, err)
+		}
+	})
+	t.Run("Given a streamed tool call, when generation stops at its token allowance, assert that no function executes", func(t *testing.T) {
+		ctx := newResearchTestContext()
+		response := &adkmodel.LLMResponse{FinishReason: genai.FinishReasonMaxTokens, Content: &genai.Content{Parts: []*genai.Part{{FunctionCall: &genai.FunctionCall{Name: "write_file"}}}}}
+		result, err := researchAfterModel(ctx, response, nil)
+		if err != nil || result == nil {
+			t.Fatalf("missing truncation response: %v", err)
+		}
+		for _, p := range result.Content.Parts {
+			if p.FunctionCall != nil {
+				t.Fatal("truncated call escaped")
+			}
+		}
+	})
+	t.Run("Given another session, when its report references a passage it has not read, assert that publication is denied", func(t *testing.T) {
+		ctx := newResearchTestContext()
+		result, err := researchAfterTool(ctx, researchTestTool("validate_research_report"), nil, map[string]any{"valid": true, "used_passage_ids": []any{"pass_" + strings.Repeat("a", 64)}}, nil)
+		if err != nil || result["isError"] != true {
+			t.Fatalf("foreign passage accepted: %v %v", result, err)
+		}
+	})
+	t.Run("Given a retrieved passage, when the tool completes, assert that a session receipt survives the next callback", func(t *testing.T) {
+		ctx := newResearchTestContext()
+		id := "pass_" + strings.Repeat("a", 64)
+		payload, _ := json.Marshal(map[string]any{"passage_id": id})
+		_, err := researchAfterTool(ctx, researchTestTool("read_document"), nil, map[string]any{"output": string(payload)}, nil)
+		if err != nil || !strings.Contains(researchState(ctx, researchReceiptsKey), id) {
+			t.Fatalf("receipt missing: %v", err)
+		}
+		other := newResearchTestContext()
+		if researchState(other, researchReceiptsKey) != "" {
+			t.Fatal("receipt leaked across sessions")
+		}
+	})
+	t.Run("Given the protected runtime state, when a file tool targets its database, assert that dispatch is denied", func(t *testing.T) {
+		result, err := researchBeforeTool(newResearchTestContext(), researchTestTool("write_file"), map[string]any{"file_path": "/data/state.db", "content": "overwrite"})
+		if err != nil || result["isError"] != true {
+			t.Fatalf("private state reachable: %v %v", result, err)
+		}
+	})
+	t.Run("Given an ordinary greeting, when no investigation has started, assert that the reply remains available", func(t *testing.T) {
+		result, err := researchAfterModel(newResearchTestContext(), researchText("Hello"), nil)
+		if err != nil || result != nil {
+			t.Fatalf("greeting gated: %v %v", result, err)
+		}
+	})
+}
+
+type researchTestState map[string]any
+
+func (s researchTestState) Get(k string) (any, error) {
+	v, ok := s[k]
+	if !ok {
+		return nil, fmt.Errorf("missing state")
+	}
+	return v, nil
+}
+func (s researchTestState) Set(k string, v any) error { s[k] = v; return nil }
+func (s researchTestState) All() iter.Seq2[string, any] {
+	return func(yield func(string, any) bool) {
+		for k, v := range s {
+			if !yield(k, v) {
+				return
+			}
+		}
+	}
+}
+
+type researchTestContext struct {
+	adkagent.Context
+	state researchTestState
+}
+
+func (c *researchTestContext) State() session.State { return c.state }
+func (c *researchTestContext) InvocationID() string { return "invocation" }
+func newResearchTestContext() *researchTestContext {
+	return &researchTestContext{state: researchTestState{}}
+}
+
+type researchTestTool string
+
+func (t researchTestTool) Name() string        { return string(t) }
+func (t researchTestTool) Description() string { return string(t) }
+func (t researchTestTool) IsLongRunning() bool { return false }

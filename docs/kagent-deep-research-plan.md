@@ -12,8 +12,8 @@ promotion will depend on repeatable evaluations and owner review.
 
 ## 1. Decisions already made
 
-- Prefer depth and reliability over latency. There is no six-/twelve-call task
-  ceiling, and no automatic short wall-clock deadline for productive research.
+- Prefer depth and reliability over latency. Continue while useful evidence remains to gather; preserve progress through
+  long investigations.
 - For recent ML papers, default to the prior **six calendar months** in
   `America/Los_Angeles`. State the window and check original publication dates.
 - Begin with **one researcher** performing planning, investigation, criticism,
@@ -382,7 +382,7 @@ large advertised context window does not remove the need for these tests.
 ### 7.3 Long-running work and provider failures
 
 Continue while research produces useful evidence. Use bounded individual
-requests and fair admission rather than a small total task budget. Persist
+requests, provider pacing and fair admission. Persist
 progress at stage transitions and after consequential reads. Cancellation should
 stop new admissions promptly, bound in-flight work, and preserve completed state.
 Backend downtime should produce a resumable wait/partial state, not erase the
@@ -397,9 +397,8 @@ formats, or oversized bodies. Preserve working search results when one engine
 fails. Cache successful retrievals and deduplicate identical in-flight requests.
 
 A provider retry limit bounds one failed operation, not the whole investigation.
-The agent can change source or strategy afterward. Detect repeated no-progress
-cycles from new evidence and repeated operation signatures; checkpoint with an
-explanation if they persist. Keep rate, queue, CPU, and storage protections, and
+The agent can change source or strategy afterward. Advanced loop detection is deferred. When further work is unproductive,
+checkpoint the unresolved questions and explain the gap. Keep rate, queue, CPU, and storage protections, and
 report their actual reason. Do not invent remaining calls or claim all search
 failed because one origin is unavailable.
 

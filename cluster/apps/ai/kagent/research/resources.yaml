@@ -327,6 +327,9 @@ spec:
     - matchLabels:
         k8s:io.kubernetes.pod.namespace: agent-research
         k8s:app: kagent-search
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: agent-research
+        k8s:app: kagent-document-parser
     toPorts:
     - ports:
       - port: '8080'

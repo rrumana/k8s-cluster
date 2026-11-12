@@ -30,7 +30,7 @@ class PaperTools(unittest.TestCase):
         with patch.object(papers,'fetch',return_value={'body':body}),patch.object(papers.time,'sleep'):
             result=server.call('search_papers',{'query':'cat:cs.LG'})
         self.assertEqual([x['canonical_id']for x in result['papers']],['2611.12345'])
-        self.assertEqual(result['papers'][0]['reading_level'],'primary_abstract_returned')
+        self.assertEqual(result['papers'][0]['reading_level'],'discovery_only')
         self.assertIn('submittedDate',result['source_url'])
     def test_primary_batch_reports_missing_and_deduplicates(self):
         with patch.object(papers,'fetch',return_value={'body':feed(entry('2611.12345v1','2026-11-10T01:00:00Z'))}):

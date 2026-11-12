@@ -3,7 +3,7 @@
 The researcher prefers depth and primary evidence over speed. “Recent” ML papers
 default to the previous **six calendar months**, calculated in America/Los_Angeles
 at request time. Original submission dates are filtered independently of revision
-dates. The prompt has no six-/twelve-call ceiling. Individual fetches, provider
+dates. Research continues while useful evidence remains. Individual fetches, provider
 concurrency, cache size and public-network access remain bounded.
 
 Tools:

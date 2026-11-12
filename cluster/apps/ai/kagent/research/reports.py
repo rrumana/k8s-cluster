@@ -1,0 +1,136 @@
+"""Deterministic report checks. Passage matching does not prove entailment."""
+import re
+import documents
+
+
+def obj(properties, required):
+    return {'type':'object','properties':properties,'required':required,'additionalProperties':False}
+
+
+STRING={'type':'string'}
+REPORT_SCHEMA=obj({
+    'title':STRING, 'scope':STRING, 'status':{'type':'string','enum':['complete','partial']},
+    'gaps':{'type':'array','items':STRING},
+    'claims':{'type':'array','minItems':1,'maxItems':60,'items':obj({
+        'id':STRING,'statement':STRING,'kind':{'type':'string','enum':['author_claim','observation','inference']},
+        'caveat':STRING,'evidence':{'type':'array','minItems':1,'maxItems':6,'items':obj({'passage_id':STRING,'quote':STRING},['passage_id','quote'])}
+    },['id','statement','kind','evidence'])},
+    'sections':{'type':'array','items':obj({'heading':STRING,'claim_ids':{'type':'array','items':STRING},'interpretation':STRING},['heading','claim_ids'])},
+    'review':{'type':'array','items':obj({'claim_id':STRING,'verdict':{'type':'string','enum':['supported','qualified']},'reason':STRING},['claim_id','verdict','reason'])},
+    'expected_items':{'type':'integer','minimum':1,'maximum':100},
+    'selected_documents':{'type':'array','items':STRING}
+},['title','scope','status','claims','sections','review'])
+
+
+def short(value, name, maximum=6000):
+    if not isinstance(value, str) or not value.strip() or len(value) > maximum:
+        raise ValueError('Invalid '+name)
+    return value.strip()
+
+
+def validate_report(report):
+    if not isinstance(report, dict) or set(report)-{'title','scope','status','gaps','claims','sections','review','expected_items','selected_documents'}:
+        raise ValueError('Use the documented structured report fields')
+    title = short(report.get('title'), 'title', 250)
+    scope = short(report.get('scope'), 'scope', 3000)
+    status = report.get('status')
+    gaps = report.get('gaps', [])
+    if status not in ('complete','partial') or not isinstance(gaps,list) or len(gaps)>30:
+        raise ValueError('Use complete or partial status and a list of evidence gaps')
+    gaps = [short(g,'gap',1000) for g in gaps]
+    if status == 'partial' and not gaps:
+        raise ValueError('A partial report must state the unresolved gaps')
+    claims, reviews, sections = report.get('claims'), report.get('review'), report.get('sections')
+    if not isinstance(claims,list) or not 1 <= len(claims) <= 60 or not isinstance(reviews,list) or not isinstance(sections,list) or not 1 <= len(sections) <= 30:
+        raise ValueError('Supply 1–60 claims, a review of each, and 1–30 sections')
+    by_id, sources, intervals, cited_passages = {}, {}, {}, set()
+    for claim in claims:
+        if not isinstance(claim,dict) or set(claim)-{'id','statement','kind','evidence','caveat'}:
+            raise ValueError('Invalid claim fields')
+        cid=short(claim.get('id'),'claim ID',50)
+        if not re.fullmatch('[a-zA-Z0-9_-]+',cid) or cid in by_id:
+            raise ValueError('Claim IDs must be unique simple identifiers')
+        statement=short(claim.get('statement'),'claim statement',3000)
+        kind=claim.get('kind')
+        if kind not in ('author_claim','observation','inference'):
+            raise ValueError('Classify claims as author_claim, observation or inference')
+        evidence=claim.get('evidence')
+        if not isinstance(evidence,list) or not 1 <= len(evidence) <= 6:
+            raise ValueError('Every claim needs 1–6 supporting passage references')
+        refs=[]
+        for item in evidence:
+            if not isinstance(item,dict) or set(item)!={'passage_id','quote'}:
+                raise ValueError('Evidence must contain passage_id and a short exact quote')
+            quote=short(item['quote'],'supporting quote',1000)
+            document,text,start,end=documents.passage(item['passage_id'])
+            if len(documents.compact(quote))<15 or documents.compact(quote) not in documents.compact(text):
+                raise ValueError('Supporting quote does not match the returned source passage')
+            did=document['document_id'];sources[did]=document
+            intervals.setdefault(did,[]).append((start,end));cited_passages.add(item['passage_id'])
+            refs.append(did)
+        caveat=claim.get('caveat','')
+        if not isinstance(caveat,str) or len(caveat)>1500:
+            raise ValueError('Invalid caveat')
+        by_id[cid]={'statement':statement,'kind':kind,'sources':list(dict.fromkeys(refs)),'caveat':caveat}
+    review_map={}
+    for review in reviews:
+        if not isinstance(review,dict) or set(review)!={'claim_id','verdict','reason'} or review.get('claim_id') not in by_id or review['claim_id'] in review_map:
+            raise ValueError('Review must reference each claim exactly once')
+        if review.get('verdict') not in ('supported','qualified'):
+            raise ValueError('Resolve, qualify or remove contradicted claims before rendering')
+        short(review.get('reason'),'review reasoning',1500)
+        if review['verdict']=='qualified' and not by_id[review['claim_id']]['caveat']:
+            raise ValueError('Qualified claims need a visible caveat')
+        review_map[review['claim_id']]=review
+    if set(review_map)!=set(by_id):
+        raise ValueError('Review every claim against the supporting passages before rendering')
+    selected=report.get('selected_documents',[])
+    expected=report.get('expected_items')
+    if not isinstance(selected,list) or any(s not in sources for s in selected) or len(set(selected))!=len(selected):
+        raise ValueError('Selected documents must be unique and supported by cited passages')
+    if expected is not None and (type(expected)is not int or expected<1 or expected>100):
+        raise ValueError('Invalid requested item count')
+    if expected is not None and len(selected)!=expected and (status!='partial' or not gaps):
+        raise ValueError('Requested count differs from supported selection; explain the shortfall in a partial report')
+    # Metadata, links, and coverage are rendered from known records, never from
+    # model-written bibliography or arithmetic.
+    order=list(sources);labels={did:str(i+1) for i,did in enumerate(order)}
+    lines=['# '+title,'',scope,'','**Status:** '+status]
+    if expected is not None:
+        lines+=['','**Supported selection:** '+str(len(selected))+' of '+str(expected)+' requested items.']
+    used_claims=set()
+    for section in sections:
+        if not isinstance(section,dict) or set(section)-{'heading','claim_ids','interpretation'}:
+            raise ValueError('Invalid report section')
+        heading=short(section.get('heading'),'section heading',200)
+        ids=section.get('claim_ids')
+        if not isinstance(ids,list) or not ids or any(cid not in by_id for cid in ids):
+            raise ValueError('Sections must reference known supported claims')
+        lines+=['','## '+heading,'']
+        for cid in ids:
+            c=by_id[cid];used_claims.add(cid)
+            prefix={'author_claim':'Source claim: ','observation':'Evidence: ','inference':'Assessment: '}[c['kind']]
+            citations=' '.join('['+labels[did]+']('+sources[did]['source_url']+')' for did in c['sources'])
+            lines += [prefix+c['statement']+' '+citations,'']
+            if c['caveat']:
+                lines += ['Limitation: '+c['caveat'],'']
+        interpretation=section.get('interpretation','')
+        if not isinstance(interpretation,str) or len(interpretation)>4000:
+            raise ValueError('Invalid interpretation')
+        if interpretation:
+            lines+=['**Interpretation:** '+interpretation,'']
+    if used_claims!=set(by_id):
+        raise ValueError('Every validated claim must appear in the report')
+    if gaps:
+        lines+=['','## Remaining evidence gaps','']+['- '+gap for gap in gaps]
+    lines+=['','## Sources and reading coverage','']
+    coverage=[]
+    for did in order:
+        doc=sources[did];c=documents.interval_coverage(intervals[did],doc['total_chars'])
+        coverage.append({'document_id':did,**c})
+        lines+=['- ['+labels[did]+'] ['+(doc['title'] or doc['source_url']).replace('[','(').replace(']',')')+']('+doc['source_url']+'): '+str(c['returned_chars'])+'/'+str(c['total_chars'])+' characters in cited passages; source SHA-256 `'+doc['content_sha256']+'`.']
+    lines+=['','Coverage describes returned cited passages, not proof of comprehension. Source claims and this report\'s assessments have not been independently replicated. Structural validation checks references, quotations and counts; semantic review remains fallible.']
+    markdown='\n'.join(lines)+'\n'
+    return {'valid':True,'markdown':markdown,'report_sha256':documents.digest(markdown),'used_passage_ids':sorted(cited_passages),
+            'claim_count':len(by_id),'source_count':len(sources),'selected_count':len(selected),'coverage':coverage,
+            'validation':'structural checks passed; semantic review is model-supplied, not an independent verifier'}

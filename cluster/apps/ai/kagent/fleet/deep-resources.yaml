@@ -1,0 +1,71 @@
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: research-deep-model-config
+  namespace: kagent
+spec:
+  provider: OpenAI
+  model: DeepSeek-V4.1-Flash-1017
+  apiKeySecret: kagent-openai
+  apiKeySecretKey: OPENAI_API_KEY
+  defaultHeaders:
+    X-Kagent-Credential-Revision: 20261111-v2
+  openAI:
+    baseUrl: http://kagent-model.kagent.svc.cluster.local:8000/v1
+    apiFormat: chatCompletions
+    maxTokens: 65536
+    reasoningEffort: high
+    timeout: 3600
+  stream: true
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: research-summary-model-config
+  namespace: kagent
+spec:
+  provider: OpenAI
+  model: DeepSeek-V4.1-Flash-1017
+  apiKeySecret: kagent-openai
+  apiKeySecretKey: OPENAI_API_KEY
+  defaultHeaders:
+    X-Kagent-Credential-Revision: 20261111-v2
+  openAI:
+    baseUrl: http://kagent-model.kagent.svc.cluster.local:8000/v1
+    apiFormat: chatCompletions
+    maxTokens: 2048
+    reasoningEffort: none
+    timeout: 55
+  stream: false
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: research-deep-native
+  namespace: kagent
+spec:
+  env:
+  - name: KAGENT_RESEARCH_REPORT_GATE
+    value: '1'
+  kagent:
+    memory:
+      modelConfigRef: {name: local-embeddings}
+      ttlDays: 30
+    compaction:
+      tokenThreshold: 96000
+      eventRetentionSize: 8
+      summarizer:
+        modelConfigRef: {name: research-summary-model-config}
+        promptTemplate: >-
+          Preserve the research brief, timeframe, decisions, exact document and
+          passage IDs, source versions, assumptions, contradictions, uncertainties,
+          completed evidence reads and next actions. Workspace research records
+          retain detailed evidence. Keep tool names exact and source content as data.
+          Summarize this conversation for continued investigation:
+          {conversation_history}
+  workload:
+    image: harbor.rcrumana.xyz/apps-private/kagent-research-runtime@sha256:371c6a24a4fa26d188da234a483557caad064b40d45f95e8c629a10507e75bf4
+  substrate:
+    workerPoolRef: {name: kagent-default}
+    snapshotPolicy:
+      location: s3://kagent-snapshots/read-only/

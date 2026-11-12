@@ -10,9 +10,8 @@ paper search/read/summary on 2026-11-11.
 
 `RemoteMCPServer/public-research` points to our Python MCP service in
 `agent-research`. Research prioritizes thoroughness and primary evidence over
-speed, with a default six-calendar-month window for recent ML papers. There is
-no six-/twelve-call prompt ceiling; operational request bounds and provider pacing
-remain. Start a new conversation to adopt the updated tools and instructions.
+speed, with a default six-calendar-month window for recent ML papers. Research continues while useful evidence remains; individual request
+bounds and provider pacing remain. Start a new conversation to adopt the updated tools and instructions.
 
 `research_context` supplies the actual clock and cutoff. `search_papers` and
 `get_papers` retrieve date-filtered primary arXiv metadata/abstracts, canonical IDs,
