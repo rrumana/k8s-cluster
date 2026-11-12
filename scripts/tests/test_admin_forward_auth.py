@@ -272,7 +272,7 @@ class AdminForwardAuthContracts(unittest.TestCase):
                 self.assertEqual(bindings[0]["identifiers"]["policy"], "everyday-admin-policy")
 
     def test_new_admin_sso_and_proxy_applications_remain_owner_only(self):
-        for slug in ("argocd", "grafana", "harbor", "ceph", "unifi", "opnsense", "plex"):
+        for slug in ("argocd", "grafana", "harbor", "ceph", "unifi", "opnsense", "plex", "collabora-admin"):
             with self.subTest(application=slug):
                 app = next(entry for entry in self.identity if entry.get("id") == f"{slug}-application")
                 self.assertEqual(app["attrs"]["policy_engine_mode"], "all")

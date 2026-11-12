@@ -1786,6 +1786,36 @@ data:
           policy: !KeyOf everyday-admin-policy
           order: 0
 
+      - model: authentik_providers_proxy.proxyprovider
+        id: collabora-admin-provider
+        identifiers:
+          name: Collabora administration
+        attrs:
+          authentication_flow: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+          authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          external_host: https://collabora.rcrumana.xyz
+          mode: forward_single
+          intercept_header_auth: false
+          access_token_validity: hours=1
+          refresh_token_validity: days=1
+
+      - model: authentik_core.application
+        id: collabora-admin-application
+        identifiers:
+          slug: collabora-admin
+        attrs:
+          name: Collabora administration
+          provider: !KeyOf collabora-admin-provider
+          meta_launch_url: https://collabora.rcrumana.xyz/browser/dist/admin/admin.html
+          policy_engine_mode: all
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf collabora-admin-application
+          policy: !KeyOf everyday-admin-policy
+          order: 0
+
       - model: authentik_outposts.outpost
         identifiers:
           name: authentik Embedded Outpost
@@ -1803,6 +1833,7 @@ data:
             - !KeyOf unifi-provider
             - !KeyOf opnsense-provider
             - !KeyOf plex-provider
+            - !KeyOf collabora-admin-provider
 
   20-rcrumana-kagent.yaml: |
     version: 1
