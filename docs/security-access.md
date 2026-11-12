@@ -19,8 +19,8 @@ warns**; its binding does not deny noncompliant routes.
 The OPNsense perimeter must forward only intended WAN TCP 80/443 traffic to HAProxy
 at `192.168.1.230`; it must not expose API, node, storage or private Service VIPs.
 LAN Service addresses are not evidence of WAN exposure. Gitea SSH has a separate
-LAN/Headscale VIP. Split DNS must resolve private names internally; Harbor has no
-public DNS record. Cert-manager uses Cloudflare DNS-01 for public TLS certificates.
+LAN/Headscale VIP. Split DNS must resolve private names internally.
+Cert-manager uses Cloudflare DNS-01 for public TLS certificates.
 These external DNS/firewall settings are outside Argo's ownership.
 
 After Argo reconciles approved public routes, run
@@ -31,7 +31,11 @@ the cert-manager Cloudflare token in memory, preserves existing records and stop
 on conflicts. DNS publication must agree with each route's public-edge label.
 
 Keep direct DNS-only paths for native clients, large uploads and application
-authentication. Portfolio routes use Cloudflare. HAProxy applies narrow per-source
+authentication. The admin Homepage, Grafana, Ceph Dashboard, UniFi, OPNsense and
+the separate Collabora administration hostname use Cloudflare with origin source
+allowlists. ARR, Argo CD, Harbor and Plex use direct public HTTPS. Existing
+application edge choices stay in place; portfolio routes also use Cloudflare.
+HAProxy applies narrow per-source
 rate limits to public identity entry points without throttling ordinary media,
 sync or upload traffic. A private-network test cannot establish WAN access policy;
 verify exposure from an actual external connection.
@@ -49,8 +53,9 @@ verify exposure from an actual external connection.
 | Vaultwarden | Independent invitation, master password and native MFA; SSO disabled |
 | Collabora and Whiteboard | Nextcloud-issued WOPI/JWT sessions |
 | UniFi | Existing native owner/admin and management APIs |
+| UniFi, OPNsense, Plex browser and Collabora administration | Owner-only Authentik browser gate; native application credentials and API authentication remain underneath |
 
-Membership in `platform-admins` alone does not admit another account to the six
+Membership in `platform-admins` alone does not admit another account to the
 everyday-admin panels. Preserve the stable identity mapping when changing names.
 ARR delegates browser authentication to forward auth but retains native API keys
 and internal integrations. Sonarr, Radarr and Lidarr have separate public `/api`
@@ -62,6 +67,15 @@ still require the everyday `admin` identity. Verify that missing and invalid key
 return `401` and valid keys succeed whenever changing this boundary. Restore and
 verify ARR native browser authentication **before** removing its browser proxy gate. qBittorrent retains
 native authentication. Protect direct workload listeners as well as browser routes.
+
+Prowlarr's `/api` and qBittorrent's `/api/v2` retain their native key or session
+authentication. UniFi and OPNsense API paths also retain native authentication so
+existing integrations do not require an Authentik browser cookie. Plex protects
+`/web` with Authentik while its other routes use native Plex authentication;
+encoded browser-path aliases and dot segments are rejected before routing.
+`collabora-admin.rcrumana.xyz` has a separate protected backend and certificate,
+leaving `collabora.rcrumana.xyz` WOPI traffic, existing private administration paths
+and private metrics handling unchanged. Vaultwarden administration remains private.
 
 Identity blueprint changes must reconcile and load successfully before changing
 dependent routes. Verify the imported blueprint hash, outpost providers and actual

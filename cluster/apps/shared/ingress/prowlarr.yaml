@@ -16,6 +16,7 @@ metadata:
     haproxy-ingress.github.io/auth-headers-request: "cookie,x-forwarded-host,x-forwarded-proto,x-original-url,x-original-method,user-agent,accept"
     haproxy-ingress.github.io/auth-headers-succeed: "x-authentik-username,x-authentik-groups,x-authentik-entitlements,x-authentik-email,x-authentik-name,x-authentik-uid,x-authentik-meta-app,x-authentik-meta-provider,x-authentik-meta-outpost,x-authentik-meta-version"
     haproxy-ingress.github.io/config-backend-early: |
+      http-request deny deny_status 400 if { path,url_dec -m reg '(^|/)[.][.]?(/|$)' }
       http-request set-header X-Forwarded-Host %[req.hdr(host)]
       http-request set-header X-Forwarded-Proto https
       http-request set-header X-Original-Method %[method]

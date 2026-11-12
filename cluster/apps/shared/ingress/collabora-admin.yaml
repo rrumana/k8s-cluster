@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: collabora-admin
+  namespace: productivity
+spec:
+  type: ExternalName
+  externalName: collabora.productivity.svc.cluster.local
+  ports:
+    - name: http
+      port: 9980
+      targetPort: 9980
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: collabora-admin
+  namespace: productivity
+  annotations:
+    haproxy-ingress.github.io/backend-protocol: http
+    haproxy-ingress.github.io/ssl-redirect: 'true'
+    haproxy-ingress.github.io/timeout-client: 600s
+    haproxy-ingress.github.io/timeout-server: 600s
+    haproxy-ingress.github.io/allowlist-source-range: 173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32,192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,100.64.0.0/10
+    haproxy-ingress.github.io/auth-url: svc://productivity/admin-authentik-forward-auth:80/outpost.goauthentik.io/auth/nginx
+    haproxy-ingress.github.io/auth-signin: https://collabora-admin.rcrumana.xyz/outpost.goauthentik.io/start?rd=%[url]
+    haproxy-ingress.github.io/auth-method: GET
+    haproxy-ingress.github.io/auth-headers-request: cookie,x-forwarded-host,x-forwarded-proto,x-original-url,x-original-method,user-agent,accept
+    haproxy-ingress.github.io/auth-headers-succeed: x-authentik-username,x-authentik-groups,x-authentik-entitlements,x-authentik-email,x-authentik-name,x-authentik-uid,x-authentik-meta-app,x-authentik-meta-provider,x-authentik-meta-outpost,x-authentik-meta-version
+    haproxy-ingress.github.io/config-backend-early: |
+      http-request deny deny_status 400 if { path,url_dec -m reg '(^|/)[.][.]?(/|$)' }
+      http-request set-header X-Forwarded-Host %[req.hdr(host)]
+      http-request set-header X-Forwarded-Proto https
+      http-request set-header X-Original-Method %[method]
+      http-request set-header X-Original-URL https://%[req.hdr(host)]%[url]
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  labels:
+    security.rcrumana.xyz/exposure: public
+    security.rcrumana.xyz/public-approved: 'true'
+    security.rcrumana.xyz/public-edge: cloudflare
+spec:
+  ingressClassName: haproxy
+  tls:
+    - hosts:
+        - collabora-admin.rcrumana.xyz
+      secretName: collabora-admin-rcrumana-xyz-tls
+  rules:
+    - host: collabora-admin.rcrumana.xyz
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: collabora-admin
+                port:
+                  number: 9980

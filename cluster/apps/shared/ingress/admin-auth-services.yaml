@@ -1,5 +1,5 @@
-# Keep private callbacks separate from public outpost backends. Auth checks
-# also need their own backend to avoid HTTPS redirects on internal requests.
+# Callback routes and auth checks need separate backends so that HTTPS
+# redirects on browser requests cannot affect internal authentication checks.
 apiVersion: v1
 kind: Service
 metadata:
@@ -44,6 +44,32 @@ kind: Service
 metadata:
   name: admin-authentik-outpost
   namespace: media
+spec:
+  type: ExternalName
+  externalName: authentik-server.identity.svc.cluster.local
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: admin-authentik-forward-auth
+  namespace: other
+spec:
+  type: ExternalName
+  externalName: authentik-server.identity.svc.cluster.local
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: admin-authentik-outpost
+  namespace: other
 spec:
   type: ExternalName
   externalName: authentik-server.identity.svc.cluster.local

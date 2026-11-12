@@ -24,6 +24,11 @@ INGRESS_PATH = "cluster/apps/shared/ingress"
 BLUEPRINT_PATH = ROOT / "cluster/apps/identity/authentik/blueprints-configmap.yaml"
 PRIVATE_ALLOWLIST = "192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,100.64.0.0/10"
 ADMIN_UUID = "c582b58e-fc7d-446e-9a18-7c75d97c8801"
+CLOUDFLARE_ADMINS = {"homepage", "unifi", "opnsense-proxy", "collabora-admin"}
+EXPOSURE_POLICY = ROOT / "cluster/platform/ingress/haproxy/ingress-classes/ingress-exposure-policy.yaml"
+CLOUDFLARE_ALLOWLIST = next(variable["expression"].strip().strip("'")
+    for variable in next(yaml.safe_load_all(EXPOSURE_POLICY.read_text()))["spec"]["variables"]
+    if variable["name"] == "cloudflareAllowlist")
 
 ADMIN_INGRESSES = {
     "homepage": ("productivity", "dash.rcrumana.xyz", "dash-rcrumana-xyz-tls"),
@@ -32,6 +37,10 @@ ADMIN_INGRESSES = {
     "sonarr": ("media", "sonarr.rcrumana.xyz", "sonarr-rcrumana-xyz-tls"),
     "lidarr": ("media", "lidarr.rcrumana.xyz", "lidarr-rcrumana-xyz-tls"),
     "prowlarr": ("media", "prowlarr.rcrumana.xyz", "prowlarr-rcrumana-xyz-tls"),
+    "unifi": ("productivity", "unifi.rcrumana.xyz", "unifi-rcrumana-xyz-tls"),
+    "opnsense-proxy": ("other", "router.rcrumana.xyz", "router-rcrumana-xyz-tls"),
+    "plex": ("media", "plex.rcrumana.xyz", "plex-rcrumana-xyz-tls"),
+    "collabora-admin": ("productivity", "collabora-admin.rcrumana.xyz", "collabora-admin-rcrumana-xyz-tls"),
 }
 
 
@@ -136,9 +145,12 @@ class AdminForwardAuthContracts(unittest.TestCase):
                 annotations = ingress["metadata"]["annotations"]
                 self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/exposure"], "public")
                 self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/public-approved"], "true")
-                self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/public-edge"], "direct")
+                self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/public-edge"], "cloudflare" if name in CLOUDFLARE_ADMINS else "direct")
                 self.assertEqual(ingress["spec"]["ingressClassName"], "haproxy")
-                self.assertNotIn("haproxy-ingress.github.io/allowlist-source-range", annotations)
+                if name in CLOUDFLARE_ADMINS:
+                    self.assertEqual(annotations["haproxy-ingress.github.io/allowlist-source-range"], CLOUDFLARE_ALLOWLIST)
+                else:
+                    self.assertNotIn("haproxy-ingress.github.io/allowlist-source-range", annotations)
                 self.assertEqual(
                     annotations["haproxy-ingress.github.io/auth-url"],
                     f"svc://{namespace}/admin-authentik-forward-auth:80/outpost.goauthentik.io/auth/nginx",
@@ -204,7 +216,10 @@ class AdminForwardAuthContracts(unittest.TestCase):
                 annotations = callback["metadata"]["annotations"]
                 self.assertEqual(callback["metadata"]["labels"]["security.rcrumana.xyz/exposure"], "public")
                 self.assertEqual(callback["spec"]["ingressClassName"], "haproxy")
-                self.assertNotIn("haproxy-ingress.github.io/allowlist-source-range", annotations)
+                if name in CLOUDFLARE_ADMINS:
+                    self.assertEqual(annotations["haproxy-ingress.github.io/allowlist-source-range"], CLOUDFLARE_ALLOWLIST)
+                else:
+                    self.assertNotIn("haproxy-ingress.github.io/allowlist-source-range", annotations)
                 self.assertNotIn("haproxy-ingress.github.io/auth-url", annotations)
                 self.assertNotIn("haproxy-ingress.github.io/auth-signin", annotations)
                 self.assertEqual(callback["spec"]["tls"], [{"hosts": [host], "secretName": tls_secret}])
@@ -213,7 +228,7 @@ class AdminForwardAuthContracts(unittest.TestCase):
                 self.assertEqual(path[0]["backend"]["service"]["name"], "admin-authentik-outpost")
 
     def test_authcheck_and_callback_services_are_dedicated(self):
-        for namespace in ("productivity", "media"):
+        for namespace in ("productivity", "media", "other"):
             with self.subTest(namespace=namespace):
                 services = {
                     service["metadata"]["name"]: service
@@ -237,6 +252,7 @@ class AdminForwardAuthContracts(unittest.TestCase):
             "sonarr-provider",
             "lidarr-provider",
             "prowlarr-provider",
+            "unifi-provider", "opnsense-provider", "plex-provider", "collabora-admin-provider",
         }
         actual_provider_ids = {
             entry.get("id")
@@ -256,7 +272,7 @@ class AdminForwardAuthContracts(unittest.TestCase):
 
     def test_every_admin_application_enforces_the_uuid_policy(self):
         for name, (_, host, _) in ADMIN_INGRESSES.items():
-            slug = "homepage-admin" if name == "homepage" else name
+            slug = {"homepage": "homepage-admin", "opnsense-proxy": "opnsense"}.get(name, name)
             with self.subTest(application=slug):
                 app = next(e for e in self.identity if e.get("id") == f"{slug}-application")
                 self.assertEqual(app["attrs"]["policy_engine_mode"], "all")
@@ -325,6 +341,47 @@ class AdminForwardAuthContracts(unittest.TestCase):
         vaultwarden = yaml.safe_load((ROOT / "cluster/apps/productivity/vaultwarden/deployment.yaml").read_text())
         env = vaultwarden["spec"]["template"]["spec"]["containers"][0]["env"]
         self.assertEqual(next(entry["value"] for entry in env if entry["name"] == "SSO_ENABLED"), "false")
+
+    def test_native_api_exceptions_keep_their_browser_gates(self):
+        for name, namespace, browser_name, paths in (
+            ("qbit", "media", "qbit", ["/api/v2"]),
+            ("prowlarr", "media", "prowlarr", ["/api"]),
+            ("unifi", "productivity", "unifi", ["/api", "/proxy/network/api", "/proxy/network/v2/api", "/proxy/network/integration"]),
+            ("opnsense", "other", "opnsense-proxy", ["/api"]),
+            ("plex", "media", "plex", ["/"]),
+        ):
+            with self.subTest(application=name):
+                api = named(self.documents, "Ingress", f"{name}-api", namespace)
+                browser = named(self.documents, "Ingress", browser_name, namespace)
+                annotations = api["metadata"]["annotations"]
+                self.assertNotIn("haproxy-ingress.github.io/auth-url", annotations)
+                self.assertNotIn("haproxy-ingress.github.io/auth-signin", annotations)
+                self.assertEqual(api["spec"]["tls"], browser["spec"]["tls"])
+                self.assertEqual(api["metadata"]["labels"], browser["metadata"]["labels"])
+                self.assertEqual([p["path"] for p in api["spec"]["rules"][0]["http"]["paths"]], paths)
+                self.assertTrue(all(p["pathType"] == "Prefix" for p in api["spec"]["rules"][0]["http"]["paths"]))
+                # Backend-scoped traversal guards must also cover native paths.
+                browser_service = browser["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]
+                for path in api["spec"]["rules"][0]["http"]["paths"]:
+                    self.assertEqual(path["backend"]["service"], browser_service)
+                snippet = browser["metadata"]["annotations"]["haproxy-ingress.github.io/config-backend-early"]
+                self.assertIn("path,url_dec -m reg '(^|/)[.][.]?(/|$)'", snippet)
+        plex = named(self.documents, "Ingress", "plex", "media")
+        self.assertEqual(plex["spec"]["rules"][0]["http"]["paths"][0]["path"], "/web")
+        self.assertIn("plex_web_decoded !plex_web_canonical", plex["metadata"]["annotations"]["haproxy-ingress.github.io/config-backend-early"])
+
+    def test_native_sso_routes_use_the_declared_public_edge(self):
+        for name, namespace, edge in (("argocd", "argocd", "direct"), ("grafana", "monitoring", "cloudflare"), ("ceph-dashboard", "rook-ceph", "cloudflare")):
+            with self.subTest(application=name):
+                ingress = named(self.documents, "Ingress", name, namespace)
+                self.assertEqual(ingress["spec"]["ingressClassName"], "haproxy")
+                self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/public-approved"], "true")
+                self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/public-edge"], edge)
+                self.assertNotIn("haproxy-ingress.github.io/auth-url", ingress["metadata"]["annotations"])
+                if edge == "cloudflare":
+                    self.assertEqual(ingress["metadata"]["annotations"]["haproxy-ingress.github.io/allowlist-source-range"], CLOUDFLARE_ALLOWLIST)
+                else:
+                    self.assertNotIn("haproxy-ingress.github.io/allowlist-source-range", ingress["metadata"]["annotations"])
 
     def test_homepage_ui_cannot_bypass_haproxy_from_other_workloads(self):
         documents = render("cluster/apps/productivity/homepage")

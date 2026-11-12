@@ -125,6 +125,16 @@ spec:
               request.namespace == 'ai' &&
               object.metadata.name == 'openwebui'
             ) || (
+              request.namespace == 'argocd' && object.metadata.name == 'argocd'
+            ) || (
+              request.namespace == 'monitoring' && object.metadata.name == 'grafana'
+            ) || (
+              request.namespace == 'harbor' && object.metadata.name == 'harbor-ingress'
+            ) || (
+              request.namespace == 'rook-ceph' && object.metadata.name == 'ceph-dashboard'
+            ) || (
+              request.namespace == 'development' && object.metadata.name == 'gitea'
+            ) || (
               request.namespace == 'kagent' &&
               object.metadata.name == 'kagent-admin'
             )

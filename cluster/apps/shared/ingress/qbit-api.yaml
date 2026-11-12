@@ -1,0 +1,31 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: qbit-api
+  namespace: media
+  annotations:
+    haproxy-ingress.github.io/backend-protocol: http
+    haproxy-ingress.github.io/ssl-redirect: 'true'
+    haproxy-ingress.github.io/timeout-client: 600s
+    haproxy-ingress.github.io/timeout-server: 600s
+  labels:
+    security.rcrumana.xyz/exposure: public
+    security.rcrumana.xyz/public-approved: 'true'
+    security.rcrumana.xyz/public-edge: direct
+spec:
+  ingressClassName: haproxy
+  tls:
+    - hosts:
+        - qbit.rcrumana.xyz
+      secretName: qbit-rcrumana-xyz-tls
+  rules:
+    - host: qbit.rcrumana.xyz
+      http:
+        paths:
+          - path: /api/v2
+            pathType: Prefix
+            backend:
+              service:
+                name: qbit
+                port:
+                  number: 80

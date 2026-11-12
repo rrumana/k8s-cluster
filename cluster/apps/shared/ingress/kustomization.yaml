@@ -9,6 +9,7 @@ resources:
   - ceph-dashboard.yaml
   - ceph-rgw-backups.yaml
   - collabora.yaml
+  - collabora-admin.yaml
   - grafana.yaml
   - homepage.yaml
   - homepage-client.yaml
@@ -25,13 +26,17 @@ resources:
   - lidarr.yaml
   - lidarr-api.yaml
   - plex.yaml
+  - plex-api.yaml
   - prowlarr.yaml
+  - prowlarr-api.yaml
   - qbit.yaml
+  - qbit-api.yaml
   - radarr.yaml
   - radarr-api.yaml
   - sonarr.yaml
   - sonarr-api.yaml
   - unifi.yaml
+  - unifi-api.yaml
   - uptime-kuma.yaml
   - uptime-kuma-auth.yaml
   - vaultwarden.yaml
@@ -39,3 +44,4 @@ resources:
   - portfolio.yaml
   - portfolio-staging.yaml
   - opnsense.yaml
+  - opnsense-api.yaml
