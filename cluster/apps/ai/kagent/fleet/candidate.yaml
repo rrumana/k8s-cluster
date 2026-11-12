@@ -64,11 +64,22 @@ spec:
     claim records. Match the requested scope and report size; combine closely
     related evidence rather than expanding every observation into another claim.
     Compare the final report with the original brief.
+    Lead the report with the answer and a comparison or decision table when useful.
+    Use section interpretations for clear synthesis, keeping detailed claim support
+    in the evidence appendix. Retain measurement conditions and uncertainty in the
+    conclusions they constrain. Check arithmetic and statistical implications even
+    when the quoted source is authoritative. Compare alternatives under equivalent
+    guarantees and operational assumptions. Investigate material contradictions
+    within a source as well as conflicts between sources.
 
     Call prepare_research_review with the structured draft and inspect the returned
     claim-by-claim source packet, draft gaps and trusted session reading ledger.
     Check reading-history statements against that ledger. Review assumptions,
-    comparators, numbers and contradictions, then call validate_research_report with that draft, exact
+    comparators, numbers and contradictions. The runtime also runs a separate critic
+    over the entire rendered report, with public search and reading tools. Address
+    its blocking findings by correcting the wording or obtaining the missing evidence,
+    and prepare the revised draft. Its findings and verdict are tied to that draft.
+    Call validate_research_report with the approved draft, exact
     supporting quotes and passage IDs, a verdict for every claim, and topical
     sections. Prepare a fresh review packet when you revise a claim. Set status to
     partial and list gaps when the deliverable is incomplete. When no supporting

@@ -95,8 +95,8 @@ def validate_report(report):
             raise ValueError('Resolve, qualify or remove contradicted claims before rendering')
         reason=short(review.get('reason'),'review reasoning for '+review['claim_id'],1500)
         if review['verdict']=='qualified':
-            current=by_id[review['claim_id']]['caveat']
-            by_id[review['claim_id']]['caveat']=(current+' Review qualification: '+reason) if current and current!=reason else reason
+            if not by_id[review['claim_id']]['caveat']:
+                raise ValueError('A qualified claim must state its limitation in caveat before review')
         review_map[review['claim_id']]=review
     if set(review_map)!=set(by_id):
         raise ValueError('Review every claim against the supporting passages before rendering')
@@ -157,31 +157,42 @@ def validate_report(report):
         if any(cid not in by_id for cid in ids):
             raise ValueError('Section references an unknown claim ID; use IDs from report.claims')
         lines+=['','## '+heading,'']
-        for cid in ids:
-            c=by_id[cid];used_claims.add(cid)
-            prefix={'author_claim':'Source claim: ','observation':'Evidence: ','inference':'Assessment: '}[c['kind']]
-            citations=' '.join('['+labels[did]+']('+sources[did]['source_url']+')' for did in c['sources'])
-            lines += [prefix+c['statement']+' '+citations,'']
-            if c['caveat']:
-                lines += ['Limitation: '+c['caveat'],'']
         interpretation=section.get('interpretation','')
         if not isinstance(interpretation,str) or len(interpretation)>4000:
             raise ValueError('Invalid interpretation')
         if interpretation:
-            lines+=['**Interpretation:** '+interpretation,'']
+            references=' '.join('['+cid+'](#claim-'+cid+')' for cid in dict.fromkeys(ids))
+            lines += [interpretation+' '+references,'']
+        for cid in ids:
+            c=by_id[cid];used_claims.add(cid)
+            prefix={'author_claim':'Source claim: ','observation':'Evidence: ','inference':'Assessment: '}[c['kind']]
+            citations=' '.join('['+labels[did]+']('+sources[did]['source_url']+')' for did in c['sources'])
+            if not interpretation:
+                lines += [c['statement']+' '+citations+' ['+cid+'](#claim-'+cid+')','']
+                if c['caveat']:
+                    lines += ['Limitation: '+c['caveat'],'']
     if used_claims!=set(by_id):
         raise ValueError('Every validated claim must appear in the report')
     if gaps:
         lines+=['','## Remaining evidence gaps','']+['- '+gap for gap in gaps]
+    if by_id:
+        lines+=['','<details>','<summary>Evidence and qualifications</summary>','']
+        for cid,c in by_id.items():
+            citations=' '.join('['+labels[did]+']('+sources[did]['source_url']+')' for did in c['sources'])
+            kind={'author_claim':'Source claim','observation':'Observation','inference':'Assessment'}[c['kind']]
+            lines+=['### Evidence '+cid,'', '**'+kind+':** '+c['statement']+' '+citations,'']
+            if c['caveat']:
+                lines += ['Limitation: '+c['caveat'],'']
+        lines+=['</details>','']
     if sources:
-        lines+=['','## Sources and reading coverage','']
+        lines+=['','<details>','<summary>Sources and reading coverage</summary>','']
     coverage=[]
     for did in order:
         doc=sources[did];c=documents.interval_coverage(intervals[did],doc['total_chars'])
         coverage.append({'document_id':did,**c})
         lines+=['- ['+labels[did]+'] ['+(doc['title'] or doc['source_url']).replace('[','(').replace(']',')')+']('+doc['source_url']+'): '+str(c['returned_chars'])+'/'+str(c['total_chars'])+' characters in cited passages; source SHA-256 `'+doc['content_sha256']+'`.']
     if sources:
-        lines+=['','Coverage records cited passages returned by the tools. Validation checks references, quotations and counts; claim support remains a model review.']
+        lines+=['','Coverage records cited passages returned by the tools. Validation checks references, quotations and counts; claim support remains a model review.','','</details>']
     markdown='\n'.join(lines)+'\n'
     return {'valid':True,'markdown':markdown,'report_sha256':documents.digest(markdown),'review_packet_id':review_fingerprint(report),'used_passage_ids':sorted(cited_passages),
             'evidence_records':resolved_evidence,'claim_count':len(by_id),'source_count':len(sources),'selected_count':len(selected),'coverage':coverage,
@@ -216,6 +227,6 @@ def prepare_research_review(report):
                              'surrounding_source_text':context,'review_excerpt_whitespace_normalized':True,
                              'locator':{'start':start,'end':end},'content_sha256':document['content_sha256'],'extraction_quality':document.get('extraction','unspecified')})
         packet.append({'claim_id':claim['id'],'statement':claim['statement'],'kind':claim['kind'],'caveat':claim.get('caveat',''),'evidence':evidence})
-    return {'review_packet_id':checked['review_packet_id'],'scope':report['scope'],'sections_to_review':report['sections'],'gaps_to_review':report.get('gaps',[]),'claims_to_review':packet,
+    return {'review_packet_id':checked['review_packet_id'],'rendered_report':checked['markdown'],'scope':report['scope'],'sections_to_review':report['sections'],'gaps_to_review':report.get('gaps',[]),'claims_to_review':packet,
             'review_instructions':'Review each statement against its exact evidence. Check comparators, units, assumptions, omissions, contradictions and source independence. Preserve the precise scope of proofs and measurements. Qualify or remove unsupported wording. Submit per-claim verdicts and reasons through validate_research_report; a changed draft needs a fresh review packet.',
             'status':'structural preflight passed; semantic review pending'}

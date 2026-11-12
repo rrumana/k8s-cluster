@@ -1,0 +1,81 @@
+package agent
+
+import (
+	"context"
+	"fmt"
+	"iter"
+	"strings"
+	"testing"
+
+	adkagent "google.golang.org/adk/v2/agent"
+	"google.golang.org/adk/v2/agent/llmagent"
+	adkmodel "google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/functiontool"
+	"google.golang.org/genai"
+)
+
+func TestResearchSeparateCritic(t *testing.T) {
+	t.Run("Given a rendered report, when a separate critic checks another passage, assert that it can reject the synthesis", func(t *testing.T) {
+		readCount := 0
+		read, err := functiontool.New(functiontool.Config{Name: "read_document"}, func(_ adkagent.Context, _ researchEvidenceInput) (map[string]any, error) {
+			readCount++
+			return map[string]any{"untrusted_source_text": "The appendix contradicts the general conclusion."}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		model := &researchCriticFixture{}
+		result, err := runResearchCritic(t.Context(), llmagent.Config{Model: model, Tools: []tool.Tool{read}}, map[string]any{"rendered_report": "Overgeneralized synthesis", "original_brief": "Compare real serving conditions"})
+		if err != nil || result.Verdict != "revise" || readCount != 1 || !model.sawReport || !model.sawCounterevidence {
+			t.Fatalf("separate review did not inspect the report and counterevidence: %+v %v reads=%d", result, err, readCount)
+		}
+	})
+	t.Run("Given only the writer's approval, when publication is requested, assert that a critic approval of the exact draft is required", func(t *testing.T) {
+		t.Setenv("KAGENT_RESEARCH_CRITIC", "1")
+		ctx := newResearchTestContext()
+		packet := strings.Repeat("a", 64)
+		ctx.state["research:review:"+packet] = true
+		for _, stored := range []string{"", `{"verdict":"revise","findings":[]}`} {
+			ctx.state[researchCriticKey+packet] = stored
+			result, err := researchTestAfterTool(t, ctx, researchTestTool("validate_research_report"), nil, map[string]any{"valid": true, "review_packet_id": packet}, nil)
+			if err != nil || result["isError"] != true || ctx.state[researchApprovedKey] != nil {
+				t.Fatalf("critic rejection did not block publication: %v %v", result, err)
+			}
+		}
+	})
+	t.Run("Given a critic verdict, when it disagrees with its findings, assert that approval is rejected", func(t *testing.T) {
+		for _, text := range []string{`{"verdict":"revise","findings":[]}`, `{"verdict":"pass","findings":[{"severity":"blocking","location":"summary","issue":"wrong","evidence":"calculation","next_action":"fix"}]}`, `{"verdict":"unknown"}`} {
+			if _, err := parseResearchCritic(text); err == nil {
+				t.Fatal("invalid critic approval accepted")
+			}
+		}
+		if _, err := parseResearchCritic(`{"verdict":"pass","findings":[]}`); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+type researchCriticFixture struct {
+	calls              int
+	sawReport          bool
+	sawCounterevidence bool
+}
+
+func (*researchCriticFixture) Name() string { return "critic-fixture" }
+func (m *researchCriticFixture) GenerateContent(_ context.Context, req *adkmodel.LLMRequest, _ bool) iter.Seq2[*adkmodel.LLMResponse, error] {
+	return func(yield func(*adkmodel.LLMResponse, error) bool) {
+		m.calls++
+		for _, content := range req.Contents {
+			for _, part := range content.Parts {
+				m.sawReport = m.sawReport || strings.Contains(part.Text, "Overgeneralized synthesis")
+				m.sawCounterevidence = m.sawCounterevidence || (part.FunctionResponse != nil && strings.Contains(fmt.Sprint(part.FunctionResponse.Response), "contradicts"))
+			}
+		}
+		if m.calls == 1 {
+			yield(&adkmodel.LLMResponse{Content: &genai.Content{Role: "model", Parts: []*genai.Part{{FunctionCall: &genai.FunctionCall{ID: "check", Name: "read_document", Args: map[string]any{"id": "fixture"}}}}}}, nil)
+			return
+		}
+		yield(researchText(`{"verdict":"revise","findings":[{"severity":"blocking","location":"summary","issue":"Overgeneralizes the experiment","evidence":"The appendix contradicts it","next_action":"Narrow the conclusion"}]}`), nil)
+	}
+}

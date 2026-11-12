@@ -1,45 +1,37 @@
 diff --git a/go/adk/pkg/agent/agent.go b/go/adk/pkg/agent/agent.go
-index b5363b6..2969127 100644
+index b5363b6..a33851d 100644
 --- a/go/adk/pkg/agent/agent.go
 +++ b/go/adk/pkg/agent/agent.go
 @@ -175,6 +175,9 @@ func createGoogleADKAgent(ctx context.Context, agentConfig *configv1.ADKAgentCon
  			makeOnToolErrorCallback(log),
  		},
  	}
-+	if os.Getenv("KAGENT_RESEARCH_REPORT_GATE") == "1" {
++	if researchReportGate.Get() {
 +		attachResearchGate(&llmAgentConfig)
 +	}
  	if agentConfig.Output != nil {
  		llmAgentConfig.OutputSchema, err = adkoutputschema.ToGenAISchema(agentConfig.Output.JsonSchema)
  		if err != nil {
 diff --git a/go/adk/pkg/agent/compaction.go b/go/adk/pkg/agent/compaction.go
-index 0ed842c..3ca7855 100644
+index 0ed842c..fb12d6c 100644
 --- a/go/adk/pkg/agent/compaction.go
 +++ b/go/adk/pkg/agent/compaction.go
-@@ -3,6 +3,7 @@ package agent
- import (
- 	"context"
- 	"fmt"
-+	"os"
- 	"time"
- 
- 	"google.golang.org/adk/v2/session/compaction"
-@@ -54,6 +55,9 @@ func CompactionConfig(ctx context.Context, agentConfig *configv1.ADKAgentConfig)
+@@ -54,6 +54,9 @@ func CompactionConfig(ctx context.Context, agentConfig *configv1.ADKAgentConfig)
  	if err != nil {
  		return nil, err
  	}
-+	if os.Getenv("KAGENT_RESEARCH_REPORT_GATE") == "1" {
++	if researchReportGate.Get() {
 +		summarizer = observeResearchCompaction(summarizer)
 +	}
  	cfg.Summarizer = summarizer
  
  	log.InfoContext(ctx, "context compaction enabled",
-@@ -122,11 +126,15 @@ func compactionSummarizer(ctx context.Context, settings *configv1.ADKCompression
+@@ -122,11 +125,15 @@ func compactionSummarizer(ctx context.Context, settings *configv1.ADKCompression
  	if err != nil {
  		return nil, fmt.Errorf("failed to create context compaction summarizer model: %w", err)
  	}
 +	timeout := summarizerTimeout
-+	if os.Getenv("KAGENT_RESEARCH_REPORT_GATE") == "1" {
++	if researchReportGate.Get() {
 +		timeout = 180 * time.Second
 +	}
  	summarizer, err := compaction.NewLLMSummarizer(compaction.LLMSummarizerConfig{

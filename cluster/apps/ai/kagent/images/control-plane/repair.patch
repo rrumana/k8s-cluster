@@ -1,0 +1,406 @@
+diff --git a/go/core/internal/service/session/crash_reconciliation.go b/go/core/internal/service/session/crash_reconciliation.go
+new file mode 100644
+index 0000000..3649b91
+--- /dev/null
++++ b/go/core/internal/service/session/crash_reconciliation.go
+@@ -0,0 +1,64 @@
++package session
++
++import (
++	"context"
++	"errors"
++	"time"
++
++	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
++	"github.com/kagent-dev/kagent/go/core/internal/database"
++	"github.com/kagent-dev/kagent/go/pkg/logging"
++)
++
++// A lost worker can no longer publish its task's terminal event. Reuse the
++// fenced crash-recovery workflow to settle abandoned tasks and restore the last
++// durable snapshot. It never replays the interrupted user request. Reads stay
++// read-only, and network errors never establish that an Actor crashed.
++func (w *ActorWorkflow) reconcileCrashedSessions(ctx context.Context) {
++	for ctx.Err() == nil {
++		for after := ""; ctx.Err() == nil; {
++			scanCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
++			sessions, err := w.store.ListSessions(scanCtx, database.SessionQuery{AllUsers: true, AfterID: after, Limit: 100})
++			cancel()
++			if err != nil {
++				logging.FromContext(ctx).ErrorContext(ctx, "list crash recovery candidates", "error", err)
++				break
++			}
++			for _, session := range sessions {
++				w.reconcileCrashedSession(ctx, session)
++			}
++			if len(sessions) < 100 {
++				break
++			}
++			after = sessions[len(sessions)-1].Id
++		}
++		select {
++		case <-ctx.Done():
++			return
++		case <-time.After(w.recoveryInterval):
++		}
++	}
++}
++
++func (w *ActorWorkflow) reconcileCrashedSession(ctx context.Context, session *apiv1.Session) {
++	if !lifecycleIdle(session) && !database.CrashRecoveryAdmitted(session) {
++		return
++	}
++	bounded, cancel := context.WithTimeout(ctx, 2*time.Minute)
++	defer cancel()
++	if !database.CrashRecoveryAdmitted(session) {
++		observation, err := w.observeCrash(bounded, session)
++		if err != nil {
++			if !errors.Is(err, database.ErrNotFound) && ctx.Err() == nil {
++				logging.FromContext(ctx).ErrorContext(ctx, "observe session runtime", "session_id", session.Id, "error", err)
++			}
++			return
++		}
++		if !observation.crashed() {
++			return
++		}
++	}
++	if _, err := w.Revert(bounded, session); err != nil && ctx.Err() == nil {
++		logging.FromContext(ctx).ErrorContext(ctx, "recover crashed session", "session_id", session.Id, "error", err)
++	}
++}
+diff --git a/go/core/internal/service/session/crash_reconciliation_test.go b/go/core/internal/service/session/crash_reconciliation_test.go
+new file mode 100644
+index 0000000..7a06bfd
+--- /dev/null
++++ b/go/core/internal/service/session/crash_reconciliation_test.go
+@@ -0,0 +1,35 @@
++package session
++
++import (
++	"testing"
++	"time"
++
++	"github.com/a2aproject/a2a-go/v2/a2a"
++	"github.com/stretchr/testify/require"
++
++	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
++)
++
++func TestBackgroundCrashRecoverySettlesAbandonedTask(t *testing.T) {
++	t.Run("Given a lost worker and a working task, when reconciliation scans sessions, assert that the saved conversation becomes ready and the interrupted task fails once", func(t *testing.T) {
++		t.Setenv("KAGENT_CRASH_RECONCILIATION", "1")
++		store, actors, session, task, _ := crashedTurnFixture(t)
++		workflow := NewActorWorkflow(store, actors, make(chan struct{}, 1), time.Second)
++		startQuiescenceWorker(t, workflow)
++		require.Eventually(t, func() bool {
++			current, err := store.GetSessionTask(t.Context(), session.Id, string(task.ID), nil)
++			return err == nil && current.Status.State == a2a.TaskStateFailed
++		}, 5*time.Second, 10*time.Millisecond)
++		recovered, err := store.GetSessionByID(t.Context(), session.Id)
++		require.NoError(t, err)
++		require.Equal(t, apiv1.RuntimeState_RUNTIME_STATE_READY, recovered.State)
++		interrupted, version, err := store.GetVersionedSessionTask(t.Context(), session.Id, string(task.ID))
++		require.NoError(t, err)
++		require.Equal(t, a2a.TaskStateFailed, interrupted.Status.State)
++		workflow.reconcileCrashedSession(t.Context(), recovered)
++		again, nextVersion, err := store.GetVersionedSessionTask(t.Context(), session.Id, string(task.ID))
++		require.NoError(t, err)
++		require.Equal(t, version, nextVersion)
++		require.Equal(t, a2a.TaskStateFailed, again.Status.State)
++	})
++}
+diff --git a/go/core/internal/service/session/quiescence.go b/go/core/internal/service/session/quiescence.go
+index 283e70c..4a2eaee 100644
+--- a/go/core/internal/service/session/quiescence.go
++++ b/go/core/internal/service/session/quiescence.go
+@@ -9,9 +9,12 @@ import (
+ 	"sigs.k8s.io/controller-runtime/pkg/manager"
+ 
+ 	"github.com/kagent-dev/kagent/go/core/internal/database"
++	"github.com/kagent-dev/kagent/go/core/pkg/env"
+ 	"github.com/kagent-dev/kagent/go/pkg/logging"
+ )
+ 
++var crashReconciliation = env.RegisterBoolVar("KAGENT_CRASH_RECONCILIATION", false, "Restore confirmed crashed conversations without replaying interrupted requests.", env.ComponentController)
++
+ var _ manager.Runnable = (*ActorWorkflow)(nil)
+ var _ manager.LeaderElectionRunnable = (*ActorWorkflow)(nil)
+ 
+@@ -33,6 +36,9 @@ func (w *ActorWorkflow) wakeQuiescence() {
+ // Workers drain claims with bounded concurrency; task reads never wait for them.
+ func (w *ActorWorkflow) Start(ctx context.Context) error {
+ 	var workers sync.WaitGroup
++	if crashReconciliation.Get() {
++		workers.Go(func() { w.reconcileCrashedSessions(ctx) })
++	}
+ 	for range 4 {
+ 		workers.Go(func() {
+ 			timer := time.NewTimer(w.recoveryInterval)
+diff --git a/go/core/internal/service/session/workflow.go b/go/core/internal/service/session/workflow.go
+index 14e3c61..2733d9a 100644
+--- a/go/core/internal/service/session/workflow.go
++++ b/go/core/internal/service/session/workflow.go
+@@ -15,6 +15,7 @@ import (
+ )
+ 
+ type workflowStore interface {
++	ListSessions(context.Context, database.SessionQuery) ([]*apiv1.Session, error)
+ 	GetSessionGeneration(context.Context, string) (*database.SessionGeneration, error)
+ 	BeginCrashedSessionRecovery(context.Context, *database.SessionGeneration, database.SessionTaskSnapshot) (*database.SessionOperation, error)
+ 	ClaimSessionQuiescence(context.Context) (*database.SessionQuiescence, error)
+diff --git a/ui/src/api/client.ts b/ui/src/api/client.ts
+index f74108d..1251949 100644
+--- a/ui/src/api/client.ts
++++ b/ui/src/api/client.ts
+@@ -228,6 +228,8 @@ export interface AgentInstancesApi {
+    * refuse before the round trip.
+    */
+   rename(id: string, name: string): Promise<AgentInstance>;
++  /** Restore a crashed conversation's saved state without replaying its turn. */
++  revert(id: string): Promise<AgentInstance>;
+ 
+   /**
+    * Forks a conversation into a new one that starts from its current state.
+@@ -379,6 +381,7 @@ export function createApiClient(): KagentApiClient {
+         ).then((rows) => rows.sort((a, b) => a.id.localeCompare(b.id))),
+       rename: (id, name) =>
+         invoke("agentInstances.rename", { id, name }),
++      revert: (id) => invoke("agentInstances.revert", { id }),
+       get: (id, options) =>
+         invoke("agentInstances.get", { id }, options),
+       create: (input) => invoke("agentInstances.create", input),
+diff --git a/ui/src/api/grpc/operations.ts b/ui/src/api/grpc/operations.ts
+index 2ae8b2d..5c8f069 100644
+--- a/ui/src/api/grpc/operations.ts
++++ b/ui/src/api/grpc/operations.ts
+@@ -673,11 +673,21 @@ const agentInstances: Pick<
+   | "agentInstances.shares.revoke"
+   | "agentInstances.list"
+   | "agentInstances.get"
++  | "agentInstances.revert"
+   | "agentInstances.create"
+   | "agentInstances.rename"
+   | "agentInstances.fork"
+   | "agentInstances.delete"
+ > = {
++  "agentInstances.revert": async (input, options) => {
++    const name = "SessionService/RevertSession";
++    const response = await rpc(name, options.signal, () =>
++      serviceClient(SessionService).revertSession(
++        { sessionId: input.id }, call("agentInstances.revert", options),
++      ),
++    );
++    return toAgentInstance(required(response.session, name, "recovered conversation"));
++  },
+   "agentInstances.list": async (input, options) => {
+     const name = "SessionService/ListSessions";
+     const rows: AgentInstance[] = [];
+diff --git a/ui/src/api/operations.ts b/ui/src/api/operations.ts
+index 77c8238..25150a0 100644
+--- a/ui/src/api/operations.ts
++++ b/ui/src/api/operations.ts
+@@ -169,6 +169,7 @@ export interface OperationMap {
+     output: AgentInstance[];
+   };
+   "agentInstances.get": { input: AgentInstanceRef; output: AgentInstance };
++  "agentInstances.revert": { input: AgentInstanceRef; output: AgentInstance };
+ 
+   "agentInstances.create": {
+     input: {
+diff --git a/ui/src/components/chat/MarkdownMessage.test.tsx b/ui/src/components/chat/MarkdownMessage.test.tsx
+new file mode 100644
+index 0000000..1a40e29
+--- /dev/null
++++ b/ui/src/components/chat/MarkdownMessage.test.tsx
+@@ -0,0 +1,18 @@
++import { render, screen } from "@testing-library/react";
++import { ThemeProvider } from "@emotion/react";
++import { describe, expect, it } from "vitest";
++import { themeFor } from "@/theme/theme";
++import { MarkdownMessage } from "./MarkdownMessage";
++
++describe("research report appendices", () => {
++  it("renders the exact appendix wrapper as a collapsible section while keeping arbitrary HTML inert", () => {
++    const { container } = render(<ThemeProvider theme={themeFor("dark")}>
++      <MarkdownMessage>{"Finding [c1](#claim-c1).\n\n<details>\n<summary>Evidence and qualifications</summary>\n\n### Evidence c1\n\nMeasured condition. <img src=x onerror=alert(1)>\n\n</details>"}</MarkdownMessage>
++    </ThemeProvider>);
++    expect(screen.getByText("Evidence and qualifications").tagName).toBe("SUMMARY");
++    expect(container.querySelector("details")).not.toHaveAttribute("open");
++    expect(container.querySelector("#claim-c1")).toHaveTextContent("Evidence c1");
++    expect(screen.getByRole("link", { name: "c1" })).not.toHaveAttribute("target");
++    expect(container.querySelector("img")).toBeNull();
++  });
++});
+diff --git a/ui/src/components/chat/MarkdownMessage.tsx b/ui/src/components/chat/MarkdownMessage.tsx
+index 9752c10..6fccabe 100644
+--- a/ui/src/components/chat/MarkdownMessage.tsx
++++ b/ui/src/components/chat/MarkdownMessage.tsx
+@@ -22,13 +22,20 @@ import { MermaidDiagram } from "./MermaidDiagram";
+ const REMARK_PLUGINS = [remarkGfm, remarkBreaks];
+ 
+ const COMPONENTS: Components = {
++  h3(props) {
++    const { node, children, ...headingProps } = props;
++    void node;
++    const text = Array.isArray(children) ? children.join("") : String(children);
++    const claim = /^Evidence ([a-zA-Z0-9_-]+)$/.exec(text);
++    return <h3 {...headingProps} id={claim ? `claim-${claim[1]}` : undefined}>{children}</h3>;
++  },
+   a(props) {
+     const { node, ...anchorProps } = props;
+     // `node` is react-markdown's AST handle, not a DOM attribute — keep it off the
+     // anchor. Links open away from the app, and `noopener` cuts `window.opener` so
+     // the opened page cannot navigate this one.
+     void node;
+-    return <a {...anchorProps} target="_blank" rel="noopener noreferrer" />;
++    return <a {...anchorProps} target={anchorProps.href?.startsWith("#") ? undefined : "_blank"} rel="noopener noreferrer" />;
+   },
+   pre(props) {
+     const { node, children } = props;
+@@ -65,11 +72,20 @@ const COMPONENTS: Components = {
+  */
+ export function MarkdownMessage({ children }: { children: string }) {
+   const theme = useTheme();
++  // Recognize only the renderer's two exact appendix wrappers. Their contents
++  // still pass through ReactMarkdown; arbitrary source HTML remains inert text.
++  const appendix = /\n<details>\n<summary>(Evidence and qualifications|Sources and reading coverage|Session reading inventory)<\/summary>\n([\s\S]*?)\n<\/details>/g;
++  const parts: React.ReactNode[] = [];
++  let offset = 0;
++  for (const match of children.matchAll(appendix)) {
++    parts.push(<ReactMarkdown key={`text-${offset}`} remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>{children.slice(offset, match.index)}</ReactMarkdown>);
++    parts.push(<details key={`appendix-${match.index}`}><summary>{match[1]}</summary><ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>{match[2]}</ReactMarkdown></details>);
++    offset = match.index! + match[0].length;
++  }
++  parts.push(<ReactMarkdown key={`tail-${offset}`} remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>{children.slice(offset)}</ReactMarkdown>);
+   return (
+     <div css={markdownStyles(theme)}>
+-      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>
+-        {children}
+-      </ReactMarkdown>
++      {parts}
+     </div>
+   );
+ }
+diff --git a/ui/src/components/chat/lifecycleReading.test.ts b/ui/src/components/chat/lifecycleReading.test.ts
+index 34bcb12..9d83698 100644
+--- a/ui/src/components/chat/lifecycleReading.test.ts
++++ b/ui/src/components/chat/lifecycleReading.test.ts
+@@ -30,6 +30,11 @@ function instance(overrides: Partial<AgentInstance> = {}): AgentInstance {
+ }
+ 
+ describe("lifecycleReading", () => {
++  it("shows confirmed worker recovery ahead of a stale working task", () => {
++    const reading = lifecycleReading(instance({state:"failed", operation:"revert", failure:{reason:"RuntimeCrashed"}}), "working");
++    expect(reading.summary).toBe("Recovering the saved conversation");
++    expect(reading.active).toBe("resuming");
++  });
+   it("reads resuming from the operation the controller has claimed", () => {
+     const reading = lifecycleReading(instance({ operation: "resume" }), "idle");
+     expect(reading.active).toBe("resuming");
+diff --git a/ui/src/components/chat/lifecycleReading.ts b/ui/src/components/chat/lifecycleReading.ts
+index 35f835f..b046a16 100644
+--- a/ui/src/components/chat/lifecycleReading.ts
++++ b/ui/src/components/chat/lifecycleReading.ts
+@@ -60,6 +60,21 @@ export function lifecycleReading(
+     };
+   }
+ 
++  if (instance.operation === "revert" || instance.failure?.reason === "RuntimeCrashed") {
++    return {
++      summary: "Recovering the saved conversation",
++      source: "The worker stopped. The interrupted request will not be replayed; continue after recovery finishes.",
++      ...(instance.operation === "revert" ? { active: "resuming" as const } : {}),
++    };
++  }
++
++  if (instance.state === "failed") {
++    return {
++      summary: "Failed",
++      source: instance.failure?.message || "The runtime reports a failure.",
++    };
++  }
++
+   if (instance.operation === "suspend") {
+     return {
+       active: "suspending",
+@@ -130,14 +145,6 @@ export function lifecycleReading(
+     };
+   }
+ 
+-  if (instance.state === "failed") {
+-    return {
+-      summary: "Failed",
+-      source:
+-        instance.failure?.message || "The conversation reports its state as failed.",
+-    };
+-  }
+-
+   if (instance.state === "ready") {
+     return {
+       // "Agent is ready" rather than "Ready", so the word has a subject. Beside a
+diff --git a/ui/src/mocks/mockBackend.test.ts b/ui/src/mocks/mockBackend.test.ts
+index 2d0cefe..437671d 100644
+--- a/ui/src/mocks/mockBackend.test.ts
++++ b/ui/src/mocks/mockBackend.test.ts
+@@ -210,6 +210,7 @@ const INPUTS = {
+     // something a reader would type.
+     name: "Renamed by the fixture suite",
+   },
++  "agentInstances.revert": { id: "6f1c9d20-1b7a-4a1e-9a3f-2c0d8e5b1a44" },
+ 
+   // Forking reads the source and writes a new row, so it races nothing above.
+   "agentInstances.fork": {
+diff --git a/ui/src/mocks/transport.ts b/ui/src/mocks/transport.ts
+index a944067..09e84c9 100644
+--- a/ui/src/mocks/transport.ts
++++ b/ui/src/mocks/transport.ts
+@@ -838,6 +838,11 @@ on(SessionService.method.getSession, (input, call) => ({
+   ),
+ }));
+ 
++on(SessionService.method.revertSession, (input, call) => {
++  const instance = instanceFor(requireInstanceId(input.sessionId), call);
++  return { session: agentInstanceMessage(instance) };
++});
++
+ on(SessionService.method.createSession, (input, call) => {
+   const namespace = requireNamespace(input.agent?.namespace ?? "");
+   if (!input.agent?.name.trim()) throw new ConnectError("an Agent is required", Code.InvalidArgument);
+diff --git a/ui/src/pages/AgentChatPage.tsx b/ui/src/pages/AgentChatPage.tsx
+index e224149..dcb38f0 100644
+--- a/ui/src/pages/AgentChatPage.tsx
++++ b/ui/src/pages/AgentChatPage.tsx
+@@ -306,6 +306,21 @@ export function AgentChatPage() {
+   // Automatic runtime quiescence leaves the conversation ready for its next turn.
+   const state = instance.data?.state;
+   const canSend = state === "ready";
++  const [isRecovering, setRecovering] = useState(false);
++  async function recoverConversation() {
++    if (!id || isRecovering) return;
++    setRecovering(true);
++    try {
++      await apiClient.agentInstances.revert(id);
++      await instance.refresh();
++      await chat.refreshTranscript();
++      toast.success("Saved conversation restored. Send Continue to resume the investigation.");
++    } catch (cause) {
++      toast.error(cause instanceof Error ? cause.message : "Recovery did not complete. Try again.");
++    } finally {
++      setRecovering(false);
++    }
++  }
+ 
+   /*
+    * Watching the instance while it is doing something.
+@@ -626,6 +641,11 @@ export function AgentChatPage() {
+               showIcon
+               data-testid="chat-not-ready"
+               title={`This conversation is ${state}, so the agent cannot answer`}
++              action={instance.data.failure?.reason === "RuntimeCrashed" ? (
++                <Button loading={isRecovering} onClick={() => void recoverConversation()}>
++                  Recover conversation
++                </Button>
++              ) : undefined}
+               description={
+                 instance.data.failure?.message ||
+                 "The agent accepts messages once this conversation is ready. You can also start another conversation."

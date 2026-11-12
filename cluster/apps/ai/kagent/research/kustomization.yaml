@@ -4,7 +4,7 @@ resources: [resources.yaml, ../document-parser]
 configMapGenerator:
 - name: kagent-research-code
   namespace: agent-research
-  files: [server.py, public_fetch.py, papers.py, documents.py, reports.py]
+  files: [server.py, public_fetch.py, papers.py, documents.py, reports.py, evidence_store.py]
 - name: kagent-search-settings
   namespace: agent-research
   files: [settings.yml]

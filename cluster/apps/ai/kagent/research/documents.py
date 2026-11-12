@@ -12,6 +12,7 @@ from urllib.parse import urlsplit, quote
 
 from public_fetch import fetch, FetchError, validate_url
 import papers
+import evidence_store
 
 STORE_BYTES = 48 * 1024 * 1024
 # Several concurrent investigations share this public cache. Keep the byte
@@ -121,6 +122,7 @@ def extract(body, content_type='text/html'):
 
 
 def remember(document):
+    evidence_store.save_document(document)
     with _lock:
         _documents[document['document_id']] = document
         _documents.move_to_end(document['document_id'])
@@ -135,7 +137,10 @@ def get(document_id):
     with _lock:
         value = _documents.get(document_id)
         if value is None:
-            raise FetchError('DOCUMENT_EXPIRED', 'Reopen the source URL, then check its returned version before continuing')
+            value = evidence_store.load_document(document_id)
+            if value is None:
+                raise FetchError('DOCUMENT_EXPIRED', 'Reopen the source URL, then check its returned version before continuing')
+            remember(value)
         _documents.move_to_end(document_id)
         return value
 
@@ -168,6 +173,7 @@ def open_document(url, _paper=None):
     if _paper:
         with _lock:
             document['paper'] = {k: _paper[k] for k in ('paper_id','canonical_id','published','updated','source_url','title','doi') if k in _paper}
+        evidence_store.save_document(document)
     return describe(document)
 
 
@@ -228,12 +234,15 @@ def read_document(document_id, section_id=None, offset=0, max_chars=12000):
         _passages.move_to_end(passage_id)
         while len(_passages) > 4096:
             _passages.popitem(last=False)
+    evidence_store.save_passage(passage_id, document_id, start, end)
     return passage
 
 
 def passage(passage_id):
     with _lock:
         item = _passages.get(passage_id)
+    if item is None:
+        item = evidence_store.load_passage(passage_id)
     if item is None:
         raise FetchError('PASSAGE_EXPIRED', 'Read the source passage again before validating the report')
     document_id, start, end = item

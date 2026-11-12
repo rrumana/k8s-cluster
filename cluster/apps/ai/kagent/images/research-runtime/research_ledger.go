@@ -1,13 +1,14 @@
 package agent
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	adkagent "google.golang.org/adk/v2/agent"
@@ -130,12 +131,12 @@ func researchLedgerFromState(state session.State) researchReadingLedger {
 	}
 	ledger := researchReadingLedger{SchemaVersion: 1, Documents: []researchReadDocument{}, PassageCount: len(passages)}
 	for _, d := range docs {
-		sort.Strings(d.PassageIDs)
-		sort.Slice(d.Intervals, func(i, j int) bool {
-			if d.Intervals[i][0] == d.Intervals[j][0] {
-				return d.Intervals[i][1] < d.Intervals[j][1]
+		slices.Sort(d.PassageIDs)
+		slices.SortFunc(d.Intervals, func(a, b [2]int) int {
+			if a[0] == b[0] {
+				return cmp.Compare(a[1], b[1])
 			}
-			return d.Intervals[i][0] < d.Intervals[j][0]
+			return cmp.Compare(a[0], b[0])
 		})
 		merged := [][2]int{}
 		for _, span := range d.Intervals {
@@ -157,7 +158,7 @@ func researchLedgerFromState(state session.State) researchReadingLedger {
 		}
 		ledger.Documents = append(ledger.Documents, *d)
 	}
-	sort.Slice(ledger.Documents, func(i, j int) bool { return ledger.Documents[i].DocumentID < ledger.Documents[j].DocumentID })
+	slices.SortFunc(ledger.Documents, func(a, b researchReadDocument) int { return cmp.Compare(a.DocumentID, b.DocumentID) })
 	return ledger
 }
 
@@ -194,11 +195,11 @@ func researchAppendReadingInventory(markdown string, ledger researchReadingLedge
 	if len(ledger.Documents) > 0 {
 		var b strings.Builder
 		b.WriteString(markdown)
-		b.WriteString("\n## Session reading inventory\n\nComputed from protected session receipts for these sources. Counts describe returned text; remaining verification questions belong in the gaps above.\n\n")
+		b.WriteString("\n<details>\n<summary>Session reading inventory</summary>\n\nComputed from protected session receipts for these sources. Counts describe returned text; remaining verification questions belong in the gaps above.\n\n")
 		for _, d := range ledger.Documents {
 			fmt.Fprintf(&b, "- <%s>: %d/%d characters returned in %d unique passages (%s).\n", strings.ReplaceAll(d.SourceURL, ">", "%3E"), d.ReturnedChars, d.TotalChars, len(d.PassageIDs), d.ReadingLevel)
 		}
-		b.WriteString("\nThe full versioned ledger and passage snapshots are saved in the session workspace under `research/`.\n")
+		b.WriteString("\nThe full versioned ledger and passage snapshots are saved in the session workspace under `research/`.\n\n</details>\n")
 		markdown = b.String()
 	}
 	sum := sha256.Sum256([]byte(markdown))
@@ -234,7 +235,7 @@ func researchReportLedger(all researchReadingLedger, payload, report map[string]
 		}
 	}
 	if len(requested) > 0 {
-		return result, fmt.Errorf("Index the requested reading-inventory sources in this session before publication")
+		return result, fmt.Errorf("index the requested reading-inventory sources in this session before publication")
 	}
 	return result, nil
 }
@@ -256,7 +257,7 @@ func researchProtectedWrite(workspace, path string) bool {
 		return false
 	}
 	rel = filepath.ToSlash(rel)
-	if rel == "research/reading-ledger.json" || strings.HasPrefix(rel, "research/evidence/") {
+	if rel == "research/reading-ledger.json" || rel == "research/latest-draft.json" || strings.HasPrefix(rel, "research/evidence/") {
 		return true
 	}
 	if filepath.ToSlash(filepath.Dir(rel)) == "research" {

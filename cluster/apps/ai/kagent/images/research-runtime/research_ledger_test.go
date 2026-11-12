@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,9 +23,7 @@ func TestResearchReadingLedger(t *testing.T) {
 		}
 		for i, span := range [][2]int{{0, 30}, {20, 40}} {
 			p := map[string]any{}
-			for k, v := range doc {
-				p[k] = v
-			}
+			maps.Copy(p, doc)
 			p["passage_id"] = "pass_" + strings.Repeat(string(rune('a'+i)), 64)
 			p["start"] = span[0]
 			p["end"] = span[1]

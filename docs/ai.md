@@ -29,7 +29,7 @@ show OIDC authentication. Authentik supplies identity alongside the request path
 | Shared model gateway | [LiteLLM](../cluster/apps/ai/llm-gateway/) | Credentials in Vault; no gateway database or response cache |
 | Chat and attachments | [OpenWebUI](../cluster/apps/ai/openwebui/) | `pg-ai`, Valkey Sentinel, Qdrant, and the shared CephFS application PVC |
 | Agents and workspaces | [Kagent and Substrate](../cluster/apps/ai/kagent/) | Separate `kagent` database in `pg-ai`, object storage, and workspace snapshots |
-| Public research and documents | [Research tools](../cluster/apps/ai/kagent/research/) and [document parser](../cluster/apps/ai/kagent/document-parser/) | Public fetch caches are ephemeral; task evidence belongs in workspaces |
+| Public research and documents | [Research tools](../cluster/apps/ai/kagent/research/) and [document parser](../cluster/apps/ai/kagent/document-parser/) | Bounded public evidence cache on Ceph; private task evidence and receipts belong in workspaces |
 | Agent memory embeddings | [Embedding service](../cluster/apps/ai/kagent/embeddings/) | Pinned BGE model supplied by an immutable image; memory stored in PostgreSQL |
 
 ## Serving and request limits
@@ -126,8 +126,14 @@ use the current runtime revision. Existing conversations retain their pinned
 revision and their own durable native state and workspace snapshots.
 
 The runtime archives returned source passages and maintains a protected reading
-ledger under `research/`. Publication requires an exact-draft review packet and
-citation validation; a published report is delivered from its saved artifact.
+ledger under `research/`. Publication requires citation validation and approval
+of the exact draft by a critic running in a separate context. The critic can
+search and read public sources and checks the entire rendered report, including
+its conclusions and qualifications. Blocking findings require revision; a
+matching quotation alone is insufficient. Review verdicts and their token/tool
+usage are saved under `research/review-<draft hash>.json`. A published report is
+delivered from its saved artifact. Its evidence and reading appendices can be
+expanded in the admin UI.
 Provider failures during research produce an explicit pause with continuation
 instructions. Incomplete streamed tool calls are discarded before execution.
 After the backend is healthy, send `Continue` in the same conversation: recover
@@ -135,10 +141,26 @@ After the backend is healthy, send `Continue` in the same conversation: recover
 remaining brief. A paused turn is not a validated report. Do not delete a failed
 conversation as a recovery step; its stored history and snapshots may be usable.
 
+The controller reconciles confirmed crashed Actors with the existing fenced
+recovery workflow. It settles interrupted tasks and restores the last durable
+snapshot without replaying the request. The admin UI offers **Recover
+conversation** while crash recovery is pending; once ready, send `Continue`.
+Work completed since the last durable snapshot may need to be reconstructed.
+Network errors and slow generations alone never trigger crash recovery.
+
 The model boundary returns structured API errors and bounds request bytes. Its
 public-document cache allows concurrent investigations while retaining the
-fixed memory ceiling. Cache eviction is separate from durable evidence:
-expired remote document references may need reopening and a version check.
+fixed memory ceiling. Exact fetched document versions and passage locations
+also survive service restarts on `kagent-public-evidence`. This public cache has
+a 2 GiB logical bound and is replaceable; the private workspace receipts remain
+authoritative. Very old evicted references may still need reopening and a
+version check. Compaction summarizes a bounded continuation journal; if the
+optional summary model fails, that journal still compacts the history. The
+original events, evidence and protected latest draft remain available.
+
+Control-plane and UI repairs are carried as a patch against pinned upstream
+source in `kagent/images/control-plane/`. Rebuild and test that patch alongside
+the research-runtime overlay when upgrading Kagent.
 
 ## Maintenance and validation
 

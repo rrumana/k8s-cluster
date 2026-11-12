@@ -108,7 +108,6 @@ func TestResearchReceiptsSurviveContinuousCompaction(t *testing.T) {
 		if ledger := researchLedgerFromState(again.Session.State()); ledger.PassageCount != 48 || ledger.Documents[0].ReturnedChars != 480 {
 			t.Fatal("new runner lost reading metadata")
 		}
-
 	})
 }
 
@@ -128,7 +127,7 @@ func (m *researchToolModel) GenerateContent(_ context.Context, req *adkmodel.LLM
 		parts := []*genai.Part{{Text: "Finished fixture"}}
 		if m.calls <= 12 {
 			parts = nil
-			for i := 0; i < 4; i++ {
+			for i := range 4 {
 				id := (m.calls-1)*4 + i + 1
 				parts = append(parts, &genai.Part{FunctionCall: &genai.FunctionCall{ID: fmt.Sprint(id), Name: "read_document", Args: map[string]any{"id": fmt.Sprintf("pass_%064x", id)}}})
 			}

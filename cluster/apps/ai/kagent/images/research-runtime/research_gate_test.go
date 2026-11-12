@@ -186,6 +186,7 @@ type researchTestContext struct {
 func (c *researchTestContext) Session() session.Session { return nil }
 func (c *researchTestContext) State() session.State     { return c.state }
 func (c *researchTestContext) InvocationID() string     { return "invocation" }
+func (c *researchTestContext) Value(any) any            { return nil }
 func newResearchTestContext() *researchTestContext {
 	return &researchTestContext{state: researchTestState{}}
 }

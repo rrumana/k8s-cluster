@@ -67,6 +67,8 @@ metadata:
   name: kagent-research
   namespace: agent-research
 spec:
+  strategy:
+    type: Recreate
   replicas: 1
   selector:
     matchLabels:
@@ -96,6 +98,9 @@ spec:
         ports:
         - name: http
           containerPort: 8000
+        env:
+        - name: RESEARCH_EVIDENCE_DIRECTORY
+          value: /data/evidence
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
@@ -110,6 +115,8 @@ spec:
             cpu: '1'
             memory: 512Mi
         volumeMounts:
+        - name: evidence
+          mountPath: /data/evidence
         - name: code
           mountPath: /app
           readOnly: true
@@ -125,11 +132,26 @@ spec:
             path: /healthz
             port: http
       volumes:
+      - name: evidence
+        persistentVolumeClaim:
+          claimName: kagent-public-evidence
       - name: code
         configMap:
           name: kagent-research-code
       imagePullSecrets:
       - name: harbor-pull-creds
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kagent-public-evidence
+  namespace: agent-research
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ceph-block-app-replicated
+  resources:
+    requests:
+      storage: 4Gi
 ---
 apiVersion: v1
 kind: Service

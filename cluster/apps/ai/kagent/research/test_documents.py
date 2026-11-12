@@ -156,7 +156,8 @@ class EvidenceWorkflow(unittest.TestCase):
     def test_qualified_claim_must_show_its_caveat(self):
         self.report['review'][0]['verdict']='qualified'
         self.report['review'][0]['reason']='The vendor claim lacks independent reproduction.'
-        self.assertIn('Limitation: The vendor claim lacks independent reproduction.',reports.validate_report(self.report)['markdown'])
+        with self.assertRaisesRegex(ValueError,'caveat before review'):
+            reports.validate_report(self.report)
         self.report['claims'][0]['caveat']='This is a vendor claim without independent reproduction.'
         self.assertIn('without independent',reports.validate_report(self.report)['markdown'])
 

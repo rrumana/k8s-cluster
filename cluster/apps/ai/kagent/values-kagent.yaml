@@ -1,7 +1,8 @@
+registry: harbor.rcrumana.xyz/mirror
 global:
   watchNamespaces:
   - kagent
-  imageRegistry: harbor.rcrumana.xyz/mirror
+  imageRegistry: ""
   imagePullSecrets:
   - name: harbor-pull-creds
 nodeSelector:
@@ -19,13 +20,13 @@ config:
   sessions:
     idleTtl: 0s
   sandboxes:
-    guestImage: ghcr.io/kagent-dev/kagent/sandbox-guest@sha256:354825706868fc4d39300fe7795f4fa04d1eb53c3c93fb5b65b5da76f8222db7
+    guestImage: harbor.rcrumana.xyz/mirror/kagent-dev/kagent/sandbox-guest@sha256:354825706868fc4d39300fe7795f4fa04d1eb53c3c93fb5b65b5da76f8222db7
   substrate:
     apiEndpoint: dns:///api.ate-system.svc:443
     routerUrl: https://atenet-router.ate-system.svc:443
     actorJwtIssuer: https://idp.ate-system.svc
   harnessImages:
-    kagent: ghcr.io/kagent-dev/kagent/golang-adk@sha256:f62e9f2820d3325ca147a5d39802dc3e9c914bee97b3e021bd38f6f5df10e3bf
+    kagent: harbor.rcrumana.xyz/mirror/kagent-dev/kagent/golang-adk@sha256:f62e9f2820d3325ca147a5d39802dc3e9c914bee97b3e021bd38f6f5df10e3bf
     claude: ''
     codex: ''
   runtimeDefaults:
@@ -44,8 +45,13 @@ config:
     secure: true
 controller:
   replicas: 1
+  env:
+  - name: KAGENT_CRASH_RECONCILIATION
+    value: '1'
   image:
-    tag: 1.0.0@sha256:a85cc7452b403e879f592a094dfb3fb3f40b3552a2c1c91956184c7280850ed5
+    registry: harbor.rcrumana.xyz
+    repository: apps-private/kagent-controller
+    tag: review-20261112@sha256:11c291088fc657e2572c1f3576ad0fad64c40c3eee1831cacadfc23d74184a80
   substrateClientCertificate:
     enabled: true
   volumes:
@@ -94,7 +100,9 @@ controller:
             key: ca.crt
 ui:
   image:
-    tag: 1.0.0@sha256:f51f882aef6b6e1b8616fb87e3429961197720a95c01832dbb1a76b8958c0206
+    registry: harbor.rcrumana.xyz
+    repository: apps-private/kagent-ui
+    tag: research-review-20261112@sha256:eb94d373cfee23e5195edc4ffd11c74435471aea843e21d131fe4cee89b10269
   externalUrl: https://agents.rcrumana.xyz
   route:
     enabled: false
@@ -159,7 +167,7 @@ substrateWorkerPool:
   create: true
   name: kagent-default
   replicas: 2
-  workerImage: ghcr.io/kagent-dev/substrate/ateworker-gvisor@sha256:ba3b63e1d307f7dc5e5191d586811c8736bd3f69ec6209f5f4ea061fed5ffeee
+  workerImage: harbor.rcrumana.xyz/mirror/kagent-dev/substrate/ateworker-gvisor@sha256:ba3b63e1d307f7dc5e5191d586811c8736bd3f69ec6209f5f4ea061fed5ffeee
   template:
     nodeSelector:
       homelab.rcrumana.xyz/node-plane: storage
