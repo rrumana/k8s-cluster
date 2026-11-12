@@ -142,6 +142,8 @@ A synthetic 94-Mbps 4K24 Main10 capacity probe using the pinned Jellyfin FFmpeg,
 VA-API decode/scale/encode and BT.2390 SIMD tone mapping sustained about 17 fps
 per stream with four streams on one Eva, and 32–34 fps with two each on two or
 all four Evas. The eight-stream probe processed 60 seconds per stream.
+With repeated live Immich CLIP/face/OCR requests during the eight-stream probe,
+all video streams still sustained 30–34 fps and all ML requests succeeded.
 The VA-API/Vulkan zero-copy path failed its frame-import test. These results do
 not qualify real HDR picture quality, subtitle burn-in, client playback or
 Jellyfin integration. The reproducible process-level probe is
