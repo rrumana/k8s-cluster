@@ -70,6 +70,14 @@ fixed heaps, proxy resources and GPU unified memory under separate review. A
 request change affects scheduler accounting, not the application's RAM use.
 Eva kubelets retain host zram with Kubernetes pod swap set to `NoSwap`.
 
+Scheduling admission uses reserved memory even when current usage is low. Include
+restartable init sidecars when calculating a pod's request: atelet reserves
+512 MiB across its main container and object-store plugin. Argo CD's smaller
+components have individually sized requests with burst limits retained; review
+historical peaks before changing them. OSD reservations need a separate Ceph
+capacity review that includes recovery and scrub, rather than sizing from idle
+usage. Preserve request headroom for replacement DaemonSet pods on every Eva.
+
 The [descheduler](../cluster/platform/scheduling/descheduler/values.yaml) samples
 only the four Evas and can evict at most two pods per run. Its allowlist is limited
 to reviewed stateless Homepage/portfolio workloads with PDBs, sufficient age and

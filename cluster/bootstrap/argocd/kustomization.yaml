@@ -56,7 +56,7 @@ patches:
               resources:
                 requests:
                   cpu: 100m
-                  memory: 384Mi
+                  memory: 320Mi
                 limits:
                   memory: 2Gi
   - target:
@@ -75,7 +75,7 @@ patches:
               resources:
                 requests:
                   cpu: 25m
-                  memory: 256Mi
+                  memory: 192Mi
                 limits:
                   memory: 512Mi
   - target:
@@ -94,7 +94,7 @@ patches:
               resources:
                 requests:
                   cpu: 25m
-                  memory: 256Mi
+                  memory: 96Mi
                 limits:
                   memory: 512Mi
   - target:
@@ -113,7 +113,7 @@ patches:
               resources:
                 requests:
                   cpu: 25m
-                  memory: 256Mi
+                  memory: 128Mi
                 limits:
                   memory: 512Mi
   - target:
