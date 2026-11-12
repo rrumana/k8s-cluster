@@ -1342,6 +1342,28 @@ data:
           policy: !KeyOf everyday-admin-policy
           order: 0
 
+      - model: authentik_providers_oauth2.scopemapping
+        id: qbit-browser-session-mapping
+        identifiers:
+          managed: rcrumana/qbit/browser-session
+        attrs:
+          name: Rcrumana qBittorrent browser session
+          scope_name: qbit-browser-session
+          expression: |
+            import base64
+            import os
+
+            if not (request.user.is_authenticated and request.user.is_active
+                    and request.user.type in ("internal", "external")
+                    and str(request.user.uuid) == "c582b58e-fc7d-446e-9a18-7c75d97c8801"):
+                return {}
+            username = os.environ["AUTHENTIK_QBIT_BROWSER_USERNAME"]
+            password = os.environ["AUTHENTIK_QBIT_BROWSER_PASSWORD"]
+            credentials = base64.b64encode(f"{username}:{password}".encode()).decode()
+            return {"ak_proxy": {"user_attributes": {"additionalHeaders": {
+                "Authorization": f"Basic {credentials}"
+            }}}}
+
       - model: authentik_providers_proxy.proxyprovider
         id: qbit-provider
         identifiers:
@@ -1359,6 +1381,13 @@ data:
           external_host: https://qbit.rcrumana.xyz
           mode: forward_single
           intercept_header_auth: false
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-email]]
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-entitlements]]
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/proxy/scope-proxy]]
+            - !KeyOf qbit-browser-session-mapping
           access_token_validity: hours=1
           refresh_token_validity: days=1
 

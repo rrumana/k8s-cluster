@@ -14,6 +14,7 @@ import re
 import subprocess
 import textwrap
 import unittest
+from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
 
 import yaml
@@ -120,6 +121,38 @@ class AdminForwardAuthContracts(unittest.TestCase):
         for account_type in ("service_account", "internal_service_account"):
             self.assertFalse(evaluate(expression, User(uuid=ADMIN_UUID, type=account_type)))
         self.assertFalse(evaluate(expression, User(uuid=ADMIN_UUID, is_authenticated=False)))
+
+    def test_qbit_browser_credential_is_owner_only_and_not_added_to_native_api(self):
+        mapping = next(e for e in self.identity if e.get("id") == "qbit-browser-session-mapping")
+        expression = mapping["attrs"]["expression"]
+        with patch.dict("os.environ", {"AUTHENTIK_QBIT_BROWSER_USERNAME": "example", "AUTHENTIK_QBIT_BROWSER_PASSWORD": "test-only"}):
+            result = evaluate(expression, User(uuid=ADMIN_UUID))
+            self.assertEqual(result["ak_proxy"]["user_attributes"]["additionalHeaders"]["Authorization"], "Basic ZXhhbXBsZTp0ZXN0LW9ubHk=")
+            for user in (User(), User(uuid=ADMIN_UUID, is_active=False), User(uuid=ADMIN_UUID, is_authenticated=False), User(uuid=ADMIN_UUID, type="service_account")):
+                self.assertEqual(evaluate(expression, user), {})
+        browser = named(self.documents, "Ingress", "qbit", "media")
+        self.assertIn("authorization", browser["metadata"]["annotations"]["haproxy-ingress.github.io/auth-headers-succeed"].split(","))
+        api = named(self.documents, "Ingress", "qbit-api", "media")
+        self.assertNotIn("haproxy-ingress.github.io/auth-headers-succeed", api["metadata"]["annotations"])
+
+    def test_kuma_widget_cannot_reach_the_administrator_listener_directly(self):
+        api = named(self.documents, "Ingress", "uptime-kuma-status-api", "productivity")
+        self.assertEqual(api["spec"]["ingressClassName"], "haproxy-restricted")
+        self.assertEqual(api["metadata"]["annotations"]["haproxy-ingress.github.io/allowlist-source-range"], PRIVATE_ALLOWLIST)
+        paths = api["spec"]["rules"][0]["http"]["paths"]
+        self.assertEqual([path["path"] for path in paths], ["/api/status-page"])
+        browser = named(self.documents, "Ingress", "uptime-kuma", "productivity")
+        self.assertEqual(paths[0]["backend"], browser["spec"]["rules"][0]["http"]["paths"][0]["backend"])
+        guard = browser["metadata"]["annotations"]["haproxy-ingress.github.io/config-backend-early"]
+        self.assertIn("deny_status 400", guard)
+        self.assertIn("deny_status 405 if { path_beg /api/status-page } !{ method GET HEAD }", guard)
+        policy = named(render("cluster/apps/productivity/uptime-kuma"), "CiliumNetworkPolicy", "uptime-kuma-ingress", "productivity")
+        for rule in policy["spec"]["ingress"]:
+            if any(port["port"] in ("3001", "4143") for entry in rule.get("toPorts", []) for port in entry["ports"]):
+                self.assertEqual(rule["fromEndpoints"], [{"matchLabels": {
+                    "k8s:io.kubernetes.pod.namespace": "ingress-haproxy",
+                    "k8s:app.kubernetes.io/name": "haproxy-ingress",
+                }}])
 
     def test_shared_policy_admits_only_active_humans_without_group_backfill(self):
         expression = expression_policy(self.identity, "all-human-users-policy")

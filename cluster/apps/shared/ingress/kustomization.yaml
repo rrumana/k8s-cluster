@@ -38,6 +38,7 @@ resources:
   - unifi.yaml
   - unifi-api.yaml
   - uptime-kuma.yaml
+  - uptime-kuma-status-api.yaml
   - uptime-kuma-auth.yaml
   - vaultwarden.yaml
   - whiteboard.yaml

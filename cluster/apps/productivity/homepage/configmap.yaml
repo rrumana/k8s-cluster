@@ -413,7 +413,7 @@ data:
             app: uptime-kuma
             widget:
               type: uptimekuma
-              url: http://uptime-kuma.productivity.svc.cluster.local
+              url: https://uptime.rcrumana.xyz
               slug: "{{HOMEPAGE_VAR_UPTIME_KUMA_SLUG}}"
               fields: ["up", "down", "uptime"]
         - Hypermind:

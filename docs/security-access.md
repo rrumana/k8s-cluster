@@ -82,6 +82,17 @@ from the pod network, so trusting that subnet would also trust anonymous public
 API requests. Keep both bypasses disabled; internal integrations already supply
 native credentials. This reconciliation does not restart the media stack.
 
+qBittorrent's owner-only proxy provider supplies a server-side Basic header on
+successful browser authentication. qBittorrent then creates its normal session;
+API routes do not receive that injected credential and retain native authentication.
+The source credentials come from Vault, never user-profile attributes or Git.
+After introducing or rotating this mapping, sign out of the qBittorrent outpost
+once so an existing proxy session refreshes its mapped headers.
+
+Homepage reads Kuma's status-page API through the restricted ingress route.
+Only HAProxy can reach Kuma's application listener; the widget has no direct
+administrator access. The status API permits reads only and rejects dot segments.
+
 Identity blueprint changes must reconcile and load successfully before changing
 dependent routes. Verify the imported blueprint hash, outpost providers and actual
 policy decisions; a ConfigMap change alone does not prove background discovery
