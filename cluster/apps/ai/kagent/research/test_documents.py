@@ -89,6 +89,18 @@ class EvidenceWorkflow(unittest.TestCase):
         with self.assertRaises(FetchError) as error:reports.validate_report(self.report)
         self.assertEqual(error.exception.code,'DOCUMENT_EXPIRED')
 
+    def test_duplicate_versions_and_out_of_window_papers_are_rejected(self):
+        doc=documents.get(self.doc['document_id'])
+        doc['paper']={'canonical_id':'2501.12345','published':'2025-01-01T00:00:00Z'}
+        self.report.update(selected_documents=[self.doc['document_id']],publication_window={'after':'2026-05-11','before':'2026-11-11'})
+        with self.assertRaisesRegex(ValueError,'outside the stated window'):reports.validate_report(self.report)
+        self.report.pop('publication_window')
+        self.assertTrue(reports.validate_report(self.report)['valid'])
+
+    def test_doi_identifier_cannot_select_an_arbitrary_endpoint(self):
+        for doi in ['https://example.com','10.1234/test?credential=bad','../private']:
+            with self.assertRaises(ValueError):documents.lookup_doi(doi)
+
     def test_provider_cooldown_suppresses_repeat_network_requests(self):
         with patch.object(papers.time,'sleep'),patch.object(papers.time,'monotonic',return_value=10):
             with self.assertRaises(FetchError):papers.cached('x',5,'web',lambda: (_ for _ in ()).throw(FetchError('RATE_LIMITED','Wait',True,60)))

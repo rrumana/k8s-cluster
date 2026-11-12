@@ -51,7 +51,7 @@ spec:
     and passage IDs, a review of every claim, and topical sections. Set status to
     partial and list gaps when the deliverable is incomplete. expected_items and
     selected_documents are optional and apply only when a counted selection was
-    requested. The tool renders citations, counts and coverage from source records.
+    requested. Add publication_window for a date-bounded paper selection. The tool renders citations, counts and coverage from source records.
     Its quote/reference checks do not prove semantic truth; your review must inspect
     whether the evidence supports the wording. Save the returned Markdown in bounded
     workspace writes if needed. After successful validation, deliver the exact rendered report.

@@ -136,7 +136,7 @@ def describe(document):
     return {k: v for k, v in document.items() if k != 'text'}
 
 
-def open_document(url):
+def open_document(url, _paper=None):
     _, host, _ = validate_url(url)
     provider = 'arxiv' if host == 'arxiv.org' or host.endswith('.arxiv.org') else 'web'
     def load():
@@ -157,6 +157,9 @@ def open_document(url):
         return document
     document = papers.cached(('document', url), 900, provider, load)
     remember(document)
+    if _paper:
+        with _lock:
+            document['paper'] = {k: _paper[k] for k in ('paper_id','canonical_id','published','updated','source_url','title')}
     return describe(document)
 
 
@@ -164,16 +167,13 @@ def paper_outline(paper_id):
     identifier = papers.validate_paper_id(paper_id)
     metadata = papers.get_papers([identifier])
     version = metadata['papers'][0]['paper_id'] if metadata['papers'] else identifier
-    result = open_document('https://arxiv.org/html/'+version)
-    document = get(result['document_id'])
-    if metadata['papers']:
-        paper = metadata['papers'][0]
-        # Hash identifies the returned text. Source version stays explicit even
-        # when a caller requested the unversioned arXiv URL.
-        with _lock:
-            document['paper'] = {k: paper[k] for k in ('paper_id','canonical_id','published','updated','source_url','title')}
-        result['paper'] = document['paper']
-    return result
+    paper=metadata['papers'][0] if metadata['papers'] else None
+    try:
+        return open_document('https://arxiv.org/html/'+version, _paper=paper)
+    except FetchError as error:
+        if error.code != 'NOT_FOUND':
+            raise
+        return open_document('https://arxiv.org/pdf/'+version, _paper=paper)
 
 
 def read_document(document_id, section_id=None, offset=0, max_chars=12000):

@@ -1,6 +1,8 @@
 """Deterministic report checks. Passage matching does not prove entailment."""
 import re
 import documents
+from datetime import datetime
+import papers
 
 
 def obj(properties, required):
@@ -18,6 +20,7 @@ REPORT_SCHEMA=obj({
     'sections':{'type':'array','items':obj({'heading':STRING,'claim_ids':{'type':'array','items':STRING},'interpretation':STRING},['heading','claim_ids'])},
     'review':{'type':'array','items':obj({'claim_id':STRING,'verdict':{'type':'string','enum':['supported','qualified']},'reason':STRING},['claim_id','verdict','reason'])},
     'expected_items':{'type':'integer','minimum':1,'maximum':100},
+    'publication_window':obj({'after':STRING,'before':STRING},['after','before']),
     'selected_documents':{'type':'array','items':STRING}
 },['title','scope','status','claims','sections','review'])
 
@@ -29,7 +32,7 @@ def short(value, name, maximum=6000):
 
 
 def validate_report(report):
-    if not isinstance(report, dict) or set(report)-{'title','scope','status','gaps','claims','sections','review','expected_items','selected_documents'}:
+    if not isinstance(report, dict) or set(report)-{'title','scope','status','gaps','claims','sections','review','expected_items','selected_documents','publication_window'}:
         raise ValueError('Use the documented structured report fields')
     title = short(report.get('title'), 'title', 250)
     scope = short(report.get('scope'), 'scope', 3000)
@@ -88,6 +91,21 @@ def validate_report(report):
     expected=report.get('expected_items')
     if not isinstance(selected,list) or any(s not in sources for s in selected) or len(set(selected))!=len(selected):
         raise ValueError('Selected documents must be unique and supported by cited passages')
+    canonical=[sources[s].get('paper',{}).get('canonical_id',sources[s]['source_url']) for s in selected]
+    if len(canonical)!=len(set(canonical)):
+        raise ValueError('Multiple versions of one work cannot count as separate selections')
+    window=report.get('publication_window')
+    if window is not None:
+        if not isinstance(window,dict) or set(window)!={'after','before'}:
+            raise ValueError('Use after/before for a paper publication window')
+        first,last=papers.dates(window['after'],window['before'])
+        for s in selected:
+            published=sources[s].get('paper',{}).get('published')
+            if not published:
+                raise ValueError('Selected paper lacks verified original publication metadata; use paper_outline')
+            date=datetime.fromisoformat(published.replace('Z','+00:00')).astimezone(papers.now().tzinfo).date()
+            if not first<=date<=last:
+                raise ValueError('Selected paper original publication is outside the stated window')
     if expected is not None and (type(expected)is not int or expected<1 or expected>100):
         raise ValueError('Invalid requested item count')
     if expected is not None and len(selected)!=expected and (status!='partial' or not gaps):
@@ -96,6 +114,8 @@ def validate_report(report):
     # model-written bibliography or arithmetic.
     order=list(sources);labels={did:str(i+1) for i,did in enumerate(order)}
     lines=['# '+title,'',scope,'','**Status:** '+status]
+    if window is not None:
+        lines+=['','**Original publication window:** '+window['after']+' through '+window['before']+'.']
     if expected is not None:
         lines+=['','**Supported selection:** '+str(len(selected))+' of '+str(expected)+' requested items.']
     used_claims=set()
