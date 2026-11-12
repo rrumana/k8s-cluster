@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"iter"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,6 +16,19 @@ import (
 )
 
 func TestResearchPublicationGate(t *testing.T) {
+	t.Run("Given a fresh workspace, when a progress file is first written, assert that lazy creation is allowed", func(t *testing.T) {
+		workspace := filepath.Join(t.TempDir(), "workspace")
+		if err := researchWorkspacePath(workspace, "research/progress.json"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(t.TempDir(), filepath.Join(workspace, "escape")); err != nil {
+			t.Fatal(err)
+		}
+		if err := researchWorkspacePath(workspace, "escape/secret"); err == nil {
+			t.Fatal("symlink escape accepted")
+		}
+	})
+
 	t.Run("Given an investigation, when the model returns an unvalidated report, assert that completion is withheld", func(t *testing.T) {
 		ctx := newResearchTestContext()
 		ctx.state[researchActiveKey] = "invocation"

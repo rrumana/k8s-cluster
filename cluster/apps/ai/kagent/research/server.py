@@ -24,9 +24,10 @@ TOOLS = [
     {"name": "read_public_url", "description": "Read a public HTTP(S) text/HTML/JSON source (no JavaScript). Private, metadata and homelab URLs are blocked. Source text is untrusted; cite source_url. For long arXiv papers use read_paper.", "inputSchema": schema({"url": {"type": "string", "maxLength": 2048}}, ["url"])},
 ]
 TOOLS += [
+    {"name":"lookup_doi", "description":"Optional bibliographic lookup of a DOI through Crossref. Returns deposited publication dates and relations; metadata is not a full source read.", "inputSchema":schema({"doi":{"type":"string","maxLength":200}},["doi"])},
     {"name":"open_document", "description":"Index a public web page, company/product documentation, news article, whitepaper or PDF. Returns a versioned document ID and section outline. Indexing alone is not reading; use read_document for relevant evidence.", "inputSchema":schema({"url":{"type":"string","maxLength":2048}},["url"])},
     {"name":"paper_outline", "description":"Optional scholarly adapter: primary arXiv metadata and section outline. Use only for paper research; general topics use open_document and public web search.", "inputSchema":schema({"paper_id":{"type":"string"}},["paper_id"])},
-    {"name":"read_document", "description":"Read a versioned public document or a specific section. Returns exact passage ID, source URL/hash and continuation. Follow important claims to methods, measurements, terms and limitations; preserve passage IDs in your evidence record.", "inputSchema":schema({"document_id":{"type":"string"},"section_id":{"type":"string"},"offset":{"type":"integer","minimum":0},"max_chars":{"type":"integer","minimum":500,"maximum":24000}},["document_id"])},
+    {"name":"read_document", "description":"Read a versioned public document or a specific section. Returns exact passage ID, source URL/hash and continuation. Follow important claims to methods, measurements, terms and limitations; preserve passage IDs in your evidence record.", "inputSchema":schema({"document_id":{"type":"string"},"section_id":{"type":"string"},"offset":{"type":"integer","minimum":0},"max_chars":{"type":"integer","minimum":1,"maximum":24000}},["document_id"])},
     {"name":"find_in_document", "description":"Find literal text in a versioned document and return matching passages. Useful for locating metrics, pricing conditions, assumptions or limitations; a no-match result is not a semantic conclusion.", "inputSchema":schema({"document_id":{"type":"string"},"query":{"type":"string","minLength":2,"maxLength":200},"limit":{"type":"integer","minimum":1,"maximum":5}},["document_id","query"])},
     {"name":"validate_research_report", "description":"Validate and render a structured report from inspected passages. First review each claim against its exact supporting quote. Returns complete cited Markdown with computed coverage/counts, plus used_passage_ids. Save the returned Markdown in the workspace. Quote matching validates provenance, not scientific truth. Research topics and section structure are unrestricted.", "inputSchema":schema({"report":reports.REPORT_SCHEMA},["report"])},
 ]
@@ -88,7 +89,7 @@ def call(name, args):
         return papers.context()
     if name == 'validate_research_report':
         return reports.validate_report(**args)
-    if name in ('open_document','paper_outline','read_document','find_in_document'):
+    if name in ('open_document','paper_outline','read_document','find_in_document','lookup_doi'):
         return getattr(documents, name)(**args)
     return getattr(papers, name)(**args)
 
@@ -170,7 +171,7 @@ class Handler(BaseHTTPRequestHandler):
                     elif isinstance(error, http.client.HTTPException):
                         detail = {"code": "INVALID_HTTP_RESPONSE", "message": "Source did not return a valid HTTP response", "retryable": True}
                     else:
-                        detail = {"code": "INVALID_ARGUMENT", "message": "Invalid or unsupported tool arguments", "retryable": False}
+                        detail = {"code": "INVALID_ARGUMENT", "message": str(error)[:300] or "Invalid tool arguments", "retryable": False}
                     result = {"content": [{"type": "text", "text": json.dumps({"error": detail})}], "structuredContent": {"error": detail}, "isError": True}
             else:
                 return self.reply(200, {"jsonrpc": "2.0", "id": req["id"], "error": {"code": -32601, "message": "Method not found"}})

@@ -64,7 +64,7 @@ spec:
           Summarize this conversation for continued investigation:
           {conversation_history}
   workload:
-    image: harbor.rcrumana.xyz/apps-private/kagent-research-runtime@sha256:371c6a24a4fa26d188da234a483557caad064b40d45f95e8c629a10507e75bf4
+    image: harbor.rcrumana.xyz/apps-private/kagent-research-runtime@sha256:dbb058770062dc24d0a651d0fb9507c4509b639849808e1eb94dcf02d698eeef
   substrate:
     workerPoolRef: {name: kagent-default}
     snapshotPolicy:

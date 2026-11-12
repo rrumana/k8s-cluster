@@ -49,34 +49,44 @@ func researchBeforeTool(ctx adkagent.Context, t tool.Tool, args map[string]any) 
 	if path == "" {
 		return nil, nil
 	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join("/data/workspace", path)
-	}
-	clean := filepath.Clean(path)
-	if clean != "/data/workspace" && !strings.HasPrefix(clean, "/data/workspace/") {
-		return map[string]any{"isError": true, "error": "Research file operations must stay in the session workspace"}, nil
-	}
-	// Existing symlinks must not escape the workspace, including a writable
-	// target whose parent already exists. New intermediate paths are checked up.
-	probe := clean
-	for {
-		resolved, err := filepath.EvalSymlinks(probe)
-		if err == nil {
-			if resolved != "/data/workspace" && !strings.HasPrefix(resolved, "/data/workspace/") {
-				return map[string]any{"isError": true, "error": "Workspace path resolves outside the session workspace"}, nil
-			}
-			break
-		}
-		if !os.IsNotExist(err) {
-			return nil, fmt.Errorf("resolve research path: %w", err)
-		}
-		parent := filepath.Dir(probe)
-		if parent == probe {
-			break
-		}
-		probe = parent
+	if err := researchWorkspacePath("/data/workspace", path); err != nil {
+		return map[string]any{"isError": true, "error": err.Error()}, nil
 	}
 	return nil, nil
+}
+
+func researchWorkspacePath(workspace, path string) error {
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(workspace, path)
+	}
+	clean := filepath.Clean(path)
+	if clean != workspace && !strings.HasPrefix(clean, workspace+"/") {
+		return fmt.Errorf("research file operations must stay in the session workspace")
+	}
+	// Built-in tools create this directory lazily. The boundary must prepare it
+	// before checking missing descendants, rather than rejecting its parent.
+	if err := os.MkdirAll(workspace, 0700); err != nil {
+		return err
+	}
+	root, err := filepath.EvalSymlinks(workspace)
+	if err != nil {
+		return err
+	}
+	for probe := clean; ; probe = filepath.Dir(probe) {
+		resolved, err := filepath.EvalSymlinks(probe)
+		if err == nil {
+			if resolved != root && !strings.HasPrefix(resolved, root+"/") {
+				return fmt.Errorf("workspace path resolves outside the session workspace")
+			}
+			return nil
+		}
+		if !os.IsNotExist(err) {
+			return fmt.Errorf("resolve research path: %w", err)
+		}
+		if filepath.Dir(probe) == probe {
+			return fmt.Errorf("cannot resolve workspace path")
+		}
+	}
 }
 
 func researchPayload(result map[string]any) map[string]any {

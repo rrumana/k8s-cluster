@@ -67,7 +67,7 @@ spec:
       server:
         kind: RemoteMCPServer
         name: public-research
-      tools: [research_context, search_public_web, open_document, read_document, find_in_document, validate_research_report, search_papers, get_papers, paper_outline, read_paper, trending_papers, read_public_url]
+      tools: [research_context, search_public_web, open_document, read_document, find_in_document, validate_research_report, search_papers, get_papers, paper_outline, lookup_doi, read_paper, trending_papers, read_public_url]
       requireApproval: false
 ---
 apiVersion: api.kagent.dev/v1alpha3

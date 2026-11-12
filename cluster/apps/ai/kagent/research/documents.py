@@ -8,7 +8,7 @@ import http.client
 import re
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, quote
 
 from public_fetch import fetch, FetchError, validate_url
 import papers
@@ -178,8 +178,8 @@ def paper_outline(paper_id):
 
 def read_document(document_id, section_id=None, offset=0, max_chars=12000):
     document = get(document_id)
-    if type(offset) is not int or offset < 0 or type(max_chars) is not int or not 500 <= max_chars <= 24000:
-        raise ValueError('Use a nonnegative offset and max_chars between 500 and 24000')
+    if type(offset) is not int or offset < 0 or type(max_chars) is not int or not 1 <= max_chars <= 24000:
+        raise ValueError('Use a nonnegative offset and max_chars between 1 and 24000')
     section = next((s for s in document['sections'] if s['section_id'] == section_id), None) if section_id is not None else None
     if section_id is not None and section is None:
         raise ValueError('Unknown section_id; use the outline returned by open_document')
@@ -255,3 +255,20 @@ def interval_coverage(intervals, total):
         else:
             merged.append([start,end])
     return {'returned_chars': sum(end-start for start,end in merged), 'total_chars': total, 'intervals': merged}
+
+
+def lookup_doi(doi):
+    if not isinstance(doi,str) or not re.fullmatch(r'10\.\d{4,9}/[^\s?#]{1,180}',doi):
+        raise ValueError('Use a DOI identifier, not a URL')
+    url='https://api.crossref.org/works/'+quote(doi,safe='')
+    def load():
+        result=json.loads(fetch(url)['body']).get('message',{})
+        returned=result.get('DOI','')
+        if returned.casefold()!=doi.casefold():
+            raise FetchError('INVALID_PROVIDER_DATA','DOI lookup returned a different identifier')
+        return {'doi':returned,'title':result.get('title',[]),'publisher':result.get('publisher'),
+                'source_url':'https://doi.org/'+quote(returned,safe='/'),
+                'deposited_dates':{k:result[k] for k in ('published','published-print','published-online','created') if k in result},
+                'relations':result.get('relation',{}),'reading_level':'bibliographic_metadata',
+                'notice':'Deposited bibliographic metadata; not a paper read or independent verification. Distinguish creation/deposit dates from publication.'}
+    return papers.cached(('doi',doi.casefold()),900,'web',load)
