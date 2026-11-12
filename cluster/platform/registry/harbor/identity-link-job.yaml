@@ -1,0 +1,57 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: harbor-identity-link
+  namespace: harbor
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 180
+  template:
+    metadata:
+      labels:
+        app: harbor
+        component: core
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: harbor-pull-creds
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
+      containers:
+        - name: link-owner
+          image: harbor.rcrumana.xyz/mirror/cloudnative-pg/postgresql:18.6
+          command: [psql, -v, ON_ERROR_STOP=1, -f, /identity/link.sql]
+          env:
+            - {name: PGHOST, value: pg-platform-rw.databases.svc.cluster.local}
+            - {name: PGPORT, value: "5432"}
+            - {name: PGDATABASE, value: harbor}
+            - {name: PGUSER, value: harbor}
+            - {name: PGSSLMODE, value: require}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: harbor-database-secrets
+                  key: password
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 26
+            runAsGroup: 26
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 128Mi}
+          volumeMounts:
+            - name: identity
+              mountPath: /identity
+              readOnly: true
+      volumes:
+        - name: identity
+          configMap:
+            name: harbor-identity-link

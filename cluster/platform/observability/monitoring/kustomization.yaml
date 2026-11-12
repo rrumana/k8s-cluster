@@ -3,6 +3,15 @@ kind: Kustomization
 
 namespace: monitoring
 
+configMapGenerator:
+  - name: grafana-identity-link
+    files:
+      - link.py=grafana-identity-link.py
+    options:
+      disableNameSuffixHash: true
+      annotations:
+        argocd.argoproj.io/sync-wave: "-10"
+
 resources:
   - grafana-oidc-externalsecret.yaml
   - control-plane

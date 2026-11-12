@@ -147,6 +147,30 @@ alertmanager:
         memory: 1Gi
 
 grafana:
+  extraInitContainers:
+    - name: link-authentik-owner
+      image: harbor.rcrumana.xyz/proxy-dockerhub/library/python:3.14.8-alpine@sha256:f6a589d43c42b9e7f7dc67a12d37132491f362859a5d750607710cc56da3bc72
+      command: [python3, /identity/link.py]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 472
+        runAsGroup: 472
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+      resources:
+        requests: {cpu: 10m, memory: 32Mi}
+        limits: {cpu: 100m, memory: 128Mi}
+      volumeMounts:
+        - name: storage
+          mountPath: /var/lib/grafana
+        - name: grafana-identity-link
+          mountPath: /identity
+          readOnly: true
+  extraVolumes:
+    - name: grafana-identity-link
+      configMap:
+        name: grafana-identity-link
   initChownData:
     image:
       tag: "1.38.0"
@@ -179,6 +203,7 @@ grafana:
       root_url: https://grafana.rcrumana.xyz
     security:
       allow_embedding: true
+      disable_initial_admin_creation: true
     dashboards:
       min_refresh_interval: 1s
     time_picker:
