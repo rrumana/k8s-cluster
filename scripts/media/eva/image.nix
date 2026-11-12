@@ -26,7 +26,7 @@ let
   '';
 in pkgs.dockerTools.buildLayeredImage {
   name = "jellyfin-eva";
-  tag = "12.4-20261112-v6";
+  tag = "12.4-20261112-v7";
   fromImage = builtins.path { path = baseArchive; name = "jellyfin-amd64-base.tar"; };
   created = "1970-01-01T00:00:01Z";
   # References under /opt pull their Nix store closures into the image without

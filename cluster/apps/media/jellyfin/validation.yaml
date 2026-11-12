@@ -21,7 +21,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       initContainers:
         - name: transport
-          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v6@sha256:6a32b0ec79b6eab1372f3f170890028f9d9a1f6d4e85a16631e744ca649e4245
+          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v7@sha256:67bc815dd5589e70f493be1949043b6a33e21a1c177b642c0a75990858d31483
           command: [/opt/eva/bin/python3, /transport/prepare-transport.py]
           env:
             - {name: RFFMPEG_CONFIG, value: /transport/rffmpeg.yml}
@@ -40,7 +40,7 @@ spec:
             - {name: host-key, mountPath: /credentials/host, readOnly: true}
       containers:
         - name: jellyfin
-          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v6@sha256:6a32b0ec79b6eab1372f3f170890028f9d9a1f6d4e85a16631e744ca649e4245
+          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v7@sha256:67bc815dd5589e70f493be1949043b6a33e21a1c177b642c0a75990858d31483
           env:
             - {name: PUID, value: "1000"}
             - {name: PGID, value: "1000"}
@@ -52,10 +52,14 @@ spec:
             requests: {cpu: 250m, memory: 1Gi}
             limits: {cpu: "2", memory: 4Gi}
           startupProbe:
-            httpGet: {path: /System/Info/Public, port: http}
-            periodSeconds: 10
+            exec:
+              command: [s6-setuidgid, abc, /opt/eva/bin/python3, /transport/check-ready.py]
+            periodSeconds: 5
             failureThreshold: 30
-          readinessProbe: {httpGet: {path: /System/Info/Public, port: http}}
+          readinessProbe:
+            exec:
+              command: [s6-setuidgid, abc, /opt/eva/bin/python3, /transport/check-ready.py]
+            periodSeconds: 10
           volumeMounts:
             - {name: state, mountPath: /run/rffmpeg}
             - {name: transport, mountPath: /transport, readOnly: true}

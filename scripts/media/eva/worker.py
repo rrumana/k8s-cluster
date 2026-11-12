@@ -37,6 +37,8 @@ def main():
         signal.signal(sig, stop)
     # SSH session teardown must not leave a detached encoder behind.
     parent = os.getppid()
+    if parent == 1:
+        return 143
     if ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGTERM, 0, 0, 0) != 0:
         raise OSError(ctypes.get_errno(), 'PR_SET_PDEATHSIG')
     if os.getppid() != parent:

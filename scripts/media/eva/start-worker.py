@@ -29,7 +29,7 @@ PermitUserEnvironment no
 StrictModes yes
 ClientAliveInterval 5
 ClientAliveCountMax 2
-ForceCommand /opt/eva/bin/python3 /opt/eva/worker.py
+ForceCommand exec /opt/eva/bin/python3 /opt/eva/worker.py
 LogLevel INFO
 ''')
 os.execv('/opt/eva/bin/sshd', ['/opt/eva/bin/sshd', '-D', '-e', '-f', str(config)])

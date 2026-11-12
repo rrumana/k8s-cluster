@@ -11,6 +11,7 @@ configMapGenerator:
     files:
       - rffmpeg.yml
       - prepare-transport.py
+      - check-ready.py
   - name: jellyfin-transcoding-bootstrap
     options:
       annotations:

@@ -44,7 +44,7 @@ spec:
       terminationGracePeriodSeconds: 30
       initContainers:
         - name: prepare-private-tmp
-          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v6@sha256:6a32b0ec79b6eab1372f3f170890028f9d9a1f6d4e85a16631e744ca649e4245
+          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v7@sha256:67bc815dd5589e70f493be1949043b6a33e21a1c177b642c0a75990858d31483
           command: [sh, -ec, "chown 1000:1000 /tmp; chmod 0700 /tmp"]
           securityContext:
             runAsNonRoot: false
@@ -54,7 +54,7 @@ spec:
             capabilities: {drop: [ALL], add: [CHOWN, FOWNER]}
           volumeMounts: [{name: tmp, mountPath: /tmp}]
         - name: prepare-paths
-          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v6@sha256:6a32b0ec79b6eab1372f3f170890028f9d9a1f6d4e85a16631e744ca649e4245
+          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v7@sha256:67bc815dd5589e70f493be1949043b6a33e21a1c177b642c0a75990858d31483
           command: [sh, -ec, "mkdir -p /cache/transcodes /cache/tmp /cache/shaders /cache/validation-media /cache/shared/cache /cache/shared/subtitles /cache/shared/attachments /cache/shared/metadata /cache/shared/trickplay"]
           securityContext:
             allowPrivilegeEscalation: false
@@ -62,7 +62,7 @@ spec:
           volumeMounts: [{name: cache, mountPath: /cache}]
       containers:
         - name: ffmpeg
-          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v6@sha256:6a32b0ec79b6eab1372f3f170890028f9d9a1f6d4e85a16631e744ca649e4245
+          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v7@sha256:67bc815dd5589e70f493be1949043b6a33e21a1c177b642c0a75990858d31483
           command: [/opt/eva/bin/python3, /opt/eva/start-worker.py]
           env:
             - {name: TMPDIR, value: /cache/tmp}
