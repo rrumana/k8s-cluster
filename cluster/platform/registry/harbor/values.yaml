@@ -102,6 +102,9 @@ portal:
       memory: 1Gi
 
 core:
+  # Token signing has its own cert-manager-owned key, separate from legacy
+  # chart-generated credentials. Restart core after certificate renewal.
+  secretName: harbor-token-signing-v2
   image:
     repository: docker.io/goharbor/harbor-core
     tag: "v2.15.4@sha256:7d2ba5304a729887cdec7cb222a82b500278423de230ae5150c386a6c332b112"
