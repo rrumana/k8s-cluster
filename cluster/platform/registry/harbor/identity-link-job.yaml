@@ -4,7 +4,8 @@ metadata:
   name: harbor-identity-link
   namespace: harbor
   annotations:
-    argocd.argoproj.io/hook: Sync
+    # Core initializes the database schema and built-in admin on a fresh install.
+    argocd.argoproj.io/hook: PostSync
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
     argocd.argoproj.io/sync-wave: "-5"
 spec:

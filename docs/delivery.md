@@ -63,13 +63,15 @@ certificate renewal, change a `core.podAnnotations` generation in GitOps to relo
 it, then verify a real authenticated OCI manifest pull. Do not remove existing
 robot accounts or replace pull credentials when changing human login.
 
-Grafana's startup init container and Harbor's sync hook link the existing admin
+Grafana's startup init container and Harbor's post-sync hook link the existing admin
 account (ID 1) to the owner's pinned Authentik subject. They insert authentication
 metadata only and refuse conflicting identities; passwords, account IDs, roles,
 dashboards, projects and robot credentials remain intact. Grafana waits for the
 old process to stop before opening SQLite. The bindings are idempotent and must
 be reviewed alongside application schema upgrades. Do not enable broad email
 matching or recreate an admin account to resolve an SSO collision.
+Harbor runs its link after core is healthy so database initialization also works
+on a fresh installation.
 
 ## Vendored chart provenance
 
