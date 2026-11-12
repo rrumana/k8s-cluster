@@ -6,7 +6,7 @@ metadata:
   annotations:
     argocd.argoproj.io/hook: Sync
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
-    argocd.argoproj.io/sync-wave: "5"
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   backoffLimit: 3
   activeDeadlineSeconds: 300
@@ -44,7 +44,10 @@ spec:
             - "5"
             - --output
             - /metadata/idp.xml
-            - https://auth.rcrumana.xyz/application/saml/ceph/metadata/
+            - $(CEPH_IDP_METADATA_URL)
+          envFrom:
+            - configMapRef:
+                name: ceph-dashboard-identity
           securityContext:
             runAsNonRoot: true
             allowPrivilegeEscalation: false
@@ -69,8 +72,11 @@ spec:
               # SAML authenticates the existing owner; preserve native Ceph roles
               # and the recovery credential rather than replacing user state.
               ceph dashboard ac-user-show admin >/dev/null
-              ceph dashboard sso setup saml2 https://ceph.rcrumana.xyz /metadata/idp.xml username >/dev/null
+              ceph dashboard sso setup saml2 "$CEPH_DASHBOARD_URL" /metadata/idp.xml "$CEPH_USERNAME_ATTRIBUTE" >/dev/null
               ceph dashboard sso enable saml2
+          envFrom:
+            - configMapRef:
+                name: ceph-dashboard-identity
           env:
             - name: ROOK_CEPH_FSID
               valueFrom:

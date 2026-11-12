@@ -79,8 +79,10 @@ Argo CD keeps existing local automation tokens; its SSO RBAC grants administrati
 only to the owner email and gives other SSO identities no default access. Grafana
 uses automatic OIDC login and retains existing service credentials. Harbor keeps
 robot/registry authentication and declares OIDC settings through an ExternalSecret.
-Ceph's sync hook refreshes IdP metadata and enables SAML for the existing `admin`
-account without changing its roles or recovery credential.
+The separate `ceph-dashboard-identity` Application refreshes IdP metadata and
+enables SAML for the existing `admin` account without changing its roles or recovery
+credential. It does not wait on storage maintenance or reconcile storage resources.
+Sync this Application again after changing the Authentik SAML signing certificate.
 
 Browser access and programmatic access have separate authentication contracts.
 Use Authentik for human entry points while retaining secure native credentials
