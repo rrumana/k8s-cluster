@@ -34,7 +34,7 @@ func TestResearchReceiptsSurviveContinuousCompaction(t *testing.T) {
 			t.Fatal(err)
 		}
 		model := &researchToolModel{}
-		agent, err := llmagent.New(llmagent.Config{Name: "research-test", Model: model, Tools: []tool.Tool{read}, AfterToolCallbacks: []llmagent.AfterToolCallback{func(ctx adkagent.Context, called tool.Tool, args, result map[string]any, err error) (map[string]any, error) {
+		agent, err := llmagent.New(llmagent.Config{Name: "research-test", Model: model, Tools: []tool.Tool{read}, BeforeModelCallbacks: []llmagent.BeforeModelCallback{researchBeforeModel}, AfterModelCallbacks: []llmagent.AfterModelCallback{researchAfterModel}, AfterToolCallbacks: []llmagent.AfterToolCallback{func(ctx adkagent.Context, called tool.Tool, args, result map[string]any, err error) (map[string]any, error) {
 			return researchAfterToolInWorkspace(ctx, called, args, result, err, workspace)
 		}}})
 		if err != nil {

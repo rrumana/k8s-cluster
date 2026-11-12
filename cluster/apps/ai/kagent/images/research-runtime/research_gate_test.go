@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"iter"
@@ -17,6 +18,20 @@ import (
 )
 
 func TestResearchPublicationGate(t *testing.T) {
+	t.Run("Given unavailable evidence, when a reviewed partial report has no claims, assert that its gaps can be delivered", func(t *testing.T) {
+		ctx := newResearchTestContext()
+		if _, err := researchBeforeTool(ctx, researchTestTool("open_document"), nil); err != nil || ctx.state[researchActiveKey] != "invocation" {
+			t.Fatal("research attempt was not recorded")
+		}
+		packet := strings.Repeat("d", 64)
+		ctx.state["research:review:"+packet] = true
+		markdown := "Partial report: the public source could not be accessed."
+		hash := fmt.Sprintf("%x", sha256.Sum256([]byte(markdown)))
+		result, err := researchTestAfterTool(t, ctx, researchTestTool("validate_research_report"), map[string]any{"report": map[string]any{"status": "partial"}}, map[string]any{"valid": true, "claim_count": float64(0), "review_packet_id": packet, "used_passage_ids": []any{}, "markdown": markdown, "report_sha256": hash}, nil)
+		if err != nil || result["valid"] != true || ctx.state[researchApprovedKey] != "invocation" {
+			t.Fatalf("partial report blocked: %v %v", result, err)
+		}
+	})
 	t.Run("Given a cited report, when its review step is bypassed, assert that publication is denied", func(t *testing.T) {
 		ctx := newResearchTestContext()
 		id := "pass_" + strings.Repeat("a", 64)

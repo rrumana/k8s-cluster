@@ -48,14 +48,19 @@ spec:
     Before publication, review each consequential claim against its cited passages.
     Preserve units, comparators, assumptions, and the distinction between author
     claims, independent corroboration and your assessment. Resolve contradictions
-    or qualify the conclusion. Compare the final report with the original brief.
+    or qualify the conclusion. Keep source facts and your inferences in separate
+    claim records. Match the requested scope and report size; combine closely
+    related evidence rather than expanding every observation into another claim.
+    Compare the final report with the original brief.
 
     Call prepare_research_review with the structured draft and inspect the returned
     claim-by-claim source packet. Review its assumptions, comparators, numbers and
     contradictions, then call validate_research_report with that draft, exact
     supporting quotes and passage IDs, a verdict for every claim, and topical
     sections. Prepare a fresh review packet when you revise a claim. Set status to
-    partial and list gaps when the deliverable is incomplete. expected_items and
+    partial and list gaps when the deliverable is incomplete. When no supporting
+    evidence is available, use empty claims, sections and review arrays and explain
+    the failed sources and useful next steps in gaps. expected_items and
     selected_documents are optional and apply only when a counted selection was
     requested. Add publication_window for a date-bounded paper selection. The tool renders citations, counts and coverage from source records.
     Its quote/reference checks do not prove semantic truth; your review must inspect

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -9,10 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	adkagent "google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
 	adkmodel "google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/session"
+	"google.golang.org/adk/v2/session/compaction"
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/genai"
 )
@@ -38,6 +42,11 @@ func researchState(ctx adkagent.Context, key string) string {
 // Stateful data lives in the Actor's native session store, not a shared MCP
 // database or a caller-selected task ID. File tools cannot reach that store.
 func researchBeforeTool(ctx adkagent.Context, t tool.Tool, args map[string]any) (map[string]any, error) {
+	if researchPublicTool(t.Name()) {
+		if err := ctx.State().Set(researchActiveKey, ctx.InvocationID()); err != nil {
+			return nil, err
+		}
+	}
 	key := "file_path"
 	switch t.Name() {
 	case "list_files", "grep_file":
@@ -100,6 +109,10 @@ func researchPayload(result map[string]any) map[string]any {
 	return result
 }
 
+func researchPublicTool(name string) bool {
+	return map[string]bool{"search_public_web": true, "search_papers": true, "get_papers": true, "trending_papers": true, "read_public_url": true, "read_paper": true, "open_document": true, "paper_outline": true, "read_document": true, "find_in_document": true}[name]
+}
+
 func researchAfterTool(ctx adkagent.Context, t tool.Tool, args, result map[string]any, toolErr error) (map[string]any, error) {
 	return researchAfterToolInWorkspace(ctx, t, args, result, toolErr, "/data/workspace")
 }
@@ -113,8 +126,8 @@ func researchAfterToolInWorkspace(ctx adkagent.Context, t tool.Tool, args, resul
 		return nil, nil
 	}
 	name := t.Name()
-	public := map[string]bool{"search_public_web": true, "search_papers": true, "get_papers": true, "trending_papers": true, "read_public_url": true, "read_paper": true, "open_document": true, "paper_outline": true, "read_document": true, "find_in_document": true}
-	if public[name] {
+
+	if researchPublicTool(name) {
 		if err := ctx.State().Set(researchActiveKey, ctx.InvocationID()); err != nil {
 			return nil, err
 		}
@@ -165,7 +178,10 @@ func researchAfterToolInWorkspace(ctx adkagent.Context, t tool.Tool, args, resul
 		return map[string]any{"isError": true, "error": "Prepare and inspect a research review packet for this exact draft before publication"}, nil
 	}
 	ids, ok := payload["used_passage_ids"].([]any)
-	if !ok || len(ids) == 0 {
+	report, _ := args["report"].(map[string]any)
+	count, counted := payload["claim_count"].(float64)
+	partialWithoutEvidence := report["status"] == "partial" && counted && count == 0
+	if !ok || (len(ids) == 0 && !partialWithoutEvidence) {
 		return map[string]any{"isError": true, "error": "Validated report has no passage receipts"}, nil
 	}
 	for _, item := range ids {
@@ -214,22 +230,13 @@ func researchAfterToolInWorkspace(ctx adkagent.Context, t tool.Tool, args, resul
 }
 
 func researchBeforeModel(ctx adkagent.Context, req *adkmodel.LLMRequest) (*adkmodel.LLMResponse, error) {
-	// Counts and provider usage are operational metadata; never log source or
-	// conversation bodies. This also makes real compaction observable in canaries.
-	if sess := ctx.Session(); sess != nil {
-		compactions, receipts := 0, 0
-		for event := range sess.Events().All() {
-			if event.Actions.Compaction != nil {
-				compactions++
-			}
+	receipts := 0
+	for key, value := range ctx.State().All() {
+		if strings.HasPrefix(key, researchReceiptsKey+":") && value == true {
+			receipts++
 		}
-		for key, value := range ctx.State().All() {
-			if strings.HasPrefix(key, researchReceiptsKey+":") && value == true {
-				receipts++
-			}
-		}
-		slog.Info("research continuation", "compactions", compactions, "passage_receipts", receipts)
 	}
+	slog.Info("research continuation", "passage_receipts", receipts)
 	previous := researchState(ctx, researchActiveKey)
 	if previous != "" && previous != researchState(ctx, researchApprovedKey) && previous != ctx.InvocationID() {
 		if err := ctx.State().Set(researchActiveKey, ctx.InvocationID()); err != nil {
@@ -338,4 +345,19 @@ func saveResearchPassage(p map[string]any, id string, workspace string) error {
 		runes = runes[n:]
 	}
 	return writeResearchArtifact(filepath.Join(directory, id+".txt"), []byte(lines.String()))
+}
+
+// The callback API intentionally hides the underlying Session. Observe the
+// supported summarizer boundary instead of reading hidden callback state.
+type researchObservedSummarizer struct{ inner compaction.Summarizer }
+
+func observeResearchCompaction(inner compaction.Summarizer) compaction.Summarizer {
+	return researchObservedSummarizer{inner: inner}
+}
+
+func (s researchObservedSummarizer) SummarizeEvents(ctx context.Context, events []*session.Event) (compaction.SummarizeResult, error) {
+	started := time.Now()
+	result, err := s.inner.SummarizeEvents(ctx, events)
+	slog.Info("research summary", "events", len(events), "duration_ms", time.Since(started).Milliseconds(), "generated", result.Content != nil, "failed", err != nil)
+	return result, err
 }
