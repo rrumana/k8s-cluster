@@ -128,14 +128,16 @@ class AdminForwardAuthContracts(unittest.TestCase):
         self.assertFalse(evaluate(expression, User(username="AnonymousUser")))
         self.assertFalse(evaluate(expression, User(is_active=False)))
 
-    def test_admin_ingresses_are_private_and_forward_auth_checked(self):
+    def test_admin_ingresses_are_public_and_forward_auth_checked(self):
         for name, (namespace, host, tls_secret) in ADMIN_INGRESSES.items():
             with self.subTest(ingress=name):
                 ingress = named(self.documents, "Ingress", name, namespace)
                 annotations = ingress["metadata"]["annotations"]
-                self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/exposure"], "private")
-                self.assertEqual(ingress["spec"]["ingressClassName"], "haproxy-restricted")
-                self.assertEqual(annotations["haproxy-ingress.github.io/allowlist-source-range"], PRIVATE_ALLOWLIST)
+                self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/exposure"], "public")
+                self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/public-approved"], "true")
+                self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/public-edge"], "direct")
+                self.assertEqual(ingress["spec"]["ingressClassName"], "haproxy")
+                self.assertNotIn("haproxy-ingress.github.io/allowlist-source-range", annotations)
                 self.assertEqual(
                     annotations["haproxy-ingress.github.io/auth-url"],
                     f"svc://{namespace}/admin-authentik-forward-auth:80/outpost.goauthentik.io/auth/nginx",
@@ -146,15 +148,17 @@ class AdminForwardAuthContracts(unittest.TestCase):
                 )
                 self.assertEqual(ingress["spec"]["tls"], [{"hosts": [host], "secretName": tls_secret}])
 
-    def test_native_api_routes_are_private_and_only_bypass_auth_for_api_paths(self):
+    def test_native_api_routes_are_public_and_only_bypass_auth_for_api_paths(self):
         for name in ("sonarr", "radarr", "lidarr"):
             namespace, host, tls_secret = ADMIN_INGRESSES[name]
             with self.subTest(application=name):
                 ingress = named(self.documents, "Ingress", f"{name}-api", namespace)
                 annotations = ingress["metadata"]["annotations"]
-                self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/exposure"], "private")
-                self.assertEqual(ingress["spec"]["ingressClassName"], "haproxy-restricted")
-                self.assertEqual(annotations["haproxy-ingress.github.io/allowlist-source-range"], PRIVATE_ALLOWLIST)
+                self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/exposure"], "public")
+                self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/public-approved"], "true")
+                self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/public-edge"], "direct")
+                self.assertEqual(ingress["spec"]["ingressClassName"], "haproxy")
+                self.assertNotIn("haproxy-ingress.github.io/allowlist-source-range", annotations)
                 self.assertEqual(annotations["haproxy-ingress.github.io/ssl-redirect"], "true")
                 self.assertFalse(any(key.startswith("haproxy-ingress.github.io/auth-")
                                      for key in annotations))
@@ -197,9 +201,9 @@ class AdminForwardAuthContracts(unittest.TestCase):
             with self.subTest(callback=name):
                 callback = named(self.documents, "Ingress", f"{name}-auth", namespace)
                 annotations = callback["metadata"]["annotations"]
-                self.assertEqual(callback["metadata"]["labels"]["security.rcrumana.xyz/exposure"], "private")
-                self.assertEqual(callback["spec"]["ingressClassName"], "haproxy-restricted")
-                self.assertEqual(annotations["haproxy-ingress.github.io/allowlist-source-range"], PRIVATE_ALLOWLIST)
+                self.assertEqual(callback["metadata"]["labels"]["security.rcrumana.xyz/exposure"], "public")
+                self.assertEqual(callback["spec"]["ingressClassName"], "haproxy")
+                self.assertNotIn("haproxy-ingress.github.io/allowlist-source-range", annotations)
                 self.assertNotIn("haproxy-ingress.github.io/auth-url", annotations)
                 self.assertNotIn("haproxy-ingress.github.io/auth-signin", annotations)
                 self.assertEqual(callback["spec"]["tls"], [{"hosts": [host], "secretName": tls_secret}])

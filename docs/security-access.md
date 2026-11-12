@@ -34,7 +34,7 @@ verify exposure from an actual external connection.
 | Service | Access contract |
 | --- | --- |
 | Client dashboard and ordinary OIDC apps | Invitation-assigned application groups |
-| `dash`, `qbit`, `radarr`, `sonarr`, `lidarr`, `prowlarr` | Private route plus the existing everyday `admin` identity, pinned by UUID |
+| `dash`, `qbit`, `radarr`, `sonarr`, `lidarr`, `prowlarr` | Public route; the existing everyday `admin` identity, pinned by UUID |
 | Uptime Kuma and Hypermind | Active authenticated human users; Kuma intentionally shares its administrator interface |
 | OpenWebUI | `app-openwebui` for users; `platform-admins` for administration |
 | Agent administration | Owner-only Authentik gate; see [AI](ai.md) |
@@ -45,15 +45,14 @@ verify exposure from an actual external connection.
 Membership in `platform-admins` alone does not admit another account to the six
 everyday-admin panels. Preserve the stable identity mapping when changing names.
 ARR delegates browser authentication to forward auth but retains native API keys
-and internal integrations. Sonarr, Radarr and Lidarr have separate private `/api`
+and internal integrations. Sonarr, Radarr and Lidarr have separate public `/api`
 Prefix routes without forward auth; their native API-key authentication remains
 required. These routes reuse the browser hostname and TLS certificate and retain
-the RFC1918/Headscale source allowlist. HAProxy rejects decoded dot path segments
+public HTTPS access. HAProxy rejects decoded dot path segments
 before the apps can normalize an API path into a browser path. Browser routes
 still require the everyday `admin` identity. Verify that missing and invalid keys
 return `401` and valid keys succeed whenever changing this boundary. Restore and
-verify ARR native browser
-authentication **before** removing its browser proxy gate. qBittorrent retains
+verify ARR native browser authentication **before** removing its browser proxy gate. qBittorrent retains
 native authentication. Protect direct workload listeners as well as browser routes.
 
 Identity blueprint changes must reconcile and load successfully before changing

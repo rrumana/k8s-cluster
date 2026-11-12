@@ -1,24 +1,25 @@
-# Callback routes intentionally have no forward-auth annotations; their
-# private source allowlists and TLS hosts match the protected application.
+# Callback routes intentionally have no forward-auth annotations. Their public
+# ingress class and TLS hosts match the Authentik-protected applications.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: homepage-auth
   namespace: productivity
   labels:
-    security.rcrumana.xyz/exposure: private
+    security.rcrumana.xyz/exposure: public
+    security.rcrumana.xyz/public-approved: "true"
+    security.rcrumana.xyz/public-edge: direct
   annotations:
     haproxy-ingress.github.io/backend-protocol: "http"
     haproxy-ingress.github.io/ssl-redirect: "true"
     haproxy-ingress.github.io/timeout-client: "600s"
     haproxy-ingress.github.io/timeout-server: "600s"
-    haproxy-ingress.github.io/allowlist-source-range: "192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,100.64.0.0/10"
     haproxy-ingress.github.io/config-backend-early: |
       http-request set-header X-Forwarded-Host %[req.hdr(host)]
       http-request set-header X-Forwarded-Proto https
       http-request set-header X-Original-URL https://%[req.hdr(host)]%[url]
 spec:
-  ingressClassName: haproxy-restricted
+  ingressClassName: haproxy
   tls:
     - hosts:
         - dash.rcrumana.xyz
@@ -41,19 +42,20 @@ metadata:
   name: qbit-auth
   namespace: media
   labels:
-    security.rcrumana.xyz/exposure: private
+    security.rcrumana.xyz/exposure: public
+    security.rcrumana.xyz/public-approved: "true"
+    security.rcrumana.xyz/public-edge: direct
   annotations:
     haproxy-ingress.github.io/backend-protocol: "http"
     haproxy-ingress.github.io/ssl-redirect: "true"
     haproxy-ingress.github.io/timeout-client: "600s"
     haproxy-ingress.github.io/timeout-server: "600s"
-    haproxy-ingress.github.io/allowlist-source-range: "192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,100.64.0.0/10"
     haproxy-ingress.github.io/config-backend-early: |
       http-request set-header X-Forwarded-Host %[req.hdr(host)]
       http-request set-header X-Forwarded-Proto https
       http-request set-header X-Original-URL https://%[req.hdr(host)]%[url]
 spec:
-  ingressClassName: haproxy-restricted
+  ingressClassName: haproxy
   tls:
     - hosts:
         - qbit.rcrumana.xyz
@@ -76,19 +78,20 @@ metadata:
   name: radarr-auth
   namespace: media
   labels:
-    security.rcrumana.xyz/exposure: private
+    security.rcrumana.xyz/exposure: public
+    security.rcrumana.xyz/public-approved: "true"
+    security.rcrumana.xyz/public-edge: direct
   annotations:
     haproxy-ingress.github.io/backend-protocol: "http"
     haproxy-ingress.github.io/ssl-redirect: "true"
     haproxy-ingress.github.io/timeout-client: "600s"
     haproxy-ingress.github.io/timeout-server: "600s"
-    haproxy-ingress.github.io/allowlist-source-range: "192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,100.64.0.0/10"
     haproxy-ingress.github.io/config-backend-early: |
       http-request set-header X-Forwarded-Host %[req.hdr(host)]
       http-request set-header X-Forwarded-Proto https
       http-request set-header X-Original-URL https://%[req.hdr(host)]%[url]
 spec:
-  ingressClassName: haproxy-restricted
+  ingressClassName: haproxy
   tls:
     - hosts:
         - radarr.rcrumana.xyz
@@ -111,19 +114,20 @@ metadata:
   name: sonarr-auth
   namespace: media
   labels:
-    security.rcrumana.xyz/exposure: private
+    security.rcrumana.xyz/exposure: public
+    security.rcrumana.xyz/public-approved: "true"
+    security.rcrumana.xyz/public-edge: direct
   annotations:
     haproxy-ingress.github.io/backend-protocol: "http"
     haproxy-ingress.github.io/ssl-redirect: "true"
     haproxy-ingress.github.io/timeout-client: "600s"
     haproxy-ingress.github.io/timeout-server: "600s"
-    haproxy-ingress.github.io/allowlist-source-range: "192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,100.64.0.0/10"
     haproxy-ingress.github.io/config-backend-early: |
       http-request set-header X-Forwarded-Host %[req.hdr(host)]
       http-request set-header X-Forwarded-Proto https
       http-request set-header X-Original-URL https://%[req.hdr(host)]%[url]
 spec:
-  ingressClassName: haproxy-restricted
+  ingressClassName: haproxy
   tls:
     - hosts:
         - sonarr.rcrumana.xyz
@@ -146,19 +150,20 @@ metadata:
   name: lidarr-auth
   namespace: media
   labels:
-    security.rcrumana.xyz/exposure: private
+    security.rcrumana.xyz/exposure: public
+    security.rcrumana.xyz/public-approved: "true"
+    security.rcrumana.xyz/public-edge: direct
   annotations:
     haproxy-ingress.github.io/backend-protocol: "http"
     haproxy-ingress.github.io/ssl-redirect: "true"
     haproxy-ingress.github.io/timeout-client: "600s"
     haproxy-ingress.github.io/timeout-server: "600s"
-    haproxy-ingress.github.io/allowlist-source-range: "192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,100.64.0.0/10"
     haproxy-ingress.github.io/config-backend-early: |
       http-request set-header X-Forwarded-Host %[req.hdr(host)]
       http-request set-header X-Forwarded-Proto https
       http-request set-header X-Original-URL https://%[req.hdr(host)]%[url]
 spec:
-  ingressClassName: haproxy-restricted
+  ingressClassName: haproxy
   tls:
     - hosts:
         - lidarr.rcrumana.xyz
@@ -181,19 +186,20 @@ metadata:
   name: prowlarr-auth
   namespace: media
   labels:
-    security.rcrumana.xyz/exposure: private
+    security.rcrumana.xyz/exposure: public
+    security.rcrumana.xyz/public-approved: "true"
+    security.rcrumana.xyz/public-edge: direct
   annotations:
     haproxy-ingress.github.io/backend-protocol: "http"
     haproxy-ingress.github.io/ssl-redirect: "true"
     haproxy-ingress.github.io/timeout-client: "600s"
     haproxy-ingress.github.io/timeout-server: "600s"
-    haproxy-ingress.github.io/allowlist-source-range: "192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,100.64.0.0/10"
     haproxy-ingress.github.io/config-backend-early: |
       http-request set-header X-Forwarded-Host %[req.hdr(host)]
       http-request set-header X-Forwarded-Proto https
       http-request set-header X-Original-URL https://%[req.hdr(host)]%[url]
 spec:
-  ingressClassName: haproxy-restricted
+  ingressClassName: haproxy
   tls:
     - hosts:
         - prowlarr.rcrumana.xyz

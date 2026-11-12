@@ -53,9 +53,9 @@ Mobile API clients use `https://sonarr.rcrumana.xyz`,
 `https://radarr.rcrumana.xyz` or `https://lidarr.rcrumana.xyz` with the respective
 application's API key from **Settings → General → Security**. Only `/api` and its
 subpaths bypass Authentik; Sonarr/Radarr use `/api/v3` and Lidarr uses `/api/v1`.
-Supply the key using `X-Api-Key` or the client's API-key field. These private
-routes require LAN or Headscale access, including on mobile. Browser interfaces
-retain their Authentik login. See [security and access](security-access.md).
+Supply the key using `X-Api-Key` or the client's API-key field. These routes are
+public HTTPS endpoints and do not require Headscale, including on mobile. Browser
+interfaces retain their owner-only Authentik login. See [security and access](security-access.md).
 
 ## Shared library and paths
 
