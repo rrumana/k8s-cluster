@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local-only tests for the generation-aware vLLM rank barrier."""
+"""Local-only tests for the generation-aware inference rank barrier."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[3]
-MODULE_PATH = ROOT / "cluster/apps/ai/vllm/pair_barrier.py"
+MODULE_PATH = ROOT / "cluster/apps/ai/tensorfold/pair_barrier.py"
 SPEC = importlib.util.spec_from_file_location("pair_barrier", MODULE_PATH)
 assert SPEC and SPEC.loader
 pair_barrier = importlib.util.module_from_spec(SPEC)

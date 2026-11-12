@@ -86,10 +86,6 @@
     {
       "destinationRepository": "harbor.rcrumana.xyz/mirror/lklynet/hypermind",
       "reason": "The deployed snapshot no longer exists in upstream GHCR."
-    },
-    {
-      "destinationRepository": "harbor.rcrumana.xyz/apps-private/vllm-glm53",
-      "reason": "GB10 sparse-attention runtime must be rebuilt from pinned source and benchmarked with its matching model/launcher before changing the digest."
     }
   ],
   "mutableTagExceptions": [

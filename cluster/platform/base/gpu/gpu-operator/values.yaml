@@ -44,7 +44,7 @@ devicePlugin:
   imagePullSecrets:
     - harbor-pull-creds
   # The GB10 has no MIG partitioning. Advertise three time-sliced claims so
-  # vLLM, Immich ML, and Jellyfin can coexist without pretending they have
+  # Inference, Immich ML, and Jellyfin can coexist without pretending they have
   # memory or fault isolation. Each pod must request exactly one shared GPU.
   config:
     create: true

@@ -73,6 +73,8 @@ for (const chart of catalog.charts) {
     console.log(`${chart.name}:${version}: ${images.length} rendered image reference(s)`);
   } catch (error) {
     failures.push(`${chart.name}:${version}: ${error.message}`);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
   }
 }
 

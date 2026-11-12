@@ -121,7 +121,6 @@
       ],
       "matchPackageNames": [
         "harbor.rcrumana.xyz/mirror/lemker/unifi-os-server",
-        "harbor.rcrumana.xyz/proxy-dockerhub/vllm/vllm-openai",
         "harbor.rcrumana.xyz/mirror/lklynet/hypermind",
         "harbor.rcrumana.xyz/mirror/library/nextcloud",
         "harbor.rcrumana.xyz/proxy-ghcr/berriai/litellm"
@@ -995,8 +994,7 @@
     {
       "description": "Gate observability and search updates while keeping independent components separate",
       "matchFileNames": [
-        "cluster/platform/observability/search/**",
-        "scripts/seed-observability-prereqs.sh"
+        "cluster/platform/observability/search/**"
       ],
       "dependencyDashboardApproval": true
     },

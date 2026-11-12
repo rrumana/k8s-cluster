@@ -1,6 +1,6 @@
 # This source is globally paused in kustomization.yaml until the shared
 # object-storage backup service is restored. The repository Secret deliberately
-# does not exist yet; see cluster/apps/development/gitea/README.md.
+# does not exist yet; see docs/storage-backups.md.
 apiVersion: volsync.backube/v1alpha1
 kind: ReplicationSource
 metadata:

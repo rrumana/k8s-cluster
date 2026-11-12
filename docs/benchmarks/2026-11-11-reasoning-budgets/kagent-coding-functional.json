@@ -1,8 +1,0 @@
-{
-  "passed": true,
-  "exhaustive_four_node_directed_graphs": 4096,
-  "extra_edge_cases": 4,
-  "input_not_mutated": true,
-  "execution": "Reviewed pure generated function executed by external validation runner; Kagent shell remains disabled.",
-  "elapsed_seconds": 0.108101240999531
-}

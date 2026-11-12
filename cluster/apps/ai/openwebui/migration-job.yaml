@@ -27,12 +27,10 @@ spec:
           command: [python, -c]
           args:
             - |
-              import json
-              import os
               import time
               from alembic import command
               from alembic.config import Config
-              from sqlalchemy import create_engine, text
+              from sqlalchemy import create_engine
               from open_webui.env import DATABASE_URL, OPEN_WEBUI_DIR
               # pg-ai is a separate Argo application; wait for its managed
               # role/database without granting this job database-admin access.
@@ -51,20 +49,7 @@ spec:
               cfg = Config(OPEN_WEBUI_DIR / "alembic.ini")
               cfg.set_main_option("script_location", str(OPEN_WEBUI_DIR / "migrations"))
               command.upgrade(cfg, "head")
-              # Environment defaults cannot replace an existing saved UI value.
-              # Align only the retired default; preserve other administrator choices
-              # and all per-user preferences and conversations. Idempotent on resync.
-              with engine.begin() as conn:
-                  changed = conn.execute(text(
-                      "UPDATE config SET value=CAST(:model AS json), updated_at=:now "
-                      "WHERE key='ui.default_models' AND value::text=:retired"
-                  ), {"model": json.dumps(os.environ["DEFAULT_MODELS"]),
-                      "retired": json.dumps("GLM-5.3-Flash"), "now": int(time.time())})
-                  print(f"Retired model default aligned: {changed.rowcount}")
           env:
-            - name: DEFAULT_MODELS
-              valueFrom:
-                configMapKeyRef: {name: openwebui-config, key: DEFAULT_MODELS}
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef: {name: openwebui, key: DATABASE_URL}

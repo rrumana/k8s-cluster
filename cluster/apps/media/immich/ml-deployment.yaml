@@ -76,7 +76,7 @@ spec:
               cpu: "250m"
               nvidia.com/gpu: "1"
             limits:
-              # Combined GLM/Jellyfin/large-model Immich stress-test ceiling.
+              # Shared inference, Jellyfin and large-model Immich memory ceiling.
               memory: "8Gi"
               cpu: "4"
               nvidia.com/gpu: "1"

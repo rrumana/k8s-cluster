@@ -1,7 +1,0 @@
-{
-  "result": "PASS",
-  "native_snapshot_checksums_verified": true,
-  "includes": "kagent PKI, OIDC, database-role credentials and rotated inference key",
-  "temporary_remote_plaintext_removed": true,
-  "pc_copy": "Temporary encrypted copy and encryption identity removed after verification"
-}

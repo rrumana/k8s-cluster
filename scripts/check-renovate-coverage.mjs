@@ -231,7 +231,6 @@ for (const requiredAnnotatedFile of [
   'cluster/bootstrap/argocd/kustomization.yaml',
   'cluster/platform/base/networking/egress-qos/configmap.yaml',
   'cluster/platform/base/networking/egress-qos/daemonset.yaml',
-  'scripts/seed-observability-prereqs.sh',
 ]) {
   const contents = fs.readFileSync(path.join(repoRoot, requiredAnnotatedFile), 'utf8');
   if (!contents.includes('# renovate: datasource=')) {

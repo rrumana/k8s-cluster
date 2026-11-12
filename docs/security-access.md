@@ -1,0 +1,134 @@
+# Security and access
+
+Public application access, private administration and runtime service credentials
+have separate boundaries. The authoritative resources are
+[ingress policy](../cluster/platform/ingress/haproxy/ingress-classes/ingress-exposure-policy.yaml),
+[shared routes](../cluster/apps/shared/ingress),
+[Authentik blueprints](../cluster/apps/identity/authentik/blueprints-configmap.yaml)
+and each workload's network policy.
+
+## Exposure and external prerequisites
+
+`haproxy` is the public ingress class; public routes declare explicit approval and
+`direct` or `cloudflare` edge labels. `haproxy-restricted` is private and uses the
+canonical RFC1918 plus Headscale `100.64.0.0/10` allowlist. Cloudflare-edge origins
+accept only Cloudflare and private-network sources. Every route names its TLS
+Secret and an explicit hostname. The admission policy currently **audits and
+warns**; its binding does not deny noncompliant routes.
+
+The OPNsense perimeter must forward only intended WAN TCP 80/443 traffic to HAProxy
+at `192.168.1.230`; it must not expose API, node, storage or private Service VIPs.
+LAN Service addresses are not evidence of WAN exposure. Gitea SSH has a separate
+LAN/Headscale VIP. Split DNS must resolve private names internally; Harbor has no
+public DNS record. Cert-manager uses Cloudflare DNS-01 for public TLS certificates.
+These external DNS/firewall settings are outside Argo's ownership.
+
+Keep direct DNS-only paths for native clients, large uploads and application
+authentication. Portfolio routes use Cloudflare. HAProxy applies narrow per-source
+rate limits to public identity entry points without throttling ordinary media,
+sync or upload traffic. A private-network test cannot establish WAN access policy;
+verify exposure from an actual external connection.
+
+## Identity boundaries
+
+| Service | Access contract |
+| --- | --- |
+| Client dashboard and ordinary OIDC apps | Invitation-assigned application groups |
+| `dash`, `qbit`, `radarr`, `sonarr`, `lidarr`, `prowlarr` | Private route plus the existing everyday `admin` identity, pinned by UUID |
+| Uptime Kuma and Hypermind | Active authenticated human users; Kuma intentionally shares its administrator interface |
+| OpenWebUI | `app-openwebui` for users; `platform-admins` for administration |
+| Agent administration | Owner-only Authentik gate; see [AI](ai.md) |
+| Vaultwarden | Independent invitation, master password and native MFA; SSO disabled |
+| Collabora and Whiteboard | Nextcloud-issued WOPI/JWT sessions |
+| UniFi | Existing native owner/admin and management APIs |
+
+Membership in `platform-admins` alone does not admit another account to the six
+everyday-admin panels. Preserve the stable identity mapping when changing names.
+ARR delegates browser authentication to forward auth but retains native API keys
+and internal integrations. Do not create an unauthenticated browser `/api` bypass.
+Restore and verify ARR native authentication **before** removing its proxy gate.
+qBittorrent retains native authentication. Protect direct workload listeners as
+well as the browser routes.
+
+Identity blueprint changes must reconcile and load successfully before changing
+dependent routes. Verify the imported blueprint hash, outpost providers and actual
+policy decisions; a ConfigMap change alone does not prove background discovery
+has loaded it. Keep callback routes free of recursive forward auth. Retain local
+application recovery access where supported. Do not add an interactive whole-host
+gate to UniFi or protocol backends that would break native clients.
+
+## Secrets and control-plane protection
+
+Vault's three Raft voters are the runtime secret authority. External Secrets uses
+Kubernetes service-account authentication and verified HTTPS through
+`ClusterSecretStore/vault`; its projected Secrets belong to individual namespaces.
+Seed helpers in `scripts/` create required values through reviewed bootstrap flows.
+Use dedicated SMTP and application credentials. The Authentik and application
+copies of an OIDC secret must match; Immich's Vault configuration must remain a
+complete system export when identity settings are merged.
+
+Never put passwords, tokens, private keys, invitation URLs, passkeys or recovery
+codes in Git, reports or shell arguments. Protect broad exports and do not inspect
+credential values merely to check whether a resource exists. See
+[recovery](recovery.md) for independent Vault and encryption material.
+
+Eva control-plane APIs use Secretbox encryption for Kubernetes Secrets. That does
+not encrypt every Kubernetes object or old etcd revisions/snapshots. Metadata audit
+logging omits request/response bodies; selected audit events are forwarded to the
+logging pipeline. Control-plane metrics use verified TLS and authenticated access.
+Host source supplies these settings and kubeadm source preserves them. Key
+rotation and new control planes require coordinated decryption-before-writing
+steps; [recovery](recovery.md) links the authoritative node procedure.
+
+## Operator client enrollment
+
+Use the everyday Authentik `admin` identity and confirm working SMTP before inviting
+someone. Check for existing Authentik/native accounts before associating an email.
+Do not collect the client's passwords, passkeys, TOTP seed or recovery codes.
+
+1. In Authentik **Directory → Invitations**, choose **Rcrumana client invitation
+   enrollment**, set a 72-hour expiry and **Single use**.
+2. Set custom data to only `{"email":"person@example.com"}` using the invited
+   address. Extra fields, including groups or a username, are rejected. Send the
+   invitation through Authentik and verify mail delivery.
+3. On LAN/Headscale, invite the same email from `https://vault.rcrumana.xyz/admin`
+   using Vaultwarden's independent administrator credential. Its public signups
+   and organization-admin invitations are disabled. Do not save general settings
+   there: `/data/config.json` would override GitOps environment values.
+4. After enrollment, confirm an active user under `users/clients`, matching email,
+   enrolled passkey/TOTP/recovery material and only the intended seven client groups:
+   `app-homepage-client`, `app-gitea`, `app-immich`, `app-jellyfin`, `app-openwebui`,
+   `app-nextcloud`, `app-uptime-kuma`. No `platform-admins` or `headscale-users`.
+5. Have the client verify fresh-browser login and application access. OIDC apps
+   create their local profile on first login; do not pre-create unrelated accounts.
+   Jellyseerr uses Jellyfin identity. Kuma's shared interface is intentional.
+
+Revoke abandoned invitations before replacing them. Disabling identity access
+does not automatically revoke every native session and does not authorize deletion
+of application data.
+
+## Client setup and recovery
+
+You receive separate Authentik and Vaultwarden invitations. Do not forward their
+personal, expiring links. Create a distinct Vaultwarden master password and use
+`https://vault.rcrumana.xyz` in Bitwarden-compatible clients. Enable native MFA and
+keep its recovery material outside the vault. Test logout/login before importing
+important credentials; the operator cannot recover a lost encryption password.
+
+Authentik enrollment asks for a unique 3–32 character username beginning with a
+lowercase letter (`a-z`, digits, `.`, `_`, `-`), a display name, a fallback password
+of at least 12 characters, email verification, a passkey, TOTP and recovery codes.
+Store those safely. Prefer passkey login; use an enrolled fallback if necessary.
+Password recovery requires the verified email link **and** an existing passkey,
+TOTP device or recovery code. Email access alone is insufficient.
+
+Open `https://dashboard.rcrumana.xyz` after enrollment. Immich and Nextcloud clients
+use their normal HTTPS hostnames and browser authorization. OpenWebUI at
+`https://chat.rcrumana.xyz` uses **Continue with Authentik**. For Jellyfin, first
+sign in at `https://jellyfin.rcrumana.xyz` in a browser, then approve native/TV
+clients using **Quick Connect**; Jellyseerr also uses Jellyfin Quick Connect.
+Gitea, Kuma and Hypermind use the established Authentik session. Use public service
+names rather than private Service IPs as client addresses.
+
+Contact the operator through the original trusted channel for an expired invitation,
+unexpected access or a lost device. Never send authentication secrets for support.

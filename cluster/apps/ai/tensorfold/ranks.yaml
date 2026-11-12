@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: tensorfold-deepseek41-rank-0
 spec:
-  replicas: 1 # Paired native DeepSeek service; GLM remains parked.
+  replicas: 1
   revisionHistoryLimit: 2
   strategy: {type: Recreate}
   selector:
@@ -29,7 +29,7 @@ spec:
         - name: tensorfold
           image: harbor.rcrumana.xyz/apps-private/tensorfold-deepseek41@sha256:55f324e2a0fc5ba6c45472b8ebc8b684f90861fd6edbb0d5e1ae62070ac89ee5
           command: [/opt/nvidia/nvidia_entrypoint.sh, python3, -S, /launcher/supervise.py]
-          # Same reviewed verbs-device exception as the existing two-Spark GLM service.
+          # RDMA requires direct access to the host verbs devices.
           securityContext: {privileged: true}
           ports: [{name: http, containerPort: 8888}]
           envFrom:
@@ -90,7 +90,7 @@ kind: Deployment
 metadata:
   name: tensorfold-deepseek41-rank-1
 spec:
-  replicas: 1 # Paired native DeepSeek service; GLM remains parked.
+  replicas: 1
   revisionHistoryLimit: 2
   strategy: {type: Recreate}
   selector:
@@ -116,7 +116,7 @@ spec:
         - name: tensorfold
           image: harbor.rcrumana.xyz/apps-private/tensorfold-deepseek41@sha256:55f324e2a0fc5ba6c45472b8ebc8b684f90861fd6edbb0d5e1ae62070ac89ee5
           command: [/opt/nvidia/nvidia_entrypoint.sh, python3, -S, /launcher/supervise.py]
-          # Same reviewed verbs-device exception as the existing two-Spark GLM service.
+          # RDMA requires direct access to the host verbs devices.
           securityContext: {privileged: true}
           ports: [{name: http, containerPort: 8888}]
           envFrom:

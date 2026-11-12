@@ -644,7 +644,10 @@ log "checking cluster access"
 kube get nodes >/dev/null
 
 log "checking Vault readiness"
-vault_status="$(kube -n security exec vault-0 -- vault status)"
+vault_pod="$(kube -n security get pods -l app.kubernetes.io/name=vault \
+  --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')"
+[[ -n "$vault_pod" ]] || die "no running Vault pod found"
+vault_status="$(kube -n security exec "$vault_pod" -- vault status)"
 grep -q 'Sealed[[:space:]]*false' <<<"$vault_status" || die "Vault is sealed; unseal Vault before running the dump"
 kube get clustersecretstore vault -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' | grep -q '^True$' \
   || die "ClusterSecretStore/vault is not Ready"
@@ -687,7 +690,8 @@ cp -a "$REPO_ROOT/cluster/apps/media/immich" "$STAGE_DIR/_infra/repo-snapshot/"
 cp -a "$REPO_ROOT/cluster/apps/shared/ingress/vaultwarden.yaml" "$STAGE_DIR/_infra/repo-snapshot/"
 cp -a "$REPO_ROOT/cluster/apps/shared/ingress/nextcloud.yaml" "$STAGE_DIR/_infra/repo-snapshot/"
 cp -a "$REPO_ROOT/cluster/apps/shared/ingress/immich.yaml" "$STAGE_DIR/_infra/repo-snapshot/"
-cp -a "$REPO_ROOT/docs/vault-operations.md" "$STAGE_DIR/_infra/repo-snapshot/"
+cp -a "$REPO_ROOT/docs/recovery.md" "$REPO_ROOT/docs/security-access.md" \
+  "$STAGE_DIR/_infra/repo-snapshot/"
 
 FINISHED_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 write_status_json "$STAGE_DIR/last-success.json" "$STARTED_AT" "$FINISHED_AT" "$REPO_COMMIT" \

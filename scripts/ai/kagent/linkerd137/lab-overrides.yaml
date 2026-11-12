@@ -1,9 +1,0 @@
-# Infrastructure differences only. Identity, webhook and CNI settings come
-# from the repository; every private key is freshly generated inside the VM.
-imagePullSecrets: []
-controllerImage: cr.l5d.io/linkerd/controller
-proxy:
-  image:
-    name: cr.l5d.io/linkerd/proxy
-nodeSelector:
-  lab.linkerd.io/role: server

@@ -1,9 +1,0 @@
-{
-  "missing_token": 401,
-  "forged_token": 500,
-  "valid_unprivileged_sa": 403,
-  "wrong_ca": "denied",
-  "wrong_hostname": "denied",
-  "prometheus_target": "up, TLS verified, authorized scraper",
-  "malformed_token_note": "Upstream TokenReview failure returns500 for malformed token; no metric content is returned"
-}

@@ -64,7 +64,7 @@ dependencies:
     action: Pull and review the complete chart into the vendor directory; never update only Chart.yaml.
 
   ciliumBootstrapChart:
-    deployedArtifact: cluster/bootstrap/cilium/README.md
+    deployedArtifact: cluster/platform/base/networking/cilium/values.yaml
     # renovate: datasource=helm depName=cilium versioning=helm registryUrl=https://helm.cilium.io
     currentVersion: 1.20.4
-    action: Review Kubernetes compatibility and regenerate the bootstrap procedure before a control-plane upgrade.
+    action: Review Kubernetes compatibility and update canonical values and the CNI lifecycle procedure in docs/operations.md together.
