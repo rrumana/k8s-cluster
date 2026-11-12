@@ -9,9 +9,11 @@ evaluate policy code in Authentik.
 
 from dataclasses import dataclass
 from pathlib import Path
+import re
 import subprocess
 import textwrap
 import unittest
+from urllib.parse import unquote, urlsplit
 
 import yaml
 
@@ -176,6 +178,19 @@ class AdminForwardAuthContracts(unittest.TestCase):
                 env = {entry["name"]: entry.get("value") for entry in container["env"]}
                 self.assertEqual(env[f"{name.upper()}__AUTH__METHOD"], "External")
                 self.assertEqual(env[f"{name.upper()}__AUTH__REQUIRED"], "Enabled")
+
+    def test_api_bypass_rejects_paths_that_normalize_to_the_browser_ui(self):
+        for name in ("sonarr", "radarr", "lidarr"):
+            with self.subTest(application=name):
+                ingress = named(self.documents, "Ingress", name, "media")
+                snippet = ingress["metadata"]["annotations"]["haproxy-ingress.github.io/config-backend-early"]
+                guard = re.search(r"http-request deny deny_status 400 if \{ path,url_dec -m reg '([^']+)' \}", snippet)
+                self.assertIsNotNone(guard)
+                pattern = guard.group(1)
+                for path in ("/api/../", "/api/%2e%2e/", "/api/v3/../../", "/api/.", "/api/%2E%2E%2F"):
+                    self.assertIsNotNone(re.search(pattern, unquote(urlsplit(path).path)), path)
+                for path in ("/", "/api", "/api/v3/system/status", "/api/v1/artist", "/api/v3/cover/file.jpg", "/api/v3/search?term=../"):
+                    self.assertIsNone(re.search(pattern, unquote(urlsplit(path).path)), path)
 
     def test_callbacks_match_protected_hosts_and_do_not_recurse(self):
         for name, (namespace, host, tls_secret) in ADMIN_INGRESSES.items():

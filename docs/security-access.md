@@ -48,9 +48,11 @@ ARR delegates browser authentication to forward auth but retains native API keys
 and internal integrations. Sonarr, Radarr and Lidarr have separate private `/api`
 Prefix routes without forward auth; their native API-key authentication remains
 required. These routes reuse the browser hostname and TLS certificate and retain
-the RFC1918/Headscale source allowlist. Browser routes still require the everyday
-`admin` identity. Verify that missing and invalid keys return `401` and valid keys
-succeed whenever changing this boundary. Restore and verify ARR native browser
+the RFC1918/Headscale source allowlist. HAProxy rejects decoded dot path segments
+before the apps can normalize an API path into a browser path. Browser routes
+still require the everyday `admin` identity. Verify that missing and invalid keys
+return `401` and valid keys succeed whenever changing this boundary. Restore and
+verify ARR native browser
 authentication **before** removing its browser proxy gate. qBittorrent retains
 native authentication. Protect direct workload listeners as well as browser routes.
 
