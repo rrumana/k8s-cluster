@@ -18,7 +18,7 @@ REPORT_SCHEMA=obj({
         'id':STRING,'statement':STRING,'kind':{'type':'string','enum':['author_claim','observation','inference']},
         'caveat':STRING,'evidence':{'type':'array','minItems':1,'maxItems':6,'items':obj({'passage_id':STRING,'quote':STRING},['passage_id','quote'])}
     },['id','statement','kind','evidence'])},
-    'sections':{'type':'array','items':obj({'heading':STRING,'claim_ids':{'type':'array','items':STRING},'interpretation':STRING},['heading','claim_ids'])},
+    'sections':{'type':'array','items':obj({'heading':STRING,'claim_ids':{'type':'array','minItems':1,'items':STRING},'interpretation':STRING},['heading','claim_ids'])},
     'review':{'type':'array','items':obj({'claim_id':STRING,'verdict':{'type':'string','enum':['supported','qualified']},'reason':STRING},['claim_id','verdict','reason'])},
     'expected_items':{'type':'integer','minimum':1,'maximum':100},
     'publication_window':obj({'after':STRING,'before':STRING},['after','before']),
@@ -85,9 +85,9 @@ def validate_report(report):
             raise ValueError('Review must reference each claim exactly once')
         if review.get('verdict') not in ('supported','qualified'):
             raise ValueError('Resolve, qualify or remove contradicted claims before rendering')
-        short(review.get('reason'),'review reasoning',1500)
+        reason=short(review.get('reason'),'review reasoning',1500)
         if review['verdict']=='qualified' and not by_id[review['claim_id']]['caveat']:
-            raise ValueError('Qualified claims need a visible caveat')
+            by_id[review['claim_id']]['caveat']=reason
         review_map[review['claim_id']]=review
     if set(review_map)!=set(by_id):
         raise ValueError('Review every claim against the supporting passages before rendering')
@@ -139,8 +139,10 @@ def validate_report(report):
             raise ValueError('Invalid report section')
         heading=short(section.get('heading'),'section heading',200)
         ids=section.get('claim_ids')
-        if not isinstance(ids,list) or not ids or any(cid not in by_id for cid in ids):
-            raise ValueError('Sections must reference known supported claims')
+        if not isinstance(ids,list) or not ids:
+            raise ValueError('Each section needs at least one claim ID; put unresolved gaps in report.gaps')
+        if any(cid not in by_id for cid in ids):
+            raise ValueError('Section references an unknown claim ID; use IDs from report.claims')
         lines+=['','## '+heading,'']
         for cid in ids:
             c=by_id[cid];used_claims.add(cid)
