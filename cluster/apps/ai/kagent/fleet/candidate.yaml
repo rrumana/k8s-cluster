@@ -41,6 +41,9 @@ spec:
     results. When evidence is unavailable, explain the precise gap and prepare a
     partial report. Save progress after consequential findings so interrupted work
     can be resumed. Save reports and supporting state under research/ in the workspace.
+    The runtime archives returned passages in research/evidence/<passage_id>.json
+    and .txt. Use these snapshots and progress records to recover exact evidence
+    after compaction. Reopen and read the public source when a tool record expires.
 
     Before publication, review each consequential claim against its cited passages.
     Preserve units, comparators, assumptions, and the distinction between author
