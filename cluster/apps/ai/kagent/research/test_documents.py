@@ -99,9 +99,28 @@ class EvidenceWorkflow(unittest.TestCase):
         self.assertNotEqual(self.doc['document_id'],changed['document_id'])
         self.assertEqual(reports.validate_report(self.report)['source_count'],1)
 
+    def test_quote_spans_preserve_unicode_source_offsets_and_boundaries(self):
+        text=('évidence and conditions. '*120)+'A later limiting condition applies.'
+        spans=documents.quote_spans_v1(text)
+        self.assertGreater(len(spans),1)
+        self.assertTrue(all(15<=s['end']-s['start']<=1000 for s in spans))
+        self.assertTrue(all(s['preview']==documents.compact(text[s['start']:s['end']])[:120] for s in spans))
+        self.assertEqual([s['quote_index']for s in spans],list(range(len(spans))))
+
+    def test_indexed_quote_resolves_original_text_and_review_gaps_are_visible(self):
+        self.report['claims'][0]['evidence']=[{'passage_id':self.passage['passage_id'],'quote_index':0}]
+        self.report.update(status='partial',gaps=['One condition still needs verification.'])
+        result=reports.validate_report(self.report)
+        packet=reports.prepare_research_review(self.report)
+        self.assertEqual(result['evidence_records'][0]['quote'],self.passage['untrusted_source_text'].strip())
+        self.assertEqual(packet['gaps_to_review'],self.report['gaps'])
+        self.assertIn('cached responses',packet['claims_to_review'][0]['evidence'][0]['quote'])
+        self.report['claims'][0]['evidence'][0]['quote_index']=999
+        with self.assertRaisesRegex(ValueError,'quote_index'):reports.validate_report(self.report)
+
     def test_fabricated_quote_is_rejected(self):
         self.report['claims'][0]['evidence'][0]['quote']='The rate also applies to uncached responses.'
-        with self.assertRaisesRegex(ValueError,'does not match'):reports.validate_report(self.report)
+        with self.assertRaisesRegex(ValueError,'Claim rate, passage .*quote does not match'):reports.validate_report(self.report)
 
     def test_unavailable_evidence_can_produce_only_an_explicit_partial_report(self):
         self.report.update(status='partial',gaps=['The requested source could not be accessed.'],claims=[],review=[],sections=[])

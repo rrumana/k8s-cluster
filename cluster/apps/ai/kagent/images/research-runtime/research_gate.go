@@ -62,6 +62,9 @@ func researchBeforeTool(ctx adkagent.Context, t tool.Tool, args map[string]any) 
 	if err := researchWorkspacePath("/data/workspace", path); err != nil {
 		return map[string]any{"isError": true, "error": err.Error()}, nil
 	}
+	if (t.Name() == "write_file" || t.Name() == "edit_file") && researchProtectedWrite("/data/workspace", path) {
+		return map[string]any{"isError": true, "error": "Published report versions, evidence snapshots and the reading ledger are runtime-managed. Save a draft or validate a new report version."}, nil
+	}
 	return nil, nil
 }
 
@@ -136,13 +139,21 @@ func researchAfterToolInWorkspace(ctx adkagent.Context, t tool.Tool, args, resul
 	// replacing one aggregate receipt map loses concurrent siblings' entries.
 	add := func(p map[string]any) error {
 		id, _ := p["passage_id"].(string)
-		if strings.HasPrefix(id, "pass_") && len(id) == 69 {
+		if researchHexID(id, "pass_") {
 			if err := saveResearchPassage(p, id, workspace); err != nil {
+				return err
+			}
+			if err := researchRecordMetadata(ctx, p, true); err != nil {
 				return err
 			}
 			return ctx.State().Set(researchReceiptsKey+":"+id, true)
 		}
 		return nil
+	}
+	if name == "open_document" || name == "paper_outline" {
+		if err := researchRecordMetadata(ctx, payload, false); err != nil {
+			return nil, err
+		}
 	}
 	if name == "read_document" {
 		if err := add(payload); err != nil {
@@ -167,7 +178,7 @@ func researchAfterToolInWorkspace(ctx adkagent.Context, t tool.Tool, args, resul
 				return nil, err
 			}
 		}
-		return nil, nil
+		return researchReviewedPayload(ctx, payload)
 	}
 	if name != "validate_research_report" || payload["valid"] != true {
 		return nil, nil
@@ -200,6 +211,15 @@ func researchAfterToolInWorkspace(ctx adkagent.Context, t tool.Tool, args, resul
 	if expected != hex.EncodeToString(sum[:]) {
 		return nil, fmt.Errorf("rendered research report checksum mismatch")
 	}
+	validatorSHA := expected
+	ledger, err := researchReportLedger(researchLedger(ctx), payload, report)
+	if err != nil {
+		return map[string]any{"isError": true, "error": err.Error()}, nil
+	}
+	markdown, expected = researchAppendReadingInventory(markdown, ledger)
+	if len(markdown) > 512*1024 {
+		return nil, fmt.Errorf("research report and inventory exceed the artifact bound")
+	}
 	directory := filepath.Join(workspace, "research")
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return nil, err
@@ -213,7 +233,7 @@ func researchAfterToolInWorkspace(ctx adkagent.Context, t tool.Tool, args, resul
 	if err := writeResearchArtifact(target, []byte(markdown)); err != nil {
 		return nil, err
 	}
-	record, err := json.Marshal(map[string]any{"schema_version": 1, "report_sha256": expected, "report": args["report"], "used_passage_ids": ids, "validation": payload["validation"], "coverage": payload["coverage"]})
+	record, err := json.Marshal(map[string]any{"schema_version": 1, "report_sha256": expected, "validator_sha256": validatorSHA, "reading_ledger": ledger, "resolved_evidence": payload["evidence_records"], "report": args["report"], "used_passage_ids": ids, "validation": payload["validation"], "coverage": payload["coverage"]})
 	if err != nil {
 		return nil, err
 	}
@@ -230,6 +250,13 @@ func researchAfterToolInWorkspace(ctx adkagent.Context, t tool.Tool, args, resul
 }
 
 func researchBeforeModel(ctx adkagent.Context, req *adkmodel.LLMRequest) (*adkmodel.LLMResponse, error) {
+	return researchBeforeModelInWorkspace(ctx, req, "/data/workspace")
+}
+
+func researchBeforeModelInWorkspace(ctx adkagent.Context, req *adkmodel.LLMRequest, workspace string) (*adkmodel.LLMResponse, error) {
+	if err := saveResearchLedger(ctx, workspace); err != nil {
+		return nil, err
+	}
 	receipts := 0
 	for key, value := range ctx.State().All() {
 		if strings.HasPrefix(key, researchReceiptsKey+":") && value == true {

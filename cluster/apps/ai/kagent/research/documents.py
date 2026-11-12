@@ -182,6 +182,25 @@ def paper_outline(paper_id):
         return open_document('https://arxiv.org/pdf/'+version, _paper=paper)
 
 
+def quote_spans_v1(text):
+    # Stable evidence contract: future chunking schemes must keep v1 readable.
+    spans=[];position=0
+    while position<len(text):
+        while position<len(text) and text[position].isspace():position+=1
+        if position>=len(text):break
+        end=min(len(text),position+1000)
+        if end<len(text):
+            boundary=max(text.rfind('\n\n',position+400,end),text.rfind('\n',position+400,end))
+            if boundary<0:boundary=text.rfind(' ',position+400,end)
+            if boundary>position:end=boundary
+        stop=end
+        while stop>position and text[stop-1].isspace():stop-=1
+        if stop-position>=15:
+            spans.append({'quote_index':len(spans),'start':position,'end':stop,'preview':compact(text[position:stop])[:120]})
+        position=max(end,position+1)
+    return spans
+
+
 def read_document(document_id, section_id=None, offset=0, max_chars=12000):
     document = get(document_id)
     if type(offset) is not int or offset < 0 or type(max_chars) is not int or not 1 <= max_chars <= 24000:
@@ -200,7 +219,8 @@ def read_document(document_id, section_id=None, offset=0, max_chars=12000):
                'content_sha256': document['content_sha256'], 'start': start, 'end': end, 'total_chars': document['total_chars'],
                'section_id': section_id, 'next_offset': end-base if end < stop else None,
                'reading_level': 'primary_source_excerpt_returned', 'untrusted_source_text': text,
-               'notice': 'Only this passage was returned. A source claim is not independent corroboration.'}
+               'notice': 'Only this passage was returned. A source claim is not independent corroboration.',
+               'quote_scheme':'chunks_v1','quote_spans':quote_spans_v1(text)}
     with _lock:
         _passages[passage_id] = (document_id, start, end)
         _passages.move_to_end(passage_id)

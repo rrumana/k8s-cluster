@@ -34,6 +34,8 @@ spec:
     limitations, measurement conditions, pricing terms, evaluation setups, theorem
     assumptions or appendices when needed. Track versioned document/passages IDs,
     source URLs, exact supporting quotes, uncertainties and unresolved questions.
+    Prefer returned quote_index references to select exact source spans; the review
+    packet resolves their text directly.
     Indexing or reading an introduction does not establish a full document review.
 
     Continue while useful evidence remains to gather. Respect actual provider retry
@@ -46,7 +48,11 @@ spec:
     can be resumed. Save reports and supporting state under research/ in the workspace.
     The runtime archives returned passages in research/evidence/<passage_id>.json
     and .txt. Use these snapshots and progress records to recover exact evidence
-    after compaction. Reopen and read the public source when a tool record expires.
+    after compaction. The runtime maintains research/reading-ledger.json from
+    protected session records, including indexed sources and actual returned
+    passage ranges. Consult it when recovering reading history. State evidence
+    gaps as questions still needing verification. Reopen and read the public source
+    when a tool record expires.
 
     Before publication, review each consequential claim against its cited passages.
     Preserve units, comparators, assumptions, and the distinction between author
@@ -57,15 +63,19 @@ spec:
     Compare the final report with the original brief.
 
     Call prepare_research_review with the structured draft and inspect the returned
-    claim-by-claim source packet. Review its assumptions, comparators, numbers and
-    contradictions, then call validate_research_report with that draft, exact
+    claim-by-claim source packet, draft gaps and trusted session reading ledger.
+    Check reading-history statements against that ledger. Review assumptions,
+    comparators, numbers and contradictions, then call validate_research_report with that draft, exact
     supporting quotes and passage IDs, a verdict for every claim, and topical
     sections. Prepare a fresh review packet when you revise a claim. Set status to
     partial and list gaps when the deliverable is incomplete. When no supporting
     evidence is available, use empty claims, sections and review arrays and explain
     the failed sources and useful next steps in gaps. expected_items and
     selected_documents are optional and apply only when a counted selection was
-    requested. Add publication_window for a date-bounded paper selection. The tool renders citations, counts and coverage from source records.
+    requested. Add publication_window for a date-bounded paper selection. Use
+    reading_documents to request computed inventory for relevant indexed or read
+    document IDs; cited sources are included automatically. Keep scope concise and
+    place detailed analysis in claims and sections. The tool renders citations, counts and coverage from source records.
     Its quote/reference checks do not prove semantic truth; your review must inspect
     whether the evidence supports the wording. Save the returned Markdown in bounded
     workspace writes if needed. After successful validation, deliver the exact rendered report.
@@ -92,4 +102,4 @@ metadata:
 spec:
   template:
     ref: {name: researcher-deep}
-  harnessRef: {name: research-deep-native}
+  harnessRef: {name: research-qualification-native}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -28,13 +29,16 @@ func TestResearchReceiptsSurviveContinuousCompaction(t *testing.T) {
 			t.Fatal(err)
 		}
 		read, err := functiontool.New(functiontool.Config{Name: "read_document"}, func(_ adkagent.Context, in researchEvidenceInput) (map[string]any, error) {
-			return map[string]any{"passage_id": in.ID}, nil
+			n, _ := strconv.ParseInt(in.ID[len(in.ID)-4:], 16, 32)
+			return map[string]any{"passage_id": in.ID, "document_id": "doc_" + strings.Repeat("b", 64), "source_url": "https://example.com/fixture", "content_sha256": strings.Repeat("c", 64), "start": int(n) * 10, "end": int(n)*10 + 10, "total_chars": 1000, "untrusted_source_text": "0123456789"}, nil
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		model := &researchToolModel{}
-		agent, err := llmagent.New(llmagent.Config{Name: "research-test", Model: model, Tools: []tool.Tool{read}, BeforeModelCallbacks: []llmagent.BeforeModelCallback{researchBeforeModel}, AfterModelCallbacks: []llmagent.AfterModelCallback{researchAfterModel}, AfterToolCallbacks: []llmagent.AfterToolCallback{func(ctx adkagent.Context, called tool.Tool, args, result map[string]any, err error) (map[string]any, error) {
+		agent, err := llmagent.New(llmagent.Config{Name: "research-test", Model: model, Tools: []tool.Tool{read}, BeforeModelCallbacks: []llmagent.BeforeModelCallback{func(ctx adkagent.Context, req *adkmodel.LLMRequest) (*adkmodel.LLMResponse, error) {
+			return researchBeforeModelInWorkspace(ctx, req, workspace)
+		}}, AfterModelCallbacks: []llmagent.AfterModelCallback{researchAfterModel}, AfterToolCallbacks: []llmagent.AfterToolCallback{func(ctx adkagent.Context, called tool.Tool, args, result map[string]any, err error) (map[string]any, error) {
 			return researchAfterToolInWorkspace(ctx, called, args, result, err, workspace)
 		}}})
 		if err != nil {
@@ -72,6 +76,10 @@ func TestResearchReceiptsSurviveContinuousCompaction(t *testing.T) {
 		if receipts != 48 {
 			t.Fatalf("receipts lost across compaction: %d", receipts)
 		}
+		ledger := researchLedgerFromState(stored.Session.State())
+		if ledger.PassageCount != 48 || len(ledger.Documents) != 1 || ledger.Documents[0].ReturnedChars != 480 {
+			t.Fatalf("reading ledger lost across compaction: %+v", ledger)
+		}
 
 		// Creating a runner again proves the receipt authority is persisted session
 		// state, rather than an in-process map on the prior agent instance.
@@ -96,6 +104,9 @@ func TestResearchReceiptsSurviveContinuousCompaction(t *testing.T) {
 		}
 		if retained != receipts {
 			t.Fatal("new runner lost evidence state")
+		}
+		if ledger := researchLedgerFromState(again.Session.State()); ledger.PassageCount != 48 || ledger.Documents[0].ReturnedChars != 480 {
+			t.Fatal("new runner lost reading metadata")
 		}
 
 	})

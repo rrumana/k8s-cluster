@@ -12,28 +12,29 @@ def obj(properties, required):
 
 STRING={'type':'string'}
 REPORT_SCHEMA=obj({
-    'title':STRING, 'scope':STRING, 'status':{'type':'string','enum':['complete','partial']},
-    'gaps':{'type':'array','items':STRING},
+    'title':{**STRING,'maxLength':250}, 'scope':{**STRING,'maxLength':3000}, 'status':{'type':'string','enum':['complete','partial']},
+    'gaps':{'type':'array','maxItems':30,'items':{**STRING,'maxLength':1000}},
     'claims':{'type':'array','minItems':0,'maxItems':60,'items':obj({
-        'id':STRING,'statement':STRING,'kind':{'type':'string','enum':['author_claim','observation','inference']},
-        'caveat':STRING,'evidence':{'type':'array','minItems':1,'maxItems':6,'items':obj({'passage_id':STRING,'quote':STRING},['passage_id','quote'])}
+        'id':{**STRING,'maxLength':50},'statement':{**STRING,'maxLength':3000},'kind':{'type':'string','enum':['author_claim','observation','inference']},
+        'caveat':{**STRING,'maxLength':1500},'evidence':{'type':'array','minItems':1,'maxItems':6,'items':obj({'passage_id':{**STRING,'pattern':'^pass_[a-f0-9]{64}$'},'quote':{**STRING,'minLength':15,'maxLength':1000},'quote_index':{'type':'integer','minimum':0},'quote_scheme':{'type':'string','enum':['chunks_v1']}},['passage_id'])}
     },['id','statement','kind','evidence'])},
-    'sections':{'type':'array','items':obj({'heading':STRING,'claim_ids':{'type':'array','minItems':1,'items':STRING},'interpretation':STRING},['heading','claim_ids'])},
-    'review':{'type':'array','items':obj({'claim_id':STRING,'verdict':{'type':'string','enum':['supported','qualified']},'reason':STRING},['claim_id','verdict','reason'])},
+    'sections':{'type':'array','items':obj({'heading':{**STRING,'maxLength':200},'claim_ids':{'type':'array','minItems':1,'items':STRING},'interpretation':{**STRING,'maxLength':4000}},['heading','claim_ids'])},
+    'review':{'type':'array','items':obj({'claim_id':STRING,'verdict':{'type':'string','enum':['supported','qualified']},'reason':{**STRING,'maxLength':1500}},['claim_id','verdict','reason'])},
     'expected_items':{'type':'integer','minimum':1,'maximum':100},
     'publication_window':obj({'after':STRING,'before':STRING},['after','before']),
-    'selected_documents':{'type':'array','items':STRING}
+    'selected_documents':{'type':'array','items':STRING},
+    'reading_documents':{'type':'array','maxItems':100,'items':{**STRING,'pattern':'^doc_[a-f0-9]{64}$'}}
 },['title','scope','status','claims','sections','review'])
 
 
 def short(value, name, maximum=6000):
     if not isinstance(value, str) or not value.strip() or len(value) > maximum:
-        raise ValueError('Invalid '+name)
+        raise ValueError('Use 1–'+str(maximum)+' characters for '+name)
     return value.strip()
 
 
 def validate_report(report):
-    if not isinstance(report, dict) or set(report)-{'title','scope','status','gaps','claims','sections','review','expected_items','selected_documents','publication_window'}:
+    if not isinstance(report, dict) or set(report)-{'title','scope','status','gaps','claims','sections','review','expected_items','selected_documents','publication_window','reading_documents'}:
         raise ValueError('Use the documented structured report fields')
     title = short(report.get('title'), 'title', 250)
     scope = short(report.get('scope'), 'scope', 3000)
@@ -50,7 +51,7 @@ def validate_report(report):
         raise ValueError('Supply supported claims, their reviews and sections; an evidence-free partial report must list its gaps')
     if not claims and sections:
         raise ValueError('An evidence-free partial report uses empty claims, review and sections arrays')
-    by_id, sources, intervals, cited_passages = {}, {}, {}, set()
+    by_id, sources, intervals, cited_passages, resolved_evidence = {}, {}, {}, set(), []
     for claim in claims:
         if not isinstance(claim,dict) or set(claim)-{'id','statement','kind','evidence','caveat'}:
             raise ValueError('Invalid claim fields')
@@ -66,12 +67,19 @@ def validate_report(report):
             raise ValueError('Every claim needs 1–6 supporting passage references')
         refs=[]
         for item in evidence:
-            if not isinstance(item,dict) or set(item)!={'passage_id','quote'}:
-                raise ValueError('Evidence must contain passage_id and a short exact quote')
-            quote=short(item['quote'],'supporting quote',1000)
+            if not isinstance(item,dict) or set(item)-{'passage_id','quote','quote_index','quote_scheme'} or 'passage_id' not in item or ('quote' in item)==('quote_index' in item):
+                raise ValueError('Evidence needs passage_id and exactly one of quote or quote_index')
             document,text,start,end=documents.passage(item['passage_id'])
+            if 'quote_index' in item:
+                index=item['quote_index'];spans=documents.quote_spans_v1(text)
+                if item.get('quote_scheme','chunks_v1')!='chunks_v1' or type(index)is not int or not 0<=index<len(spans):
+                    raise ValueError('Use a quote_index returned for this passage (chunks_v1)')
+                span=spans[index];quote=text[span['start']:span['end']]
+            else:
+                quote=short(item['quote'],'supporting quote for claim '+cid,1000)
             if len(documents.compact(quote))<15 or documents.compact(quote) not in documents.compact(text):
-                raise ValueError('Supporting quote does not match the returned source passage')
+                raise ValueError('Claim '+cid+', passage '+str(item['passage_id'])+': quote does not match; copy an exact span or use a returned quote_index')
+            resolved_evidence.append({'claim_id':cid,'passage_id':item['passage_id'],'quote':quote,'source_url':document['source_url'],'content_sha256':document['content_sha256']})
             did=document['document_id'];sources[did]=document
             intervals.setdefault(did,[]).append((start,end));cited_passages.add(item['passage_id'])
             refs.append(did)
@@ -85,12 +93,17 @@ def validate_report(report):
             raise ValueError('Review must reference each claim exactly once')
         if review.get('verdict') not in ('supported','qualified'):
             raise ValueError('Resolve, qualify or remove contradicted claims before rendering')
-        reason=short(review.get('reason'),'review reasoning',1500)
-        if review['verdict']=='qualified' and not by_id[review['claim_id']]['caveat']:
-            by_id[review['claim_id']]['caveat']=reason
+        reason=short(review.get('reason'),'review reasoning for '+review['claim_id'],1500)
+        if review['verdict']=='qualified':
+            current=by_id[review['claim_id']]['caveat']
+            by_id[review['claim_id']]['caveat']=(current+' Review qualification: '+reason) if current and current!=reason else reason
         review_map[review['claim_id']]=review
     if set(review_map)!=set(by_id):
         raise ValueError('Review every claim against the supporting passages before rendering')
+    reading_documents=report.get('reading_documents',[])
+    if not isinstance(reading_documents,list) or len(reading_documents)>100:
+        raise ValueError('Use reading_documents for the relevant reading-inventory document IDs')
+    for did in reading_documents:documents.get(did)
     selected=report.get('selected_documents',[])
     expected=report.get('expected_items')
     if not isinstance(selected,list) or any(s not in sources for s in selected) or len(set(selected))!=len(selected):
@@ -171,7 +184,7 @@ def validate_report(report):
         lines+=['','Coverage records cited passages returned by the tools. Validation checks references, quotations and counts; claim support remains a model review.']
     markdown='\n'.join(lines)+'\n'
     return {'valid':True,'markdown':markdown,'report_sha256':documents.digest(markdown),'review_packet_id':review_fingerprint(report),'used_passage_ids':sorted(cited_passages),
-            'claim_count':len(by_id),'source_count':len(sources),'selected_count':len(selected),'coverage':coverage,
+            'evidence_records':resolved_evidence,'claim_count':len(by_id),'source_count':len(sources),'selected_count':len(selected),'coverage':coverage,
             'validation':'structural checks passed; semantic review is model-supplied, not an independent verifier'}
 
 
@@ -193,15 +206,16 @@ def prepare_research_review(report):
     packet=[]
     for claim in report['claims']:
         evidence=[]
-        for ref in claim['evidence']:
+        records=[r for r in checked['evidence_records'] if r['claim_id']==claim['id']]
+        for ref in records:
             document,text,start,end=documents.passage(ref['passage_id'])
             flattened=documents.compact(text);quoted=documents.compact(ref['quote'])
             position=flattened.find(quoted)
             context=flattened[max(0,position-1200):position+len(quoted)+1200]
             evidence.append({'passage_id':ref['passage_id'],'source_url':document['source_url'],'quote':ref['quote'],
                              'surrounding_source_text':context,'review_excerpt_whitespace_normalized':True,
-                             'locator':{'start':start,'end':end},'content_sha256':document['content_sha256']})
+                             'locator':{'start':start,'end':end},'content_sha256':document['content_sha256'],'extraction_quality':document.get('extraction','unspecified')})
         packet.append({'claim_id':claim['id'],'statement':claim['statement'],'kind':claim['kind'],'caveat':claim.get('caveat',''),'evidence':evidence})
-    return {'review_packet_id':checked['review_packet_id'],'scope':report['scope'],'sections_to_review':report['sections'],'claims_to_review':packet,
+    return {'review_packet_id':checked['review_packet_id'],'scope':report['scope'],'sections_to_review':report['sections'],'gaps_to_review':report.get('gaps',[]),'claims_to_review':packet,
             'review_instructions':'Review each statement against its exact evidence. Check comparators, units, assumptions, omissions, contradictions and source independence. Preserve the precise scope of proofs and measurements. Qualify or remove unsupported wording. Submit per-claim verdicts and reasons through validate_research_report; a changed draft needs a fresh review packet.',
             'status':'structural preflight passed; semantic review pending'}
