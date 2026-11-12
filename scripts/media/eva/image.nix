@@ -6,6 +6,45 @@
 let
   pkgs = import nixpkgs { system = "x86_64-linux"; };
   python = pkgs.python3.withPackages (p: [ p.click p.pyyaml ]);
+  base = builtins.path { path = baseArchive; name = "jellyfin-amd64-base.tar"; };
+  cecil = pkgs.fetchurl {
+    url = "https://api.nuget.org/v3-flatcontainer/mono.cecil/0.11.6/mono.cecil.0.11.6.nupkg";
+    sha256 = "d2a23832aaa948ba9a01acc42b5726e34c5f995958f1b30d45c0e7c70b3a72d5";
+  };
+  markerTool = pkgs.runCommand "jellyfin-marker-fix-tool" {
+    nativeBuildInputs = [ pkgs.dotnet-sdk_10 pkgs.unzip ];
+    DOTNET_CLI_TELEMETRY_OPTOUT = "1";
+    DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1";
+  } ''
+    mkdir project empty-feed
+    cp ${./marker-fix/MarkerFix.csproj} project/MarkerFix.csproj
+    cp ${./marker-fix/Program.cs} project/Program.cs
+    unzip -p ${cecil} lib/netstandard2.0/Mono.Cecil.dll > project/Mono.Cecil.dll
+    export DOTNET_CLI_HOME="$TMPDIR/cli-home"
+    export NUGET_PACKAGES="$TMPDIR/nuget-packages"
+    dotnet restore project/MarkerFix.csproj --source "$PWD/empty-feed"
+    dotnet build project/MarkerFix.csproj --no-restore -c Release -o $out
+  '';
+  markerAssembly = pkgs.runCommand "jellyfin-shared-markers" {
+    nativeBuildInputs = [ pkgs.dotnet-sdk_10 ];
+    DOTNET_CLI_TELEMETRY_OPTOUT = "1";
+  } ''
+    ${pkgs.python3}/bin/python3 - ${base} <<'PY'
+    import json, pathlib, sys, tarfile
+    names = {'Emby.Server.Implementations.dll', 'Jellyfin.Extensions.dll'}
+    with tarfile.open(sys.argv[1]) as archive:
+        manifest = json.load(archive.extractfile('manifest.json'))[0]
+        for layer in manifest['Layers']:
+            with tarfile.open(fileobj=archive.extractfile(layer)) as contents:
+                for member in contents:
+                    name = member.name.removeprefix('./')
+                    if name.startswith('usr/lib/jellyfin/bin/') and pathlib.Path(name).name in names:
+                        pathlib.Path(pathlib.Path(name).name).write_bytes(contents.extractfile(member).read())
+    PY
+    mkdir -p $out
+    export DOTNET_CLI_HOME="$TMPDIR/cli-home"
+    dotnet ${markerTool}/MarkerFix.dll Emby.Server.Implementations.dll Jellyfin.Extensions.dll $out/Emby.Server.Implementations.dll
+  '';
   upstream = pkgs.fetchurl {
     url = "https://raw.githubusercontent.com/joshuaboniface/rffmpeg/f54ac843c7c8a157562e7ce37aaebbc5cb41354e/rffmpeg";
     sha256 = "sha256-1WkpV35pofLQkowQPQ/U0zTCsJH6CZQcwNRiT/3cABc=";
@@ -23,11 +62,13 @@ let
     ln -s ${pkgs.openssh}/bin/sshd $out/opt/eva/bin/sshd
     cp ${./worker.py} $out/opt/eva/worker.py
     cp ${./start-worker.py} $out/opt/eva/start-worker.py
+    mkdir -p $out/usr/lib/jellyfin/bin
+    cp ${markerAssembly}/Emby.Server.Implementations.dll $out/usr/lib/jellyfin/bin/
   '';
 in pkgs.dockerTools.buildLayeredImage {
   name = "jellyfin-eva";
-  tag = "12.4-20261112-v7";
-  fromImage = builtins.path { path = baseArchive; name = "jellyfin-amd64-base.tar"; };
+  tag = "12.4-20261112-v8";
+  fromImage = base;
   created = "1970-01-01T00:00:01Z";
   # References under /opt pull their Nix store closures into the image without
   # replacing Ubuntu's merged-/usr symlinks at /bin and /lib.

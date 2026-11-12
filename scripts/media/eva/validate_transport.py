@@ -47,6 +47,26 @@ def active():
                           'WHERE p.cmd LIKE "ffmpeg % -i %" GROUP BY h.hostname').fetchall()
 
 
+def validate_controls(root):
+    result = {}
+    for name, sig in [('cancel', signal.SIGTERM), ('killed-wrapper', signal.SIGKILL)]:
+        process = subprocess.Popen(command(root / name, 300, ['-re']), stdin=subprocess.PIPE,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            time.sleep(4)
+            process.send_signal(sig)
+            result[name + '_returncode'] = process.wait(timeout=10)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+            process.stdin.close()
+        time.sleep(2)
+        run([FFPROBE, '-v', 'error', '-show_entries', 'format=duration', '-i', SOURCE])
+        assert not active()
+    return result
+
+
 def main():
     if os.getuid() != 1000:
         raise RuntimeError('Run as the Jellyfin service user (abc)')
@@ -68,6 +88,11 @@ def main():
               '-show_format', '-show_streams', '-of', 'json', '-i', SOURCE]).stdout)}
     source_video = next(s for s in result['source']['streams'] if s['codec_type'] == 'video')
     source_fps = float(Fraction(source_video['avg_frame_rate']))
+    if os.environ.get('EVA_VALIDATION_CONTROLS_ONLY') == 'true':
+        result.update(validate_controls(root))
+        result['result'] = 'passed'
+        print(json.dumps({k:v for k,v in result.items() if k != 'source'}, indent=2))
+        return
     jobs = []
     started = time.monotonic()
     try:
@@ -100,23 +125,7 @@ def main():
         run(command(seek, 8, ['-ss', '20']))
         run([FFMPEG, '-v', 'error', '-i', str(seek / 'index.m3u8'), '-t', '2', '-f', 'null', '-'])
         result['seek_and_decode'] = 'passed'
-        cancel = subprocess.Popen(command(root / 'cancel', 300, ['-re']), stdin=subprocess.PIPE,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        time.sleep(4)
-        cancel.terminate()
-        result['cancel_returncode'] = cancel.wait(timeout=10)
-        time.sleep(2)
-        result['active_after_cancel'] = active()
-        assert not result['active_after_cancel']
-        killed = subprocess.Popen(command(root / 'killed-wrapper', 300, ['-re']), stdin=subprocess.PIPE,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        time.sleep(4)
-        killed.kill()
-        result['killed_wrapper_returncode'] = killed.wait(timeout=5)
-        time.sleep(2)
-        # A later call must reclaim the dead wrapper's slot.
-        run([FFPROBE, '-v', 'error', '-show_entries', 'format=duration', SOURCE])
-        assert not active()
+        result.update(validate_controls(root))
         result['result'] = 'passed'
     finally:
         for process, log, _ in jobs:

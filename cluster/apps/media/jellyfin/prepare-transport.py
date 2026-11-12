@@ -9,7 +9,6 @@ for directory in ['/config/data/data', '/config/data/metadata', '/config/cache',
     Path(directory).mkdir(parents=True, exist_ok=True)
 if os.environ.get('EVA_VALIDATION') == 'true':
     Path('/cache/transcodes').mkdir(parents=True, exist_ok=True)
-    Path('/cache/transcodes/.jellyfin-transcode').touch()
     root = ET.Element('EncodingOptions')
     values = dict(HardwareAccelerationType='vaapi', VaapiDevice='/dev/dri/renderD128',
                   EncoderAppPathDisplay='/opt/eva/bin/ffmpeg', EnableHardwareEncoding='true',

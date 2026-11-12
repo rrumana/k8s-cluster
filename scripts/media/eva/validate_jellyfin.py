@@ -2,6 +2,7 @@
 import concurrent.futures
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import sqlite3
@@ -68,7 +69,7 @@ def setup():
 def main():
     state = setup()
     user = state['User']['Id']
-    for _ in range(60):
+    for attempt in range(60):
         items = request('/Items?' + urllib.parse.urlencode({'UserId': user, 'Recursive': 'true',
                          'IncludeItemTypes': 'Movie,Video', 'Fields': 'MediaSources,MediaStreams,Path'}))
         filename = Path(os.environ.get('EVA_VALIDATION_SOURCE', '/test-media/eva-capacity-hdr.mkv')).name
@@ -76,6 +77,10 @@ def main():
         if candidates and any(s.get('Type') == 'Video' and s.get('Width')
                               for s in candidates[0].get('MediaStreams', [])):
             break
+        if attempt == 5:
+            # Wizard completion may already have a root scan in progress when
+            # the disposable library is created. Refresh once that scan ends.
+            request('/Library/Refresh', method='POST')
         time.sleep(2)
     else:
         raise RuntimeError('The disposable fixture was not indexed')
@@ -84,6 +89,9 @@ def main():
     assert video.get('VideoRange') == 'HDR', video
     capture = Path('/cache/validation-native') / uuid.uuid4().hex[:12]
     capture.mkdir(parents=True)
+    clients = int(os.environ.get('EVA_VALIDATION_CLIENTS', '4'))
+    hold = int(os.environ.get('EVA_VALIDATION_HOLD_SECONDS', '20'))
+    assert 1 <= clients <= 8 and 15 <= hold <= 90
     profile = {
         'Name': 'Eva H264 1080p validation', 'MaxStreamingBitrate': 12500000,
         'DirectPlayProfiles': [],
@@ -127,7 +135,8 @@ def main():
             media = request(variant, device=device, raw=True).decode()
             segments = [s for s in media.splitlines() if s and not s.startswith('#')]
             assert segments, media
-            durations = [float(s.split(':', 1)[1].rstrip(',')) for s in media.splitlines() if s.startswith('#EXTINF:')]
+            durations = [float(s.split(':', 1)[1].split(',', 1)[0])
+                         for s in media.splitlines() if s.startswith('#EXTINF:')]
             first = 0
             if start_ticks:
                 position = 0
@@ -146,26 +155,45 @@ def main():
             assert output_video['codec_name'] == 'h264'
             assert output_video['width'] <= 1920 and output_video['height'] <= 1080, output_video
             # Hold overlapping clients long enough to inspect actual remote jobs.
-            time.sleep(max(0, 20 - (time.monotonic() - started)))
-            return {'index': i, 'first_segments_bytes': sizes, 'seconds': time.monotonic() - started,
+            time.sleep(max(0, hold - (time.monotonic() - started)))
+            observed = {'index': i, 'first_segments_bytes': sizes, 'seconds': time.monotonic() - started,
                     'first_segment_index': first,
                     'video': {k: output_video.get(k) for k in ('codec_name', 'width', 'height', 'color_space', 'color_transfer')}}
         finally:
             request('/Videos/ActiveEncodings?' + urllib.parse.urlencode({
                 'deviceId': device, 'playSessionId': info['PlaySessionId']}), method='DELETE', device=device)
+        logs = sorted(Path('/config/log').glob('FFmpeg.Transcode*'), key=lambda p: p.stat().st_mtime, reverse=True)
+        for log in logs:
+            text = log.read_text(errors='replace')
+            if f'-b:v {11500000+i*10000}' in text:
+                stats = re.findall(r'frame=\s*(\d+)\s+fps=\s*([0-9.]+)', text)
+                if stats:
+                    observed['last_fps'] = float(stats[-1][1])
+                    assert observed['last_fps'] >= 24, observed
+                    break
+        assert 'last_fps' in observed, 'Native encoder progress was not recorded'
+        return observed
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        futures = [pool.submit(play, i) for i in range(4)]
-        time.sleep(8)
-        with sqlite3.connect('/run/rffmpeg/rffmpeg.db') as db:
-            active = db.execute('SELECT h.hostname, COUNT(*) FROM processes p JOIN hosts h ON h.id=p.host_id '
-                                'WHERE p.cmd LIKE "ffmpeg % -i %" GROUP BY h.hostname').fetchall()
+    if os.environ.get('EVA_VALIDATION_MARKER_RACE') == 'true':
+        Path('/cache/transcodes/.jellyfin-transcode').unlink(missing_ok=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=clients) as pool:
+        futures = [pool.submit(play, i) for i in range(clients)]
+        for _ in range(20):
+            time.sleep(1)
+            with sqlite3.connect('/run/rffmpeg/rffmpeg.db') as db:
+                active = db.execute('SELECT h.hostname, COUNT(*) FROM processes p JOIN hosts h ON h.id=p.host_id '
+                                    'WHERE p.cmd LIKE "ffmpeg % -i %" GROUP BY h.hostname').fetchall()
+            if sum(n for _, n in active) == clients:
+                break
+            if all(f.done() for f in futures):
+                break
         results = [f.result() for f in futures]
-    seek = play(4, 200000000)
+        assert sum(n for _, n in active) == clients, active
+    seek = play(clients, 200000000)
     subtitle = next((s['Index'] for s in item['MediaStreams']
                      if s['Type'] == 'Subtitle' and s.get('IsExternal')), None)
     assert subtitle is not None, 'The external subtitle fixture was not indexed'
-    burned = play(5, subtitle=subtitle)
+    burned = play(clients + 1, subtitle=subtitle)
     result = {'server_version': request('/System/Info/Public')['Version'], 'clients': results,
               'active': active, 'seek_to_twenty_seconds': seek, 'subtitle_burn_in': burned,
               'captured_segments': str(capture)}

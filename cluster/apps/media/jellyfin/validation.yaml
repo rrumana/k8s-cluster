@@ -21,7 +21,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       initContainers:
         - name: transport
-          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v7@sha256:67bc815dd5589e70f493be1949043b6a33e21a1c177b642c0a75990858d31483
+          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v8@sha256:60f1daae1709e94bf27026c91905191f7a27e57cbccb2ef0f108c69aa3ec05d0
           command: [/opt/eva/bin/python3, /transport/prepare-transport.py]
           env:
             - {name: RFFMPEG_CONFIG, value: /transport/rffmpeg.yml}
@@ -40,7 +40,7 @@ spec:
             - {name: host-key, mountPath: /credentials/host, readOnly: true}
       containers:
         - name: jellyfin
-          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v7@sha256:67bc815dd5589e70f493be1949043b6a33e21a1c177b642c0a75990858d31483
+          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v8@sha256:60f1daae1709e94bf27026c91905191f7a27e57cbccb2ef0f108c69aa3ec05d0
           env:
             - {name: PUID, value: "1000"}
             - {name: PGID, value: "1000"}
