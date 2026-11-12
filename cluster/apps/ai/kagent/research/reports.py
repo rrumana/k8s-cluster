@@ -158,7 +158,13 @@ def validate_report(report):
 
 
 def review_fingerprint(report):
-    return documents.digest(json.dumps({k:v for k,v in report.items() if k!='review'},sort_keys=True,separators=(',',':'),ensure_ascii=False))
+    def normalized(value):
+        if isinstance(value,dict):
+            return {k:normalized(v) for k,v in value.items() if v not in (None,'',[],{})}
+        if isinstance(value,list):
+            return [normalized(v) for v in value]
+        return value
+    return documents.digest(json.dumps(normalized({k:v for k,v in report.items() if k!='review'}),sort_keys=True,separators=(',',':'),ensure_ascii=False))
 
 
 def prepare_research_review(report):

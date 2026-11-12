@@ -81,4 +81,4 @@ metadata:
 spec:
   template:
     ref: {name: researcher-deep}
-  harnessRef: {name: research-deep-native}
+  harnessRef: {name: research-qualification-native}
