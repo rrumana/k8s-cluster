@@ -23,7 +23,7 @@ def main():
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 126
-    if '-i' in args:
+    if args[0] == '/usr/lib/jellyfin-ffmpeg/ffmpeg' and '-i' in args:
         if '-filter_threads' not in args:
             args[1:1] = ['-filter_threads', '2']
         if '-filter_complex_threads' not in args:

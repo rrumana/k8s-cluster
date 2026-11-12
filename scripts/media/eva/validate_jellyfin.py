@@ -39,6 +39,7 @@ def setup():
         return state
     password = secrets.token_urlsafe(24)
     request('/Startup/Configuration', {'UICulture': 'en-US', 'MetadataCountryCode': 'US', 'PreferredMetadataLanguage': 'en'})
+    request('/Startup/User')
     request('/Startup/User', {'Name': 'eva-validation', 'Password': password})
     request('/Startup/RemoteAccess', {'EnableRemoteAccess': False, 'EnableAutomaticPortMapping': False})
     request('/Startup/Complete', method='POST')
@@ -88,13 +89,13 @@ def main():
             {'Condition': 'LessThanEqual', 'Property': 'Height', 'Value': '1080', 'IsRequired': True}]}],
     }
 
-    def play(i):
+    def play(i, start_ticks=None):
         device = f'eva-validation-{uuid.uuid4().hex[:10]}'
         info = request(f'/Items/{item["Id"]}/PlaybackInfo', {
             'UserId': user, 'DeviceProfile': profile, 'MaxStreamingBitrate': 12000000 + i * 10000,
             'EnableDirectPlay': False, 'EnableDirectStream': False, 'EnableTranscoding': True,
             'AllowVideoStreamCopy': False, 'AllowAudioStreamCopy': False,
-            'IsPlayback': True, 'StartTimeTicks': i * 1000000,
+            'IsPlayback': True, 'StartTimeTicks': i * 1000000 if start_ticks is None else start_ticks,
         }, device=device)
         source = info['MediaSources'][0]
         url = source.get('TranscodingUrl')
@@ -130,7 +131,9 @@ def main():
             active = db.execute('SELECT h.hostname, COUNT(*) FROM processes p JOIN hosts h ON h.id=p.host_id '
                                 'WHERE p.cmd LIKE "ffmpeg % -i %" GROUP BY h.hostname').fetchall()
         results = [f.result() for f in futures]
-    result = {'server_version': request('/System/Info/Public')['Version'], 'clients': results, 'active': active}
+    seek = play(4, 200000000)
+    result = {'server_version': request('/System/Info/Public')['Version'], 'clients': results,
+              'active': active, 'seek_to_twenty_seconds': seek}
     Path('/run/rffmpeg/jellyfin-validation-result.json').write_text(json.dumps(result, indent=2))
     print(json.dumps(result, indent=2))
 

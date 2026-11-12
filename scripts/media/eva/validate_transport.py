@@ -1,5 +1,6 @@
 """Run inside the private validation Pod as abc; use only disposable test media."""
 import concurrent.futures
+from fractions import Fraction
 import json
 import os
 from pathlib import Path
@@ -64,7 +65,9 @@ def main():
     root = Path('/cache/validation') / uuid.uuid4().hex[:12]
     root.mkdir(parents=True)
     result = {'directory': str(root), 'source': json.loads(run([FFPROBE, '-v', 'error',
-              '-show_format', '-show_streams', '-of', 'json', SOURCE]).stdout)}
+              '-show_format', '-show_streams', '-of', 'json', '-i', SOURCE]).stdout)}
+    source_video = next(s for s in result['source']['streams'] if s['codec_type'] == 'video')
+    source_fps = float(Fraction(source_video['avg_frame_rate']))
     jobs = []
     started = time.monotonic()
     try:
@@ -89,8 +92,8 @@ def main():
             video = next(s for s in probe['streams'] if s['codec_type'] == 'video')
             assert (video['codec_name'], video['width'], video['height']) == ('h264', 1920, 1080)
             assert float(probe['format']['duration']) >= 59
-            assert int(progress['frame']) >= 1440
-            assert float(progress['fps']) >= 24
+            assert int(progress['frame']) >= int(60 * source_fps) - 1
+            assert float(progress['fps']) >= source_fps
             result['streams'].append({'fps': progress['fps'], 'frames': progress['frame'],
                                       'duration': probe['format']['duration']})
         seek = root / 'seek'
@@ -105,6 +108,15 @@ def main():
         time.sleep(2)
         result['active_after_cancel'] = active()
         assert not result['active_after_cancel']
+        killed = subprocess.Popen(command(root / 'killed-wrapper', 300, ['-re']), stdin=subprocess.PIPE,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(4)
+        killed.kill()
+        result['killed_wrapper_returncode'] = killed.wait(timeout=5)
+        time.sleep(2)
+        # A later call must reclaim the dead wrapper's slot.
+        run([FFPROBE, '-v', 'error', '-show_entries', 'format=duration', SOURCE])
+        assert not active()
         result['result'] = 'passed'
     finally:
         for process, log, _ in jobs:

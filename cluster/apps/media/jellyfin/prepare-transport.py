@@ -21,7 +21,7 @@ if os.environ.get('EVA_VALIDATION') == 'true':
     for key, value in values.items():
         ET.SubElement(root, key).text = value
     codecs = ET.SubElement(root, 'HardwareDecodingCodecs')
-    for codec in ['h264', 'hevc', 'vp9', 'av1', 'mpeg2video']:
+    for codec in ['h264', 'hevc', 'vp9', 'av1']:
         ET.SubElement(codecs, 'string').text = codec
     ET.ElementTree(root).write('/config/encoding.xml', encoding='utf-8', xml_declaration=True)
 key = state / 'id_ed25519'
