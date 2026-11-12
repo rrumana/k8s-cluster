@@ -4,7 +4,7 @@ metadata:
   name: jellyfin-eva-validation
   annotations: {argocd.argoproj.io/sync-wave: "-10"}
 spec:
-  replicas: 1
+  replicas: 0
   strategy: {type: Recreate}
   selector:
     matchLabels: {app: jellyfin-eva-validation}
