@@ -23,16 +23,14 @@ def main():
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 126
+    if '-i' in args:
+        if '-filter_threads' not in args:
+            args[1:1] = ['-filter_threads', '2']
+        if '-filter_complex_threads' not in args:
+            args[1:1] = ['-filter_complex_threads', '2']
     child = None
 
     def stop(signum, _frame):
-        if child is not None and child.poll() is None:
-            os.killpg(child.pid, signal.SIGTERM)
-            try:
-                child.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                os.killpg(child.pid, signal.SIGKILL)
-                child.wait()
         raise SystemExit(128 + signum)
 
     for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
@@ -44,12 +42,34 @@ def main():
     if os.getppid() != parent:
         return 143
     os.environ.update(TMPDIR='/cache/tmp', XDG_CACHE_HOME='/cache/shaders')
-    child = subprocess.Popen(args, start_new_session=True)
+    parent = os.getpid()
+    def bind_encoder():
+        if ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGKILL, 0, 0, 0) != 0:
+            raise OSError(ctypes.get_errno(), 'PR_SET_PDEATHSIG')
+        if os.getppid() != parent:
+            os.kill(os.getpid(), signal.SIGKILL)
+    capabilities = '-hwaccels' in args
+    child = subprocess.Popen(args, start_new_session=True, preexec_fn=bind_encoder,
+                             stdout=subprocess.PIPE if capabilities else None,
+                             text=capabilities)
     try:
+        if capabilities:
+            output, _ = child.communicate()
+            # Mesa's VAAPI/Vulkan frame import fails on these Evas, and the
+            # image has no working OpenCL device. Use Jellyfin's native VAAPI
+            # copy-back / SIMD tone-mapping path instead of those pipelines.
+            sys.stdout.write('\n'.join(line for line in output.splitlines()
+                                       if line.strip() not in {'vulkan', 'opencl'}) + '\n')
+            return child.returncode
         return child.wait()
     finally:
         if child.poll() is None:
-            stop(signal.SIGTERM, None)
+            os.killpg(child.pid, signal.SIGTERM)
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(child.pid, signal.SIGKILL)
+                child.wait()
 
 
 if __name__ == '__main__':

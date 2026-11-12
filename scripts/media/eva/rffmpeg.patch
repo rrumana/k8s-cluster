@@ -1,17 +1,18 @@
 diff --git a/rffmpeg b/rffmpeg
-index 5610a3e..8676c5e 100755
+index 5610a3e..cf3000f 100755
 --- a/rffmpeg
 +++ b/rffmpeg
-@@ -21,6 +21,8 @@
+@@ -21,6 +21,9 @@
  ###############################################################################
  
  import click
++import ctypes
 +import fcntl
 +import time
  import logging
  import os
  import signal
-@@ -34,13 +36,14 @@ from pathlib import Path
+@@ -34,13 +37,14 @@ from pathlib import Path
  from pwd import getpwnam
  from re import search
  from sqlite3 import connect as sqlite_connect
@@ -27,7 +28,7 @@ index 5610a3e..8676c5e 100755
  
  
  # Use Postgresql if specified, otherwise use SQLite
-@@ -260,13 +263,12 @@ def generate_ssh_command(config, target_hostname):
+@@ -260,13 +264,12 @@ def generate_ssh_command(config, target_hostname):
      # Add SSH component
      ssh_command.append(config["ssh_command"])
      ssh_command.append("-q")
@@ -43,7 +44,7 @@ index 5610a3e..8676c5e 100755
  
      # Use SSH control persistence to keep sessions alive for subsequent commands
      if config["persist_time"] > 0:
-@@ -291,16 +293,58 @@ def run_command(command, stdin, stdout, stderr):
+@@ -291,16 +294,67 @@ def run_command(command, stdin, stdout, stderr):
      """
      Execute the command using subprocess.
      """
@@ -58,26 +59,35 @@ index 5610a3e..8676c5e 100755
 -    )
 -    return p
 +    global active_child
++    parent = os.getpid()
++    def bind_to_parent():
++        libc = ctypes.CDLL(None, use_errno=True)
++        if libc.prctl(1, signal.SIGKILL, 0, 0, 0) != 0:
++            raise OSError(ctypes.get_errno(), "PR_SET_PDEATHSIG")
++        if os.getppid() != parent:
++            os.kill(os.getpid(), signal.SIGKILL)
 +    active_child = Popen(command, shell=False, bufsize=0, universal_newlines=True,
-+                         stdin=stdin, stdout=stdout, stderr=stderr, start_new_session=True)
++                         stdin=stdin, stdout=stdout, stderr=stderr, start_new_session=True,
++                         preexec_fn=bind_to_parent)
 +    try:
 +        out, err = active_child.communicate()
 +        return CompletedProcess(command, active_child.returncode, out, err)
++    except BaseException:
++        if active_child.poll() is None:
++            os.killpg(active_child.pid, signal.SIGTERM)
++            try:
++                active_child.wait(timeout=5)
++            except TimeoutExpired:
++                os.killpg(active_child.pid, signal.SIGKILL)
++                active_child.wait()
++        raise
 +    finally:
-+        if active_child.poll() is not None:
-+            active_child = None
++        active_child = None
 +
 +
 +def terminate_command(signum, frame):
-+    global active_child
-+    if active_child is not None and active_child.poll() is None:
-+        os.killpg(active_child.pid, signal.SIGTERM)
-+        try:
-+            active_child.wait(timeout=5)
-+        except TimeoutExpired:
-+            os.killpg(active_child.pid, signal.SIGKILL)
-+            active_child.wait()
-+    cleanup()
++    # Unwind communicate/wait before waiting for the child again: Popen's
++    # waitpid lock is not reentrant inside a Python signal handler.
 +    raise SystemExit(128 + signum)
 +
 +
@@ -112,7 +122,7 @@ index 5610a3e..8676c5e 100755
  
  
  def get_target_host(config):
-@@ -358,6 +402,11 @@ def get_target_host(config):
+@@ -358,6 +412,11 @@ def get_target_host(config):
              log.debug(f"Host previously marked bad by PID {host['marking_pid']}")
              continue
  
@@ -124,7 +134,7 @@ index 5610a3e..8676c5e 100755
          # Try to connect to the host and run a very quick command to determine if it is workable
          if host["hostname"] not in ["localhost", "127.0.0.1"]:
              log.debug("Running SSH test")
-@@ -487,15 +536,16 @@ def run_remote_command(
+@@ -487,15 +546,16 @@ def run_remote_command(
      log.info(f"Running command on host '{target_hostname}' ({target_servername})")
      log.debug(f"Remote command: {' '.join(rffmpeg_ssh_command + rffmpeg_command)}")
  
@@ -150,7 +160,7 @@ index 5610a3e..8676c5e 100755
  
      return run_command(
          rffmpeg_ssh_command + rffmpeg_command, stdin, stdout, stderr
-@@ -539,10 +589,10 @@ def setup_logging(config):
+@@ -539,10 +599,10 @@ def setup_logging(config):
  
  
  def hook_signals():
@@ -165,7 +175,7 @@ index 5610a3e..8676c5e 100755
  
  
  def run_ffmpeg(config, ffmpeg_args):
-@@ -555,25 +605,18 @@ def run_ffmpeg(config, ffmpeg_args):
+@@ -555,25 +615,18 @@ def run_ffmpeg(config, ffmpeg_args):
  
      log.info(f"Starting rffmpeg as {cmd_name} with args: {' '.join(ffmpeg_args)}")
  
@@ -200,7 +210,7 @@ index 5610a3e..8676c5e 100755
  
  
  def run_control(config):
-@@ -1032,7 +1075,7 @@ def run_control(config):
+@@ -1032,7 +1085,7 @@ def run_control(config):
  # Entrypoint
  if __name__ == "__main__":
      all_args = sys.argv

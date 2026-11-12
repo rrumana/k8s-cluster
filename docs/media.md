@@ -158,6 +158,32 @@ Jellyfin integration. The reproducible process-level probe is
 [benchmark-eva-transcodes.py](../scripts/media/benchmark-eva-transcodes.py); use
 existing disposable input samples on target nodes and save output outside Git.
 
+The staged Eva integration is declared in
+[ffmpeg-workers.yaml](../cluster/apps/media/jellyfin/ffmpeg-workers.yaml).
+Four StatefulSet replicas use required host anti-affinity and one render-device
+allocation each, placing one worker on every Eva. The generic device plugin
+exposes only `/dev/dri/renderD128`; worker SSH and FFmpeg processes run as UID
+1000 without a privileged container. A small root init sets permissions on the
+worker's private temporary directory, without mounting host configuration.
+
+The pinned [image build](../scripts/media/eva/image.nix) layers Python, OpenSSH
+and [rffmpeg](https://github.com/joshuaboniface/rffmpeg) over the existing AMD64
+Jellyfin image. It preserves the original Jellyfin FFmpeg binaries. The local
+upstream patch verifies SSH host identities, reserves jobs under a lock, admits
+two input-processing FFmpeg jobs per worker, reclaims dead reservations and
+forwards process termination. Worker access accepts only the pinned FFmpeg and
+FFprobe commands. External Secrets generates separate client and pool-host
+Ed25519 identities with `CreatedOnce`; client private keys are absent from
+workers, and workers have no Kubernetes API token or application database mount.
+
+`jellyfin-shared-cache` is a separate 64-GiB CephFS RWX claim. Media mounts are
+read-only on workers. The cache, transcodes, `TMPDIR`, extracted subtitles and
+attachments, trickplay and metadata paths have identical names on the server
+and workers. The private `jellyfin-eva-validation` Deployment has an empty,
+disposable application database and no ingress. Its playback tests use a
+synthetic source and do not modify the live library. The existing live Jellyfin
+Deployment remains on Spark 1 until this path passes qualification.
+
 For distributed transcoding, retain one Jellyfin server and one database writer.
 A remote FFmpeg wrapper can select Eva workers for individual jobs; workers read
 the media and write per-stream segments to shared cache paths, while the server

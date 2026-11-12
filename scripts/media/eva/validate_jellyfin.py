@@ -27,7 +27,7 @@ def request(path, data=None, method=None, device=DEVICE, raw=False):
         with urllib.request.urlopen(req, timeout=120) as r:
             body = r.read()
     except urllib.error.HTTPError as exc:
-        raise RuntimeError(f'{req.method} {path.split("?")[0]}: HTTP {exc.code}: {exc.read()[:400]!r}') from None
+        raise RuntimeError(f'{req.get_method()} {path.split("?")[0]}: HTTP {exc.code}: {exc.read()[:400]!r}') from None
     return body if raw else (json.loads(body) if body else None)
 
 
@@ -69,7 +69,8 @@ def main():
     for _ in range(60):
         items = request('/Items?' + urllib.parse.urlencode({'UserId': user, 'Recursive': 'true',
                          'IncludeItemTypes': 'Movie,Video', 'Fields': 'MediaSources,MediaStreams,Path'}))
-        candidates = [i for i in items['Items'] if i.get('Path', '').endswith('eva-capacity-hdr.mkv')]
+        filename = Path(os.environ.get('EVA_VALIDATION_SOURCE', '/test-media/eva-capacity-hdr.mkv')).name
+        candidates = [i for i in items['Items'] if i.get('Path', '').endswith(filename)]
         if candidates:
             break
         time.sleep(2)

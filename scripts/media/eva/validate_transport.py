@@ -16,7 +16,7 @@ RAW = '/usr/lib/jellyfin-ffmpeg/ffmpeg'
 FILTER = ('scale_vaapi=w=1920:h=1080:format=p010,hwdownload,format=p010le,'
           'setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc,'
           'tonemapx=tonemap=bt2390:format=nv12,hwupload')
-SOURCE = '/test-media/eva-capacity-hdr.mkv'
+SOURCE = os.environ.get('EVA_VALIDATION_SOURCE', '/test-media/eva-capacity-hdr.mkv')
 
 
 def run(args, timeout=180):
@@ -58,6 +58,7 @@ def main():
              '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '60',
              '-vf', 'format=p010le,hwupload', '-c:v', 'hevc_vaapi', '-profile:v', 'main10',
              '-b:v', '94M', '-maxrate', '94M', '-bufsize', '188M',
+             '-bsf:v', 'hevc_metadata=colour_primaries=9:transfer_characteristics=16:matrix_coefficients=9',
              '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc',
              '-c:a', 'aac', '-ac', '2', str(fixture)], timeout=300)
     root = Path('/cache/validation') / uuid.uuid4().hex[:12]
