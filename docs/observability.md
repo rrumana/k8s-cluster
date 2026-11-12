@@ -85,9 +85,7 @@ whole native repository and the matched credentials/configuration, not selected
 files from inside it. Restore/search tests must cover application index counts
 and security behavior as well as snapshot readability.
 
-Verified private recovery sets are retained on the PC under
-`~/cluster-migration-state/search-upgrade-20261106`. Preserve the entire
-temporary native S3 service data/configuration and recovery runtime archives
-with its security export. These PC copies are independent; the in-cluster
-native snapshot claims are not. There is no automatic independent search
-backup guarantee; see [storage-backups.md](storage-backups.md).
+The historical PC upgrade archive is not an available recovery source. Establish
+an independent copy of the complete native snapshot repository, security export
+and matched configuration before maintenance. The in-cluster snapshot claims
+remain in Ceph's failure domain; see [storage-backups.md](storage-backups.md).

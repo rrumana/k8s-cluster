@@ -6,6 +6,49 @@ Jellyfin remains on Spark 1, Immich's server runs on an Eva and its machine
 learning service remains on Spark 2. These singleton deployments use `Recreate`;
 updates can interrupt playback, downloads or photo processing.
 
+## Requests, downloads and playback
+
+Solid arrows show traffic or control; dotted arrows show application setup
+contracts. Seerr-to-Servarr, indexer and download-client settings live in
+application state rather than these manifests, so confirm them in the apps.
+The repository does not declare a fixed Seerr-to-Jellyfin/Plex integration;
+playback routes below are independent client routes.
+
+```mermaid
+flowchart LR
+    Client["Browser / playback client"] --> Edge["HAProxy HTTPS"]
+    subgraph ARR["One arr-stack Pod / any Eva / shared network namespace"]
+        Seerr["Seerr / Jellyseerr"]
+        Servarr["Sonarr / Radarr"]
+        Lidarr["Lidarr"]
+        Prowlarr["Prowlarr"]
+        Qbit["qBittorrent"]
+        PF["pf-sync"]
+        VPN["Gluetun / tun0 / kill switch"]
+        Seerr -.->|"request API setup"| Servarr
+        Prowlarr -.->|"indexer API setup"| Servarr
+        Prowlarr -.->|"indexer API setup"| Lidarr
+        Servarr -.->|"download-client API setup"| Qbit
+        Lidarr -.->|"download-client API setup"| Qbit
+        PF -->|"localhost API: port and adapter"| Qbit
+        Qbit <-->|"peer payload"| VPN
+    end
+    Edge -->|"jellyseerr service"| Seerr
+    Edge -->|"jellyfin service"| Jellyfin["Jellyfin / Spark 1 / NVENC"]
+    Edge -->|"plex service"| Plex["Plex / Eva"]
+    VPN <-->|"WireGuard"| Proton["Proton VPN"]
+    Proton <-->|"torrent traffic"| Peers["Trackers / peers"]
+```
+
+[ARR's deployment](../cluster/apps/media/arr/deployment.yaml) and
+[Services](../cluster/apps/media/arr/service.yaml) establish the shared Pod,
+listeners and VPN controls. Gluetun supplies the forwarded-port file to pf-sync
+through an `emptyDir`; pf-sync verifies the listener as well as setting API
+preferences. Cluster API/database access uses allowed cluster subnets rather
+than the torrent payload route. Administrative UI routes are omitted for
+readability. Seerr's PostgreSQL target is separately declared in
+[arr-postgres-config](../cluster/apps/media/arr/postgres-configmap.yaml).
+
 ## Shared library and paths
 
 `media-library-bulk` retains the 7-TiB library on the `cephfs` filesystem's
@@ -26,6 +69,24 @@ The torrent aliases set `rasize=32768`: one 32-KiB EC stripe, reducing sparse
 read amplification. Old 128-KiB readahead and local-replica instructions are
 obsolete. EC shards do not provide complete host-local replicas, so
 `read_from_replica`/`crush_location` are not substitutes for this policy.
+
+Thick arrows below mean file/volume I/O, not HTTP or torrent traffic. The two
+library claims are aliases to one subvolume; config claims are separate per
+application. Playback mounts come from the
+[Jellyfin](../cluster/apps/media/jellyfin/deployment.yaml) and
+[Plex](../cluster/apps/media/plex/deployment.yaml) deployments.
+
+```mermaid
+flowchart LR
+    ARR["arr-stack / any Eva"] ==>|"qbit /temp: Torrent/.incomplete"| Library[("Shared CephFS media subvolume")]
+    ARR ==>|"qbit and Servarr /media: imports and hardlinks"| Library
+    Jellyfin["Jellyfin / Spark 1"] ==>|"/tv /movies /music: library reads"| Library
+    Plex["Plex / Eva"] ==>|"/tv /movies /music: library reads"| Library
+    ARR ==>|"app config; Seerr /app/config"| Config[("Separate config PVCs / one per app")]
+    Jellyfin ==>|"/config"| Config
+    Plex ==>|"/config"| Config
+    Jellyfin ==>|"/cache/transcodes"| Scratch[("Pod disk emptyDir / disposable")]
+```
 
 ## ARR VPN and qBittorrent
 
@@ -75,6 +136,27 @@ an actual CUDA operation with CPU fallback disabled, and a cached prediction
 through the server-to-ML path. Model selection and request/job concurrency are
 separate settings; increasing them can exhaust shared host memory.
 
+## Immich photo processing
+
+[Immich's configuration](../cluster/apps/media/immich/configmap.yaml) declares
+its PostgreSQL, Valkey and ML endpoints. It uses the **queue** Valkey store;
+the separate `valkey-cache` deployment is not an Immich dependency here. Photo
+storage and the ML model cache are separate RBD claims, distinct from the ARR
+CephFS movie/music library. Solid arrows are requests; thick arrows are volume
+I/O. The ML worker receives prediction inputs over its service, not a direct
+mount of the photo library.
+
+```mermaid
+flowchart LR
+    Client["Phone / browser"] -->|"HTTPS upload and API"| Edge["HAProxy / immich service"]
+    Edge --> Server["Immich server / Eva pool"]
+    Server -->|"SQL :5432"| PG["pg-media-rw / PostgreSQL + VectorChord"]
+    Server -->|"Redis protocol :6379"| Queue["valkey-queue-primary / job state"]
+    Server -->|"prediction HTTP :3003"| ML["Immich ML / Spark 2 / shared GPU"]
+    Server ==>|"/usr/src/app/upload"| Photos[("immich-photos-critical / photo-library PVC")]
+    ML ==>|"/cache"| Models[("immich-ml-cache-critical / model-cache PVC")]
+```
+
 ## Recovery
 
 Preserve existing PVC/PV identities, application login/SSO secrets and a matched
@@ -85,10 +167,8 @@ back up the photo library. ARR config/resume state and the media library are
 also separate recovery requirements. Restore into isolated storage before
 switching a production application to recovered data.
 
-Private PC recovery sets remain under
-`~/cluster-migration-state/jellyfin124-20261106` and
-`~/cluster-migration-state/immich336-20261106`. Jellyfin's fresh mutable-settings
-overlay belongs with its full config archive. Immich's database archive is
-independent of Ceph; the retained photo/model-cache snapshots are not. Keep
-these copies until recurring independent protection is proven; see
-[storage-backups.md](storage-backups.md).
+No complete, independently verified media recovery set is currently established.
+Historical PC recovery directories are absent; in-cluster snapshots do not
+provide an independent copy. Establish and test matched application/database
+and media-library recovery sets before relying on rollback or disaster recovery;
+see [storage-backups.md](storage-backups.md).

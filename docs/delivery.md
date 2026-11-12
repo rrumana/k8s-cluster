@@ -38,11 +38,10 @@ bootstrap image digests must be available on Evas before changing Harbor;
 ordinary workload mirrors cannot rescue a registry that cannot start itself.
 
 Keep database, registry blobs, private configuration and stable core keys as a
-matched recovery set. PC copies remain in
-`~/cluster-migration-state/harbor-upgrade-20261106`; verify the independent
-registry archive receipt as well as the database dump. Ceph snapshots alone
-are not independent. A schema rollback requires restoring matching data, not
-just downgrading Harbor images.
+matched recovery set. The historical PC upgrade archive is not an available
+recovery source; establish and verify an independent registry archive and database
+dump before maintenance. Ceph snapshots alone are not independent. A schema
+rollback requires restoring matching data, not just downgrading Harbor images.
 
 Custom images require a reviewed build source and immutable published digest:
 
@@ -85,8 +84,11 @@ these patches when replacing the full chart packages. Application values and
 
 The repository-scoped `renovate-bot` uses the Gitea token from Vault
 `kv/apps/automation/renovate:GITEA_TOKEN`; the separate upstream GitHub lookup
-token is not a Gitea credential. Renovate opens reviewable updates and does not
-automerge. Discovery runs daily; promotion checks run every 30 minutes.
+token is not a Gitea credential. Renovate updates are currently paused because
+independent backup protection is missing. The retained configuration describes
+daily discovery and promotion checks every 30 minutes; it does not establish that
+updates are currently authorized. When resumed, Renovate opens reviewable updates
+and does not automerge.
 
 The promoter accepts only bot-owned same-repository `renovate/` branches aimed
 at `main`, reads files through the forge API and never executes PR code. It

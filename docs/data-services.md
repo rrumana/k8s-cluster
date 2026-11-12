@@ -53,10 +53,10 @@ that exception to Gitea or use a cache eviction policy for durable queues.
 Before changing these stores, verify authenticated access, one primary and two
 connected replicas, AOF/data claims where required, and Sentinel quorum where
 enabled. A rolling Sentinel check does not establish complete power-loss
-recovery, especially for Gitea's nonpersistent Sentinel state. Native RDB
-recovery copies are retained privately at
-`~/cluster-migration-state/valkey-upgrade-20261106` on the administration PC.
-Check the actual `valkey_version`; `redis_version` is a compatibility value.
+recovery, especially for Gitea's nonpersistent Sentinel state. Establish and verify
+an independent RDB/AOF recovery point before maintenance; the historical upgrade
+archive is not an available recovery source on this PC. Check the actual
+`valkey_version`; `redis_version` is a compatibility value.
 
 ## Qdrant
 

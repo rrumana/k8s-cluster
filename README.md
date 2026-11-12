@@ -14,7 +14,7 @@ those temporary changes.
 | --- | --- |
 | [Architecture](docs/architecture.md) | Hosts, network topology, ownership and bootstrap dependencies |
 | [Operations](docs/operations.md) | Changes, maintenance, placement and repository rules |
-| [Recovery](docs/recovery.md) | Vault, encrypted cluster state, emergency exports and device restores |
+| [Recovery](docs/recovery.md) | Vault, encrypted cluster state, recovery gaps and device restores |
 | [Security and access](docs/security-access.md) | Exposure, identity, secrets and client enrollment |
 | [Storage and backups](docs/storage-backups.md) | Ceph durability, volumes and household backup storage |
 | [Data services](docs/data-services.md) | PostgreSQL, Valkey and Qdrant |

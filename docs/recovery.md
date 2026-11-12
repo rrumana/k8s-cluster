@@ -1,18 +1,19 @@
 # Recovery
 
-Recover access and data from independent material before relying on services that
-the cluster hosts itself. The administration PC is `192.168.1.10`; its kubectl,
-SSH access and private recovery sets must remain usable without Gitea, Vaultwarden
-or the cluster VIP. Source reconstructs configuration, not lost application data.
+The recovery chain is incomplete: there is no NAS or working emergency household
+export. A portable export module for future NixOS devices is deferred to a later
+session. Source reconstructs configuration, not lost application data.
+
+The administration PC is `192.168.1.10`; its kubectl, SSH access and independently
+held credentials must remain usable without Gitea, Vaultwarden or the cluster VIP.
 
 ## Recovery material
 
-Private recovery sets are under `~/cluster-migration-state/` on the PC. They
-include etcd and Vault snapshots, credentials and selected application exports.
-Choose a verified, compatible recovery point rather than assuming a historical
-filename is current. Keep copies protected and outside Git; refresh data snapshots
-as data changes. [Storage and backups](storage-backups.md) distinguishes device
-backups and same-cluster snapshots from an independent cluster disaster backup.
+Historical archive paths do not establish an available recovery point. There is
+no verified complete application/database export set currently documented. Before
+a data restore, locate a compatible snapshot and verify it and the required keys.
+[Storage and backups](storage-backups.md) distinguishes device backups and
+same-cluster snapshots from an independent cluster disaster backup.
 
 The PC's mode-0600 `~/vault-init.json` contains Vault unseal shares and a privileged
 root token. The hardening recovery set `~/cluster-migration-state/hardening-20261111/`
@@ -21,9 +22,10 @@ Do not print, upload or put these values in shell arguments. Keep old encryption
 keys for snapshots encrypted with them. An etcd snapshot containing Secretbox
 records requires the corresponding provider keys as well as the snapshot.
 
-The external backup destination and its automation remain unfinished. Existing
-manual/offline copies and local restore tests do not establish current offsite
-coverage. Do not remove recovery sets as part of scratch cleanup.
+The independent backup destination and its automation remain unfinished, and
+Renovate updates remain paused while that protection is missing. Retain existing
+keys and any recoverable snapshots; their existence alone does not establish a
+complete or current offsite backup.
 
 ## Restore the foundation first
 
@@ -101,30 +103,6 @@ for deployment, rotation and a deliberate return to plaintext. Bootstrap and
 managed kubeadm source retain the necessary mounts/flags. Audit policy must be
 materialized as a file available inside the API container; a host symlink alone
 does not prove its target is mounted there.
-
-## Emergency household export
-
-On the administration PC, make sure `/NAS` is mounted, writable and has enough
-space. Open a terminal and run:
-
-```sh
-cd /home/rcrumana/Dev/github/k8s-cluster
-sudo ./scripts/emergency-cluster-dump.sh
-```
-
-Leave the terminal open until it reports completion. The script stages an export
-and publishes `/NAS/dump`, retaining the previous dump under a backup name. It
-exports configured cluster secrets and household application data; Vaultwarden
-exports require the locally configured account list and usable account access.
-Its local configuration is `/etc/emergency-cluster-dump.conf`; the repository
-[example](../scripts/emergency-cluster-dump.conf.example) contains no credentials.
-
-Read `/NAS/dump/README-FIRST.txt` and `/NAS/dump/connect-device.md`. A completion
-with warnings can still contain useful data: inspect `last-success.json`,
-`_infra/app-status.tsv` and `_infra/failures/` for missing exports. An interrupted
-run may leave `/NAS/.dump-staging-*`; preserve it for inspection. Treat readable
-secret exports as private recovery material. An emergency export is not proof
-that every application has a current, consistent backup.
 
 ## Restore a household iPhone backup
 

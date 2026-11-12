@@ -42,10 +42,11 @@ the old data was rebound.
 | VolSync | All deployed ReplicationSources are paused by the [Kustomize safety patch](../cluster/platform/base/backup/volsync/replicationsources/kustomization.yaml), including Gitea. A declared schedule is not a completed backup. |
 | PostgreSQL | All five ScheduledBackups are suspended and WAL archiving is held while object-store backup configuration is absent. Three database instances do not provide point-in-time recovery. |
 | Ceph/native snapshots | Useful recovery points inside the same cluster. They do not survive loss of the Ceph cluster. |
-| Private PC recovery sets | Selected independently copied and verified application/database archives. These are temporary recovery sets, not a complete recurring cluster backup service. |
+| Independent cluster recovery | Incomplete: no NAS or working emergency household export. Historical application archive paths are not an established current recovery set. |
 
 The household bucket does **not** remove the VolSync/CNPG hold: it resides on
-the cluster being protected. Before enabling those schedules, provide an
+the cluster being protected. Renovate updates remain paused while independent
+backup protection is missing. Before enabling cluster backup schedules, provide an
 independent destination, credentials, an initial completed backup and an actual
 restore test. Preserve existing recovery copies until replacement protection
 has passed those checks. See [data-services.md](data-services.md),

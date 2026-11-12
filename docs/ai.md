@@ -1,9 +1,27 @@
 # AI services
 
-OpenWebUI at `chat.rcrumana.xyz` and Kagent at `agents.rcrumana.xyz` share
-`DeepSeek-V4.1-Flash-1017` through the LiteLLM gateway. Model serving runs as one
-two-rank TensorFold process across `spark-1` and `spark-2`; both machines are
-required. The gateway and OpenWebUI each have two replicas on separate Evas.
+OpenWebUI and Kagent share `DeepSeek-V4.1-Flash-1017` through the LiteLLM gateway.
+The two Spark ranks serve one model together; both machines are required.
+The gateway and OpenWebUI each have two replicas on separate Evas.
+
+```mermaid
+flowchart TB
+  browser["Browser"] --> edge["HAProxy ingress"]
+  edge -->|"chat.rcrumana.xyz"| chat["OpenWebUI"]
+  edge -->|"agents.rcrumana.xyz"| owner["OAuth2 Proxy<br/>Owner access gate"]
+  owner --> agents["Kagent UI and controller"]
+  agents -->|"Invoke through Substrate API and router"| runtime["Agent runtimes<br/>Substrate workers"]
+  runtime -->|"Model calls via atenet-egress"| boundary["kagent-model<br/>Agent credential and budget boundary"]
+  chat --> gateway["LiteLLM gateway"]
+  boundary --> gateway
+  gateway -->|"tensorfold-deepseek41:8888"| rank0["Spark 1<br/>TensorFold rank 0: API"]
+  rank0 <-->|"RoCE rank link: one shared model"| rank1["Spark 2<br/>TensorFold rank 1"]
+  chat -.->|"OIDC login"| identity["Authentik"]
+  owner -.->|"OIDC login and token validation"| identity
+```
+
+Solid arrows show application requests and model communication; dotted arrows
+show OIDC authentication. Authentik supplies identity alongside the request path.
 
 | Component | Configuration | Persistent state |
 | --- | --- | --- |
@@ -44,6 +62,29 @@ request. The pinned-source middleware overlay fails its SHA-256 check when an
 upstream image change requires review. Keep its tests with the overlay.
 
 ## Identity and data
+
+The applications keep separate databases in `pg-ai`. Agent workspaces and their
+snapshots are separate from conversation and memory records:
+
+```mermaid
+flowchart TB
+  chat["OpenWebUI"] -->|"Chats, users and saved settings"| postgres["pg-ai<br/>Separate openwebui and kagent databases"]
+  chat --> chatdata["Chat data services<br/>Valkey Sentinel, Qdrant and CephFS"]
+  agents["Kagent execution<br/>Controller and worker runtimes"] -->|"Sessions and agent memory"| postgres
+  agents -->|"Memory embeddings"| embeddings["kagent-embeddings<br/>Local BGE model"]
+  agents -->|"Workspace snapshots"| snapshots["Substrate<br/>Object-store plugins"]
+  snapshots --> bucket["Ceph RGW<br/>kagent-snapshots bucket"]
+  agents -->|"MCP via atenet-egress"| reads["Cluster tools<br/>Bounded read access"]
+  reads --> api["Kubernetes API"]
+  agents -->|"MCP via atenet-egress"| research["Public research tools"]
+  research --> sources["SearXNG and public sources"]
+  research -->|"PDF extraction"| parser["Isolated document parser"]
+```
+
+The tool and state arrows show dependencies. Cluster reads stay in the private
+tool service; public research uses its own fetch policy and isolated PDF parser.
+Workspace snapshots use the S3 object-store backend at
+`rook-ceph-rgw-backups.rook-ceph.svc`, in the `kagent-snapshots` bucket.
 
 Authentik provides OpenWebUI OIDC login; application and administrator groups are
 configured in `openwebui/config.env`. PostgreSQL owns saved UI and OAuth settings;
