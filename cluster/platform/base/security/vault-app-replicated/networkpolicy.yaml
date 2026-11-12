@@ -28,3 +28,12 @@ spec:
                 values: [kagent-vault-bootstrap, kagent-model-key-rotation, vault-identity-reconciler]
       ports:
         - {protocol: TCP, port: 8443}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-haproxy
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: haproxy-ingress
+      ports:
+        - {protocol: TCP, port: 8443}

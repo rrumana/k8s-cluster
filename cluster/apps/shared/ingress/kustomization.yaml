@@ -41,6 +41,7 @@ resources:
   - uptime-kuma-status-api.yaml
   - uptime-kuma-auth.yaml
   - vaultwarden.yaml
+  - vault.yaml
   - whiteboard.yaml
   - portfolio.yaml
   - portfolio-staging.yaml

@@ -126,6 +126,9 @@ visibility; seal, auth-backend and policy changes retain separate recovery acces
 The `vault-identity` Application uses a ten-minute Kubernetes-authenticated role
 limited to this OIDC configuration and named policy. Bootstrap its role with
 `python3 scripts/seed-vault-identity-auth.py`; root credentials stay on the PC.
+The public ingress verifies Vault's private CA and service hostname on the
+upstream TLS connection. Vault handles its own API authentication; anonymous
+secret reads remain forbidden, and service accounts keep Kubernetes auth.
 Vaultwarden remains independent at `vault.rcrumana.xyz`.
 
 Browser access and programmatic access have separate authentication contracts.

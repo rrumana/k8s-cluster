@@ -137,6 +137,9 @@ spec:
             ) || (
               request.namespace == 'kagent' &&
               object.metadata.name == 'kagent-admin'
+            ) || (
+              request.namespace == 'security' &&
+              object.metadata.name == 'vault-browser'
             )
           : true
       message: Public Ingresses are not permitted in this namespace.
