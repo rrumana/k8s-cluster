@@ -24,11 +24,7 @@ INGRESS_PATH = "cluster/apps/shared/ingress"
 BLUEPRINT_PATH = ROOT / "cluster/apps/identity/authentik/blueprints-configmap.yaml"
 PRIVATE_ALLOWLIST = "192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,100.64.0.0/10"
 ADMIN_UUID = "c582b58e-fc7d-446e-9a18-7c75d97c8801"
-CLOUDFLARE_ADMINS = {"homepage", "unifi", "opnsense-proxy", "collabora-admin"}
-EXPOSURE_POLICY = ROOT / "cluster/platform/ingress/haproxy/ingress-classes/ingress-exposure-policy.yaml"
-CLOUDFLARE_ALLOWLIST = next(variable["expression"].strip().strip("'")
-    for variable in next(yaml.safe_load_all(EXPOSURE_POLICY.read_text()))["spec"]["variables"]
-    if variable["name"] == "cloudflareAllowlist")
+
 
 ADMIN_INGRESSES = {
     "homepage": ("productivity", "dash.rcrumana.xyz", "dash-rcrumana-xyz-tls"),
@@ -145,12 +141,9 @@ class AdminForwardAuthContracts(unittest.TestCase):
                 annotations = ingress["metadata"]["annotations"]
                 self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/exposure"], "public")
                 self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/public-approved"], "true")
-                self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/public-edge"], "cloudflare" if name in CLOUDFLARE_ADMINS else "direct")
+                self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/public-edge"], "direct")
                 self.assertEqual(ingress["spec"]["ingressClassName"], "haproxy")
-                if name in CLOUDFLARE_ADMINS:
-                    self.assertEqual(annotations["haproxy-ingress.github.io/allowlist-source-range"], CLOUDFLARE_ALLOWLIST)
-                else:
-                    self.assertNotIn("haproxy-ingress.github.io/allowlist-source-range", annotations)
+                self.assertNotIn("haproxy-ingress.github.io/allowlist-source-range", annotations)
                 self.assertEqual(
                     annotations["haproxy-ingress.github.io/auth-url"],
                     f"svc://{namespace}/admin-authentik-forward-auth:80/outpost.goauthentik.io/auth/nginx",
@@ -216,10 +209,7 @@ class AdminForwardAuthContracts(unittest.TestCase):
                 annotations = callback["metadata"]["annotations"]
                 self.assertEqual(callback["metadata"]["labels"]["security.rcrumana.xyz/exposure"], "public")
                 self.assertEqual(callback["spec"]["ingressClassName"], "haproxy")
-                if name in CLOUDFLARE_ADMINS:
-                    self.assertEqual(annotations["haproxy-ingress.github.io/allowlist-source-range"], CLOUDFLARE_ALLOWLIST)
-                else:
-                    self.assertNotIn("haproxy-ingress.github.io/allowlist-source-range", annotations)
+                self.assertNotIn("haproxy-ingress.github.io/allowlist-source-range", annotations)
                 self.assertNotIn("haproxy-ingress.github.io/auth-url", annotations)
                 self.assertNotIn("haproxy-ingress.github.io/auth-signin", annotations)
                 self.assertEqual(callback["spec"]["tls"], [{"hosts": [host], "secretName": tls_secret}])
@@ -371,17 +361,22 @@ class AdminForwardAuthContracts(unittest.TestCase):
         self.assertIn("plex_web_decoded !plex_web_canonical", plex["metadata"]["annotations"]["haproxy-ingress.github.io/config-backend-early"])
 
     def test_native_sso_routes_use_the_declared_public_edge(self):
-        for name, namespace, edge in (("argocd", "argocd", "direct"), ("grafana", "monitoring", "cloudflare"), ("ceph-dashboard", "rook-ceph", "cloudflare")):
+        for name, namespace, edge in (("argocd", "argocd", "direct"), ("grafana", "monitoring", "direct"), ("ceph-dashboard", "rook-ceph", "direct")):
             with self.subTest(application=name):
                 ingress = named(self.documents, "Ingress", name, namespace)
                 self.assertEqual(ingress["spec"]["ingressClassName"], "haproxy")
                 self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/public-approved"], "true")
                 self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/public-edge"], edge)
                 self.assertNotIn("haproxy-ingress.github.io/auth-url", ingress["metadata"]["annotations"])
-                if edge == "cloudflare":
-                    self.assertEqual(ingress["metadata"]["annotations"]["haproxy-ingress.github.io/allowlist-source-range"], CLOUDFLARE_ALLOWLIST)
-                else:
-                    self.assertNotIn("haproxy-ingress.github.io/allowlist-source-range", ingress["metadata"]["annotations"])
+                self.assertNotIn("haproxy-ingress.github.io/allowlist-source-range", ingress["metadata"]["annotations"])
+
+    def test_all_public_routes_use_direct_https(self):
+        for ingress in self.documents:
+            labels = ingress.get("metadata", {}).get("labels", {})
+            if ingress.get("kind") == "Ingress" and labels.get("security.rcrumana.xyz/exposure") == "public":
+                with self.subTest(ingress=ingress["metadata"]["name"]):
+                    self.assertEqual(labels["security.rcrumana.xyz/public-edge"], "direct")
+                    self.assertNotIn("haproxy-ingress.github.io/allowlist-source-range", ingress["metadata"].get("annotations", {}))
 
     def test_homepage_ui_cannot_bypass_haproxy_from_other_workloads(self):
         documents = render("cluster/apps/productivity/homepage")

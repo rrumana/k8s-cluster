@@ -28,14 +28,13 @@ After Argo reconciles approved public routes, run
 `--apply` to create their CNAMEs to `direct.rcrumana.xyz`, using each route's
 `direct` or `cloudflare` label to select DNS-only or proxied records. The helper uses
 the cert-manager Cloudflare token in memory, preserves existing records and stops
-on conflicts. DNS publication must agree with each route's public-edge label.
+on conflicting targets. Add `--sync-proxy-status` when deliberately reconciling
+existing proxy flags; this preserves record types and target addresses, including
+the apex website. DNS publication must agree with each route's public-edge label.
 
-Keep direct DNS-only paths for native clients, large uploads and application
-authentication. The admin Homepage, Grafana, Ceph Dashboard, UniFi, OPNsense and
-the separate Collabora administration hostname use Cloudflare with origin source
-allowlists. ARR, Argo CD, Harbor and Plex use direct public HTTPS. Existing
-application edge choices stay in place; portfolio routes also use Cloudflare.
-HAProxy applies narrow per-source
+All approved public application and portfolio hostnames currently use direct,
+DNS-only HTTPS. Their ingress routes accept public sources and retain application
+SSO or forward authentication. HAProxy applies narrow per-source
 rate limits to public identity entry points without throttling ordinary media,
 sync or upload traffic. A private-network test cannot establish WAN access policy;
 verify exposure from an actual external connection.
@@ -76,6 +75,12 @@ encoded browser-path aliases and dot segments are rejected before routing.
 `collabora-admin.rcrumana.xyz` has a separate protected backend and certificate,
 leaving `collabora.rcrumana.xyz` WOPI traffic, existing private administration paths
 and private metrics handling unchanged. Vaultwarden administration remains private.
+
+The ARR post-sync Job disables qBittorrent's subnet and localhost authentication
+bypasses and verifies the existing service credential. HAProxy connections arrive
+from the pod network, so trusting that subnet would also trust anonymous public
+API requests. Keep both bypasses disabled; internal integrations already supply
+native credentials. This reconciliation does not restart the media stack.
 
 Identity blueprint changes must reconcile and load successfully before changing
 dependent routes. Verify the imported blueprint hash, outpost providers and actual
