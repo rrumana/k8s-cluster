@@ -20,7 +20,7 @@ spec:
     metadata:
       annotations:
         linkerd.io/inject: enabled
-        # Pin the verified multi-architecture proxy index for this ARM64 node.
+        # Pin the verified multi-architecture proxy index.
         config.linkerd.io/proxy-image: harbor.rcrumana.xyz/proxy-ghcr/linkerd/proxy
         config.linkerd.io/proxy-version: edge-26.11.1@sha256:1334bb108f2dfb54389e6147b48cb6cd6f99789e9b759a71252d53caf11d016e
       labels:
@@ -28,21 +28,29 @@ spec:
         component: machine-learning
     spec:
       serviceAccountName: immich-machine-learning
-      runtimeClassName: nvidia
       nodeSelector:
-        kubernetes.io/hostname: spark-2
-        kubernetes.io/arch: arm64
-      tolerations:
-        - key: homelab.rcrumana.xyz/accelerator
-          operator: Equal
-          value: nvidia-gb10
-          effect: NoSchedule
+        homelab.rcrumana.xyz/node-plane: storage
+        kubernetes.io/arch: amd64
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: [eva-4]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 100
+        fsGroup: 100
+        fsGroupChangePolicy: OnRootMismatch
       terminationGracePeriodSeconds: 120
       containers:
         - name: immich-machine-learning
-          # Native ARM64 CUDA 13/ORT build; upstream -cuda is amd64-only.
-          # Rebuild with the matching app version when upgrading Immich.
-          image: harbor.rcrumana.xyz/apps-private/immich-machine-learning:v3.3.6-cuda13.0.3-ort1.30.0-20261106-r2@sha256:8acf91fdffc8eb02e7cf3d1fb2793e664b08333d3cca5def59f78ad24656ab96
+          # Matching upstream CPU image; keep the configured large models.
+          image: harbor.rcrumana.xyz/proxy-ghcr/immich-app/immich-machine-learning:v3.3.6@sha256:14367bfb374b8576ddf49abd67c5ca0190a4c7fcf6303cdad65d7f7bf1a50bc2
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3003
@@ -56,30 +64,26 @@ spec:
             - name: MACHINE_LEARNING_WORKER_TIMEOUT
               value: "300"
             - name: MACHINE_LEARNING_CACHE_FOLDER
-              value: "/cache"
+              # Keep the prior GPU cache available for rollback.
+              value: "/cache/amd64-cpu"
             - name: MACHINE_LEARNING_REQUEST_THREADS
               value: "1"
             - name: MACHINE_LEARNING_MODEL_INTRA_OP_THREADS
-              value: "2"
+              value: "4"
             - name: MACHINE_LEARNING_WORKERS
               value: "1"
             - name: MACHINE_LEARNING_MODEL_TTL
               value: "120"
-            - name: NVIDIA_DRIVER_CAPABILITIES
-              value: compute,utility
           volumeMounts:
             - name: model-cache
               mountPath: /cache
           resources:
             requests:
-              memory: "1Gi"
-              cpu: "250m"
-              nvidia.com/gpu: "1"
+              memory: "4Gi"
+              cpu: "1"
             limits:
-              # Shared inference, Jellyfin and large-model Immich memory ceiling.
-              memory: "8Gi"
-              cpu: "4"
-              nvidia.com/gpu: "1"
+              memory: "12Gi"
+              cpu: "6"
           startupProbe:
             httpGet: {path: /ping, port: http}
             periodSeconds: 10
