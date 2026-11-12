@@ -9,7 +9,9 @@ git -C "$build_root/kagent" checkout --detach a08cde76ad6482dd758a4220b14213d791
 git -C "$build_root/kagent" apply "$repo_root/cluster/apps/ai/kagent/images/control-plane/repair.patch"
 (
   cd "$build_root/kagent/go"
-  CGO_ENABLED=0 GOTOOLCHAIN=go1.27.3 go build -trimpath -o "$build_root/controller" ./core/cmd/controller
+  CGO_ENABLED=0 GOTOOLCHAIN=go1.27.3 go build -trimpath \
+    -ldflags '-X github.com/kagent-dev/kagent/go/core/internal/version.Version=1.0.0 -X github.com/kagent-dev/kagent/go/core/internal/version.GitCommit=a08cde76ad6482dd758a4220b14213d79185ac30+research-recovery' \
+    -o "$build_root/controller" ./core/cmd/controller
 )
 (
   cd "$build_root/kagent/ui"

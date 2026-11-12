@@ -51,7 +51,7 @@ controller:
   image:
     registry: harbor.rcrumana.xyz
     repository: apps-private/kagent-controller
-    tag: review-20261112@sha256:11c291088fc657e2572c1f3576ad0fad64c40c3eee1831cacadfc23d74184a80
+    tag: review-release-20261112@sha256:df128b3038e9248c549eb0ec41c12592ef8913b2d18208cfdbcf528d0430bbe9
   substrateClientCertificate:
     enabled: true
   volumes:

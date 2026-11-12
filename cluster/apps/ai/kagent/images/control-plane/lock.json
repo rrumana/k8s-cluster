@@ -4,9 +4,12 @@
   "go": "1.27.3",
   "build_script": "scripts/ai/kagent/build-control-plane.sh",
   "patch_sha256": "724d8a37eb3b6d7025f30efaf637d8edc1f9d2573918b3c234eec7b2c6a235ca",
-  "controller_binary_sha256": "9465dd4b070e4df1e8957c3bf8b58ae579295066cc671d4f28ca9bd2f250dc82",
-  "controller_image": "harbor.rcrumana.xyz/apps-private/kagent-controller@sha256:11c291088fc657e2572c1f3576ad0fad64c40c3eee1831cacadfc23d74184a80",
+  "controller_binary_sha256": "0ebcdfe8e8b5886578e3aa2b749cf952bab1d6c11e8ef3b41b4e9b897e4e24f3",
+  "controller_image": "harbor.rcrumana.xyz/apps-private/kagent-controller@sha256:df128b3038e9248c549eb0ec41c12592ef8913b2d18208cfdbcf528d0430bbe9",
   "ui_image": "harbor.rcrumana.xyz/apps-private/kagent-ui@sha256:eb94d373cfee23e5195edc4ffd11c74435471aea843e21d131fe4cee89b10269",
   "ui_base_image": "harbor.rcrumana.xyz/mirror/kagent-dev/kagent/ui@sha256:f51f882aef6b6e1b8616fb87e3429961197720a95c01832dbb1a76b8958c0206",
-  "ui_layer_sha256": "5abba290ffd9611c92373bed4210b50331450aca321b1cab80403e9c926da690"
+  "ui_layer_sha256": "5abba290ffd9611c92373bed4210b50331450aca321b1cab80403e9c926da690",
+  "controller_release": "1.0.0",
+  "node": "24.21.0",
+  "yarn": "4.9.0"
 }
