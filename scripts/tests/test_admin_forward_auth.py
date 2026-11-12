@@ -9,6 +9,7 @@ evaluate policy code in Authentik.
 
 from dataclasses import dataclass
 from pathlib import Path
+import json
 import re
 import subprocess
 import textwrap
@@ -293,6 +294,37 @@ class AdminForwardAuthContracts(unittest.TestCase):
         self.assertEqual(ceph["attrs"]["acs_url"], "https://ceph.rcrumana.xyz/auth/saml2")
         self.assertEqual(ceph["attrs"]["sign_assertion"], "true")
         self.assertEqual(ceph["attrs"]["sign_response"], "true")
+
+    def test_native_admin_sso_preserves_machine_and_recovery_authentication(self):
+        dex = yaml.safe_load((ROOT / "cluster/bootstrap/argocd/patch-argocd-cm-identity.yaml").read_text())
+        connector = yaml.safe_load(dex["data"]["dex.config"])["connectors"][0]
+        self.assertEqual(connector["config"]["clientSecret"], "$argocd-oidc:client-secret")
+        rbac = yaml.safe_load((ROOT / "cluster/bootstrap/argocd/patch-argocd-rbac-identity.yaml").read_text())["data"]
+        self.assertEqual(rbac["policy.default"], "role:no-access")
+        self.assertEqual(rbac["policy.csv"].strip(), "g, ryan.rumana+admin@gmail.com, role:admin")
+        self.assertNotIn("admin.enabled", dex["data"])
+
+        grafana = yaml.safe_load((ROOT / "cluster/platform/observability/monitoring/values.yaml").read_text())["grafana"]
+        self.assertTrue(grafana["grafana.ini"]["auth.generic_oauth"]["auto_login"])
+        self.assertFalse(grafana["grafana.ini"]["auth.anonymous"]["enabled"])
+        self.assertEqual(grafana["envFromSecret"], "opensearch-admin-credentials")
+        self.assertEqual(grafana["envValueFrom"]["GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET"]["secretKeyRef"]["name"], "grafana-oidc")
+
+        harbor = yaml.safe_load((ROOT / "cluster/platform/registry/harbor/oidc-externalsecret.yaml").read_text())
+        config = json.loads(harbor["spec"]["target"]["template"]["data"]["CONFIG_OVERWRITE_JSON"].replace("{{ .client_secret }}", "test-placeholder"))
+        self.assertEqual(config["auth_mode"], "oidc_auth")
+        self.assertTrue(config["oidc_verify_cert"])
+        self.assertIn("groups", config["oidc_scope"].split(","))
+
+    def test_explicit_user_exceptions_remain_independent(self):
+        s3 = named(self.documents, "Ingress", "ceph-rgw-backups", "rook-ceph")
+        self.assertEqual(s3["spec"]["ingressClassName"], "haproxy-restricted")
+        self.assertEqual(s3["metadata"]["annotations"]["haproxy-ingress.github.io/allowlist-source-range"], PRIVATE_ALLOWLIST)
+        seerr = named(self.documents, "Ingress", "jellyseerr", "media")
+        self.assertNotIn("haproxy-ingress.github.io/auth-url", seerr["metadata"]["annotations"])
+        vaultwarden = yaml.safe_load((ROOT / "cluster/apps/productivity/vaultwarden/deployment.yaml").read_text())
+        env = vaultwarden["spec"]["template"]["spec"]["containers"][0]["env"]
+        self.assertEqual(next(entry["value"] for entry in env if entry["name"] == "SSO_ENABLED"), "false")
 
     def test_homepage_ui_cannot_bypass_haproxy_from_other_workloads(self):
         documents = render("cluster/apps/productivity/homepage")

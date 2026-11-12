@@ -55,6 +55,14 @@ Custom images require a reviewed build source and immutable published digest:
 Retain licenses/notices and image source/revision labels. A tag change or
 dependency-dashboard update is not a completed private-image rebuild.
 
+Harbor uses native Authentik OIDC for people and retains robot credentials for
+registry consumers. Token signing uses the cert-manager-owned
+`harbor-token-signing-v2` Secret, selected by `core.secretName`, rather than the
+legacy chart-generated key. The private key is mounted with `subPath`: after
+certificate renewal, change a `core.podAnnotations` generation in GitOps to reload
+it, then verify a real authenticated OCI manifest pull. Do not remove existing
+robot accounts or replace pull credentials when changing human login.
+
 ## Vendored chart provenance
 
 Harbor is sourced from `https://helm.goharbor.io`. Replace its complete vendored

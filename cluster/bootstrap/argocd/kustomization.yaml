@@ -9,6 +9,14 @@ resources:
   - https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.1/manifests/install.yaml
 
 patches:
+  - path: patch-argocd-cm-identity.yaml
+    target:
+      kind: ConfigMap
+      name: argocd-cm
+  - path: patch-argocd-rbac-identity.yaml
+    target:
+      kind: ConfigMap
+      name: argocd-rbac-cm
   - path: patch-argocd-cm-url.yaml
     target:
       kind: ConfigMap

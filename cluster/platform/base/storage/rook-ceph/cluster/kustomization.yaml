@@ -4,6 +4,7 @@ kind: Kustomization
 namespace: rook-ceph
 
 resources:
+  - dashboard-identity-job.yaml
   - csi-controller-pdb.yaml
   - ceph-cluster.yaml
   - prometheus-rule.yaml

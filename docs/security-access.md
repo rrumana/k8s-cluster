@@ -45,6 +45,7 @@ verify exposure from an actual external connection.
 | Uptime Kuma and Hypermind | Active authenticated human users; Kuma intentionally shares its administrator interface |
 | OpenWebUI | `app-openwebui` for users; `platform-admins` for administration |
 | Agent administration | Owner-only Authentik gate; see [AI](ai.md) |
+| Argo CD, Grafana, Harbor and Ceph Dashboard | Owner-only Authentik application admission; native OIDC/Dex or SAML login |
 | Vaultwarden | Independent invitation, master password and native MFA; SSO disabled |
 | Collabora and Whiteboard | Nextcloud-issued WOPI/JWT sessions |
 | UniFi | Existing native owner/admin and management APIs |
@@ -74,6 +75,12 @@ Seed administrator OIDC prerequisites with
 ExternalSecret mappings or Authentik environment dependencies. The helper retains
 existing Argo CD, Grafana and Harbor client secrets under
 `kv/apps/identity/admin-oidc`; providers and applications consume the same values.
+Argo CD keeps existing local automation tokens; its SSO RBAC grants administration
+only to the owner email and gives other SSO identities no default access. Grafana
+uses automatic OIDC login and retains existing service credentials. Harbor keeps
+robot/registry authentication and declares OIDC settings through an ExternalSecret.
+Ceph's sync hook refreshes IdP metadata and enables SAML for the existing `admin`
+account without changing its roles or recovery credential.
 
 Browser access and programmatic access have separate authentication contracts.
 Use Authentik for human entry points while retaining secure native credentials

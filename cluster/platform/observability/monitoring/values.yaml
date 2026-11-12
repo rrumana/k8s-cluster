@@ -152,6 +152,11 @@ grafana:
       tag: "1.38.0"
       sha: a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
   envFromSecret: opensearch-admin-credentials
+  envValueFrom:
+    GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET:
+      secretKeyRef:
+        name: grafana-oidc
+        key: client-secret
   podAnnotations:
     homelab.rcrumana.xyz/opensearch-trust-version: "1"
   annotations:
@@ -180,6 +185,26 @@ grafana:
       refresh_intervals: 1s,5s,10s,30s,1m,5m,15m,30m,1h,2h,1d
     auth.anonymous:
       enabled: false
+    auth:
+      disable_login_form: true
+    auth.generic_oauth:
+      enabled: true
+      name: Authentik
+      auto_login: true
+      allow_sign_up: true
+      client_id: grafana
+      scopes: openid profile email groups offline_access
+      auth_url: https://auth.rcrumana.xyz/application/o/authorize/
+      token_url: https://auth.rcrumana.xyz/application/o/token/
+      api_url: https://auth.rcrumana.xyz/application/o/userinfo/
+      login_attribute_path: preferred_username
+      email_attribute_path: email
+      name_attribute_path: name
+      role_attribute_path: "email == 'ryan.rumana+admin@gmail.com' && 'GrafanaAdmin' || 'Viewer'"
+      role_attribute_strict: true
+      allow_assign_grafana_admin: true
+      use_pkce: true
+      use_refresh_token: true
   sidecar:
     dashboards:
       enabled: true

@@ -1,0 +1,109 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ceph-dashboard-identity
+  namespace: rook-ceph
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app: ceph-dashboard-identity
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: harbor-pull-creds
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+        - key: homelab.rcrumana.xyz/storage
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      securityContext:
+        fsGroup: 1000
+      initContainers:
+        - name: idp-metadata
+          image: harbor.rcrumana.xyz/proxy-dockerhub/curlimages/curl:8.21.0
+          args:
+            - --fail
+            - --silent
+            - --show-error
+            - --retry
+            - "12"
+            - --retry-delay
+            - "5"
+            - --output
+            - /metadata/idp.xml
+            - https://auth.rcrumana.xyz/application/saml/ceph/metadata/
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          volumeMounts:
+            - name: metadata
+              mountPath: /metadata
+      containers:
+        - name: configure-saml
+          image: quay.io/ceph/ceph:v20.2.5
+          command: [/bin/bash, -ec]
+          args:
+            - |
+              MON_HOST=$(sed 's/[a-z0-9_-]\+=//g' /etc/rook-mon/data)
+              printf '[global]\nfsid = %s\nmon_host = %s\n' "$ROOK_CEPH_FSID" "$MON_HOST" > /etc/ceph/ceph.conf
+              cp /etc/ceph-admin/keyring /etc/ceph/ceph.client.admin.keyring
+              chmod 600 /etc/ceph/ceph.client.admin.keyring
+              # SAML authenticates the existing owner; preserve native Ceph roles
+              # and the recovery credential rather than replacing user state.
+              ceph dashboard ac-user-show admin >/dev/null
+              ceph dashboard sso setup saml2 https://ceph.rcrumana.xyz /metadata/idp.xml username >/dev/null
+              ceph dashboard sso enable saml2
+          env:
+            - name: ROOK_CEPH_FSID
+              valueFrom:
+                secretKeyRef:
+                  name: rook-ceph-mon
+                  key: fsid
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 25m, memory: 128Mi}
+            limits: {cpu: 200m, memory: 256Mi}
+          volumeMounts:
+            - name: metadata
+              mountPath: /metadata
+              readOnly: true
+            - name: ceph-config
+              mountPath: /etc/ceph
+            - name: ceph-admin-keyring
+              mountPath: /etc/ceph-admin
+              readOnly: true
+            - name: mon-endpoints
+              mountPath: /etc/rook-mon
+              readOnly: true
+      volumes:
+        - name: metadata
+          emptyDir: {}
+        - name: ceph-config
+          emptyDir: {}
+        - name: ceph-admin-keyring
+          secret:
+            secretName: rook-ceph-admin-keyring
+        - name: mon-endpoints
+          configMap:
+            name: rook-ceph-mon-endpoints

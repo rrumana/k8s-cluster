@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-rbac-cm
+data:
+  policy.default: role:no-access
+  policy.csv: |
+    g, ryan.rumana+admin@gmail.com, role:admin
+  scopes: '[email, groups]'
