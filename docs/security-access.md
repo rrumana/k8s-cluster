@@ -23,6 +23,13 @@ LAN/Headscale VIP. Split DNS must resolve private names internally; Harbor has n
 public DNS record. Cert-manager uses Cloudflare DNS-01 for public TLS certificates.
 These external DNS/firewall settings are outside Argo's ownership.
 
+After Argo reconciles approved public routes, run
+`python3 scripts/sync-public-ingress-dns.py` to review missing DNS records and add
+`--apply` to create their CNAMEs to `direct.rcrumana.xyz`, using each route's
+`direct` or `cloudflare` label to select DNS-only or proxied records. The helper uses
+the cert-manager Cloudflare token in memory, preserves existing records and stops
+on conflicts. DNS publication must agree with each route's public-edge label.
+
 Keep direct DNS-only paths for native clients, large uploads and application
 authentication. Portfolio routes use Cloudflare. HAProxy applies narrow per-source
 rate limits to public identity entry points without throttling ordinary media,
@@ -61,6 +68,20 @@ policy decisions; a ConfigMap change alone does not prove background discovery
 has loaded it. Keep callback routes free of recursive forward auth. Retain local
 application recovery access where supported. Do not add an interactive whole-host
 gate to UniFi or protocol backends that would break native clients.
+
+Seed administrator OIDC prerequisites with
+`python3 scripts/seed-admin-identity-secrets.py` before introducing their
+ExternalSecret mappings or Authentik environment dependencies. The helper retains
+existing Argo CD, Grafana and Harbor client secrets under
+`kv/apps/identity/admin-oidc`; providers and applications consume the same values.
+
+Browser access and programmatic access have separate authentication contracts.
+Use Authentik for human entry points while retaining secure native credentials
+for APIs and service integrations. Vaultwarden deliberately keeps its independent
+master-password/MFA flow. Jellyfin retains its existing SSO and Quick Connect;
+Seerr and TV/mobile clients keep that ecosystem's login flow. S3, internal
+dashboards, host SSH, Kubernetes access and Headscale retirement are separate
+changes rather than prerequisites for public browser administration.
 
 ## Secrets and control-plane protection
 

@@ -270,6 +270,30 @@ class AdminForwardAuthContracts(unittest.TestCase):
                 self.assertEqual(len(bindings), 1)
                 self.assertEqual(bindings[0]["identifiers"]["policy"], "everyday-admin-policy")
 
+    def test_new_admin_sso_and_proxy_applications_remain_owner_only(self):
+        for slug in ("argocd", "grafana", "harbor", "ceph", "unifi", "opnsense", "plex"):
+            with self.subTest(application=slug):
+                app = next(entry for entry in self.identity if entry.get("id") == f"{slug}-application")
+                self.assertEqual(app["attrs"]["policy_engine_mode"], "all")
+                bindings = [entry for entry in self.identity
+                            if entry.get("model") == "authentik_policies.policybinding"
+                            and entry["identifiers"].get("target") == f"{slug}-application"]
+                self.assertEqual(len(bindings), 1)
+                self.assertEqual(bindings[0]["identifiers"]["policy"], "everyday-admin-policy")
+
+        for slug, callback in (("argocd", "/api/dex/callback"), ("grafana", "/login/generic_oauth"), ("harbor", "/c/oidc/callback")):
+            provider = next(entry for entry in self.identity if entry.get("id") == f"{slug}-provider")
+            self.assertEqual(provider["attrs"]["sub_mode"], "user_uuid")
+            self.assertEqual(provider["attrs"]["redirect_uris"], [{
+                "matching_mode": "strict", "url": f"https://{slug}.rcrumana.xyz{callback}",
+                "redirect_uri_type": "authorization",
+            }])
+
+        ceph = next(entry for entry in self.identity if entry.get("id") == "ceph-provider")
+        self.assertEqual(ceph["attrs"]["acs_url"], "https://ceph.rcrumana.xyz/auth/saml2")
+        self.assertEqual(ceph["attrs"]["sign_assertion"], "true")
+        self.assertEqual(ceph["attrs"]["sign_response"], "true")
+
     def test_homepage_ui_cannot_bypass_haproxy_from_other_workloads(self):
         documents = render("cluster/apps/productivity/homepage")
         policy = named(documents, "CiliumNetworkPolicy", "homepage-ingress", "productivity")

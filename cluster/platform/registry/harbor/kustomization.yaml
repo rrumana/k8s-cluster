@@ -4,4 +4,6 @@ kind: Kustomization
 resources:
   - certificate.yaml
   - externalsecret.yaml
+  - oidc-externalsecret.yaml
+  - token-signing-certificate.yaml
   - storage-migration-pvcs.yaml
