@@ -127,7 +127,10 @@ The [Jellyfin server](../cluster/apps/media/jellyfin/deployment.yaml) remains a
 single database writer on its original RBD claim. It delegates FFmpeg and
 FFprobe over SSH to the four Eva workers. Its public URL and Authentik identity
 remain unchanged. The identity bootstrap uses the supported MediaBrowser
-authorization header.
+authorization header. Live cutover checks preserved the server identity, all
+six user IDs and every library count, confirmed the public web UI and enabled
+Authentik provider, and transcoded an existing 4K HDR title through an Eva
+worker into valid 1080p H.264/BT.709 HLS segments.
 
 Immich ML uses the matching upstream CPU image in the Eva pool, preferring Eva 4
 without requiring that host. Its current large model choices remain
