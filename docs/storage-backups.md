@@ -52,6 +52,13 @@ in the CephCluster, then verify client latency and clean PGs. Do not increase
 scrub concurrency simply to clear a backlog. Cephx is restricted to AES256K;
 replacement CSI/NFS clients must support the declared key generation.
 
+Each OSD requests 6 GiB and retains an 8 GiB memory limit. The running BlueStore
+memory target is 6.4 GiB, derived from that limit; verify it after image or resource
+changes. The smaller reservation leaves room for applications and replacement
+DaemonSet pods while retaining burst capacity. Budget actual host memory as well
+as requests, since multiple OSDs can exceed their reservations together. Rook's
+`osdMaxUpdatesInParallel: 1` serializes OSD updates.
+
 Media's retained PVC and static torrent aliases refer to the same subvolume.
 Their immutable root path, mount options and NFS relationship are covered in
 [media.md](media.md). A new claim with the same display name is not proof that
