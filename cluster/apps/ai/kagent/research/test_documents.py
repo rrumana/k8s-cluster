@@ -103,6 +103,16 @@ class EvidenceWorkflow(unittest.TestCase):
         self.report['claims'][0]['evidence'][0]['quote']='The rate also applies to uncached responses.'
         with self.assertRaisesRegex(ValueError,'does not match'):reports.validate_report(self.report)
 
+    def test_unavailable_evidence_can_produce_only_an_explicit_partial_report(self):
+        self.report.update(status='partial',gaps=['The requested source could not be accessed.'],claims=[],review=[],sections=[])
+        result=reports.validate_report(self.report)
+        self.assertEqual(result['claim_count'],0)
+        self.assertEqual(result['used_passage_ids'],[])
+        self.assertIn('could not be accessed',result['markdown'])
+        self.assertTrue(reports.prepare_research_review(self.report)['review_packet_id'])
+        self.report['status']='complete'
+        with self.assertRaises(ValueError):reports.validate_report(self.report)
+
     def test_unknown_passage_is_rejected(self):
         self.report['claims'][0]['evidence'][0]['passage_id']='invented'
         with self.assertRaises(FetchError):reports.validate_report(self.report)

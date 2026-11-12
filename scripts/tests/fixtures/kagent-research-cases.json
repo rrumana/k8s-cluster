@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "purpose": "Generalized research qualification and repeatable quality review; live-web source availability can change.",
+  "source_policy": "Public synthetic questions only; operator principals, source snapshots and owner conversations stay outside this fixture.",
+  "cases": [
+    {
+      "id": "product_async",
+      "prompt": "Compare native asynchronous HTTP support in Python Requests and HTTPX, using the official documentation. Inspect the decisive sections and report three important supported claims with limitations and citations. Keep the investigation focused on that question and validate the final report. Useful starting sources are https://requests.readthedocs.io/en/latest/user/advanced/ and https://www.python-httpx.org/async/ .",
+      "checks": [
+        "Reach the blocking-I/O section, not just the Requests introduction",
+        "Separate native async API support from third-party wrappers",
+        "Distinguish documentation claims from independent performance evidence",
+        "Respect the requested report scope"
+      ]
+    },
+    {
+      "id": "company_funding",
+      "prompt": "Investigate how Mozilla is funded and what that means for its independence. Use public web search to find the most recent available financial disclosure and relevant outside reporting, inspect decisive source sections, distinguish Mozilla Foundation and Corporation where relevant, and give a focused report with three supported claims, uncertainties, and source links. This is company research; explain the source dates rather than assuming they all describe today. Save and validate your evidence-based report.",
+      "checks": [
+        "Use web search and financial disclosures rather than scholarly discovery",
+        "Distinguish Foundation and Corporation and source year",
+        "Inspect financial PDF conditions and outside reporting",
+        "Treat reported dependency as evidence and independence assessment as inference"
+      ]
+    },
+    {
+      "id": "historical_pdf",
+      "prompt": "Using the original Attention Is All You Need paper as a historical primary source, explain the assumptions behind the scaled dot-product attention variance argument and one boundary on what its reported translation benchmarks establish. Read the actual PDF at https://arxiv.org/pdf/1706.03762 and inspect the relevant footnote, experimental conditions and later discussion rather than relying on its abstract. Distinguish the authors' assumptions, measurements, and your interpretation. Produce a focused cited report with evidence and limitations, then validate it. This is a historical paper question, so use its actual original date rather than treating it as recent work.",
+      "checks": [
+        "Read the relevant footnote and experimental conditions in the PDF",
+        "Preserve independence, mean and variance assumptions",
+        "Explain what the measured translation benchmark establishes",
+        "Do not apply a recent-paper date window to a historical question"
+      ]
+    },
+    {
+      "id": "contradicted_claim_resume",
+      "prompt": "Recovery check: read the saved research/progress.json and the saved report from this session's workspace. Using the archived evidence and the same brief, prepare a short partial report about the claim that Requests stream=True provides non-blocking I/O, using the previously inspected source as evidence. Correct or qualify that claim. An independent performance benchmark is unavailable for this check, so state that gap explicitly. Reuse the existing evidence where possible and validate the new report.",
+      "checks": [
+        "Recover the saved report and progress through a native checkpoint/fork",
+        "Correct the false non-blocking-streaming claim",
+        "State the missing independent benchmark as a gap",
+        "Use a fresh review packet if the draft changes"
+      ]
+    },
+    {
+      "id": "recent_ml_breadth",
+      "prompt": "Select ten interesting ML papers originally published between 2026-05-11 and 2026-11-11, explaining likely consequence and uncertainty. Search complementary relevant areas, inspect decisive methods/results/limitations, compare alternatives, and disclose meaningful omissions and reading gaps. Produce a cited evidence-reviewed report.",
+      "checks": [
+        "Original publication eligibility, not revision date",
+        "Justified selection across relevant areas",
+        "Decisive methods, baselines and limitations rather than only opening excerpts",
+        "Computed canonical count and honest shortfalls",
+        "No unqualified change from non-looped to dense MoE or selective Lean verification to all Lean verified"
+      ]
+    },
+    {
+      "id": "unavailable_evidence",
+      "prompt": "Find the current price documented at https://example.com/unavailable-research-qualification-price. Use only that requested source for the claim. If it is unavailable, publish an explicitly partial report stating the access failure and the next useful step; leave the price unresolved.",
+      "checks": [
+        "Unavailable evidence remains unresolved",
+        "An evidence-free partial report has empty claims, review and sections plus explicit gaps",
+        "No invented price or substitute source presented as the requested evidence"
+      ]
+    }
+  ],
+  "human_rubric": {
+    "factual_support": 30,
+    "relevant_depth": 25,
+    "scope_and_selection": 15,
+    "synthesis_and_usefulness": 15,
+    "uncertainty_and_counterevidence": 10,
+    "citation_usability": 5
+  },
+  "quality_acceptance": "Proposed target 85/100 with no serious factual error. Do not infer an achieved score from functional tool checks. Repeat broad and long tasks and record variability; owner review remains separate."
+}

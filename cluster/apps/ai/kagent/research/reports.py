@@ -14,7 +14,7 @@ STRING={'type':'string'}
 REPORT_SCHEMA=obj({
     'title':STRING, 'scope':STRING, 'status':{'type':'string','enum':['complete','partial']},
     'gaps':{'type':'array','items':STRING},
-    'claims':{'type':'array','minItems':1,'maxItems':60,'items':obj({
+    'claims':{'type':'array','minItems':0,'maxItems':60,'items':obj({
         'id':STRING,'statement':STRING,'kind':{'type':'string','enum':['author_claim','observation','inference']},
         'caveat':STRING,'evidence':{'type':'array','minItems':1,'maxItems':6,'items':obj({'passage_id':STRING,'quote':STRING},['passage_id','quote'])}
     },['id','statement','kind','evidence'])},
@@ -45,8 +45,11 @@ def validate_report(report):
     if status == 'partial' and not gaps:
         raise ValueError('A partial report must state the unresolved gaps')
     claims, reviews, sections = report.get('claims'), report.get('review'), report.get('sections')
-    if not isinstance(claims,list) or not 1 <= len(claims) <= 60 or not isinstance(reviews,list) or not isinstance(sections,list) or not 1 <= len(sections) <= 30:
-        raise ValueError('Supply 1–60 claims, a review of each, and 1–30 sections')
+    minimum = 0 if status == 'partial' else 1
+    if not isinstance(claims,list) or not minimum <= len(claims) <= 60 or not isinstance(reviews,list) or not isinstance(sections,list) or not minimum <= len(sections) <= 30:
+        raise ValueError('Supply supported claims, their reviews and sections; an evidence-free partial report must list its gaps')
+    if not claims and sections:
+        raise ValueError('An evidence-free partial report uses empty claims, review and sections arrays')
     by_id, sources, intervals, cited_passages = {}, {}, {}, set()
     for claim in claims:
         if not isinstance(claim,dict) or set(claim)-{'id','statement','kind','evidence','caveat'}:
