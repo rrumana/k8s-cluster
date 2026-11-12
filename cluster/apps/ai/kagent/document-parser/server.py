@@ -19,7 +19,8 @@ def extract_pdf(body):
         try:
             info=subprocess.run(['prlimit','--cpu=20','--as=402653184','--fsize=2097152','--','pdfinfo',source],capture_output=True,timeout=10)
             if info.returncode:
-                return 422,{'error':{'code':'INVALID_OR_ENCRYPTED_PDF','message':'PDF is malformed, encrypted or unsupported'}}
+                code='PDF_ENCRYPTED' if b'incorrect password' in info.stderr.lower() else 'INVALID_PDF'
+                return 422,{'error':{'code':code,'message':'PDF requires a password' if code=='PDF_ENCRYPTED' else 'PDF is malformed or unsupported'}}
             metadata=info.stdout.decode('utf-8','replace')
             pages=next((int(line.split(':',1)[1]) for line in metadata.splitlines() if line.startswith('Pages:')),0)
             if not 1<=pages<=MAX_PAGES:
@@ -28,7 +29,9 @@ def extract_pdf(body):
             if result.returncode or os.path.getsize(target)>MAX_TEXT:
                 return 422,{'error':{'code':'PDF_EXTRACTION_LIMIT','message':'PDF extraction failed or exceeded the text bound'}}
             with open(target,encoding='utf-8') as stream:raw=stream.read(MAX_TEXT+1)
-        except (subprocess.TimeoutExpired,OSError,ValueError):
+        except subprocess.TimeoutExpired:
+            return 422,{'error':{'code':'PDF_PROCESS_TIMEOUT','message':'PDF extraction exceeded its process-time bound'}}
+        except (OSError,ValueError):
             return 422,{'error':{'code':'PDF_EXTRACTION_FAILED','message':'PDF extraction could not complete within its resource bounds'}}
     if len(raw.strip())<80:
         return 422,{'error':{'code':'PDF_IMAGE_ONLY','message':'PDF yielded little readable text; OCR is unavailable'}}

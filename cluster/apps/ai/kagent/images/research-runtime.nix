@@ -1,5 +1,5 @@
 # Binary built from the pinned upstream source plus research-runtime/*.go.
-{ runtimeBinary, nixpkgs ? (builtins.getFlake "nixpkgs").outPath }:
+{ runtimeBinary, nixpkgs ? (builtins.fetchTree { type = "github"; owner = "NixOS"; repo = "nixpkgs"; rev = "f9a75f41be3a74eab55d3a7679d34ad6cc0da977"; narHash = "sha256-Wojg9lIH/hDH91iDVH2/EPw8oDSpxjxhXONbU1yf4Zg="; }).outPath }:
 let
   pkgs = import nixpkgs { system = "x86_64-linux"; };
   binary = builtins.path { path = runtimeBinary; name = "kagent-research-runtime-binary"; };

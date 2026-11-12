@@ -1,5 +1,5 @@
 # CPU extraction only; the workload denies network egress and mounts no secrets.
-{ nixpkgs ? (builtins.getFlake "nixpkgs").outPath }:
+{ nixpkgs ? (builtins.fetchTree { type = "github"; owner = "NixOS"; repo = "nixpkgs"; rev = "f9a75f41be3a74eab55d3a7679d34ad6cc0da977"; narHash = "sha256-Wojg9lIH/hDH91iDVH2/EPw8oDSpxjxhXONbU1yf4Zg="; }).outPath }:
 let
   pkgs = import nixpkgs { system = "x86_64-linux"; };
 in pkgs.dockerTools.buildLayeredImage {

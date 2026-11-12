@@ -13,5 +13,7 @@
     "research_compaction_test.go": "bfde9ecb7414e5ca4aa33fd0136c15074ed85ffd6982eb4a195d1ab90bb1aaad",
     "hook.patch": "15c6d0ed422ddd1535add656161a73e72c891ddbe4c3b357b8166742c2ace440"
   },
-  "nixpkgs_nar_hash": "sha256-Wojg9lIH/hDH91iDVH2/EPw8oDSpxjxhXONbU1yf4Zg="
+  "nixpkgs_nar_hash": "sha256-Wojg9lIH/hDH91iDVH2/EPw8oDSpxjxhXONbU1yf4Zg=",
+  "nixpkgs_revision": "f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
+  "runtime_license": "Apache-2.0 (upstream runtime)"
 }
