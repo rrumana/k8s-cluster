@@ -1794,7 +1794,7 @@ data:
           authentication_flow: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
           authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
           invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
-          external_host: https://collabora.rcrumana.xyz
+          external_host: https://collabora-admin.rcrumana.xyz
           mode: forward_single
           intercept_header_auth: false
           access_token_validity: hours=1
@@ -1807,7 +1807,7 @@ data:
         attrs:
           name: Collabora administration
           provider: !KeyOf collabora-admin-provider
-          meta_launch_url: https://collabora.rcrumana.xyz/browser/dist/admin/admin.html
+          meta_launch_url: https://collabora-admin.rcrumana.xyz/browser/dist/admin/admin.html
           policy_engine_mode: all
 
       - model: authentik_policies.policybinding
