@@ -118,6 +118,28 @@ credential values outside Git and command output. Database, object-store and
 application-data recovery belong with their respective storage services.
 The OpenWebUI VolSync source is explicitly paused; it is not a working backup.
 
+## Research continuation
+
+The `researcher-candidate` Agent uses the dedicated deep-research Harness; the
+main researcher retains its prior Harness until promotion. New candidate chats
+use the current runtime revision. Existing conversations retain their pinned
+revision and their own durable native state and workspace snapshots.
+
+The runtime archives returned source passages and maintains a protected reading
+ledger under `research/`. Publication requires an exact-draft review packet and
+citation validation; a published report is delivered from its saved artifact.
+Provider failures during research produce an explicit pause with continuation
+instructions. Incomplete streamed tool calls are discarded before execution.
+After the backend is healthy, send `Continue` in the same conversation: recover
+`research/progress.json` and `research/reading-ledger.json`, then complete the
+remaining brief. A paused turn is not a validated report. Do not delete a failed
+conversation as a recovery step; its stored history and snapshots may be usable.
+
+The model boundary returns structured API errors and bounds request bytes. Its
+public-document cache allows concurrent investigations while retaining the
+fixed memory ceiling. Cache eviction is separate from durable evidence:
+expired remote document references may need reopening and a version check.
+
 ## Maintenance and validation
 
 Argo application definitions live in

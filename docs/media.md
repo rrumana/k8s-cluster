@@ -2,8 +2,8 @@
 
 Application definitions are under [cluster/apps/media](../cluster/apps/media).
 ARR can schedule on any Eva storage-plane node; it is no longer pinned to Eva 3.
-Jellyfin remains on Spark 1, Immich's server runs on an Eva and its machine
-learning service remains on Spark 2. These singleton deployments use `Recreate`;
+Jellyfin remains on Spark 1. Immich's server and CPU machine-learning service
+run in the Eva pool. These singleton deployments use `Recreate`;
 updates can interrupt playback, downloads or photo processing.
 
 ## Requests, downloads and playback
@@ -127,14 +127,48 @@ resource claim proves hardware transcoding. Its identity bootstrap uses the
 supported MediaBrowser authorization header; do not re-enable deprecated client
 authentication as an upgrade workaround.
 
-Immich ML uses the native ARM64 CUDA build in
-[Dockerfile.immich](../scripts/media/spark/Dockerfile.immich). Rebuild it together
-with every Immich server upgrade and pin the published digest. Preserve the
-Python/OpenSSL ABI pairing and remove CPU ONNX Runtime before installing GPU
-ORT. Build/import checks alone are insufficient: test full service startup,
-an actual CUDA operation with CPU fallback disabled, and a cached prediction
-through the server-to-ML path. Model selection and request/job concurrency are
-separate settings; increasing them can exhaust shared host memory.
+Immich ML uses the matching upstream CPU image in the Eva pool, preferring Eva 4
+without requiring that host. Its current large model choices remain
+`ViT-L-14-336__openai`, `antelopev2` and `PP-OCRv5_server` at OCR resolution 1080.
+The original GPU cache remains on the existing PVC; CPU artifacts live under
+`/cache/amd64-cpu`. CPU load and prediction tests cover all three pipelines,
+including a server-to-ML request through the live Service. Such probes establish
+execution and format compatibility; photo search/recognition quality still needs
+representative user evaluation. The historical ARM64 CUDA recipe remains in
+[Dockerfile.immich](../scripts/media/spark/Dockerfile.immich) for rollback.
+
+The Evas' Radeon 610M devices expose H.264 encoding and HEVC Main10 decoding.
+A synthetic 94-Mbps 4K24 Main10 capacity probe using the pinned Jellyfin FFmpeg,
+VA-API decode/scale/encode and BT.2390 SIMD tone mapping sustained about 17 fps
+per stream with four streams on one Eva, and 32–34 fps with two each on two or
+all four Evas. The eight-stream probe processed 60 seconds per stream.
+The VA-API/Vulkan zero-copy path failed its frame-import test. These results do
+not qualify real HDR picture quality, subtitle burn-in, client playback or
+Jellyfin integration. The reproducible process-level probe is
+[benchmark-eva-transcodes.py](../scripts/media/benchmark-eva-transcodes.py); use
+existing disposable input samples on target nodes and save output outside Git.
+
+For distributed transcoding, retain one Jellyfin server and one database writer.
+A remote FFmpeg wrapper can select Eva workers for individual jobs; workers read
+the media and write per-stream segments to shared cache paths, while the server
+owns the library, users, playback sessions and HTTP delivery. This is compute
+distribution, not Jellyfin application high availability. Before migration,
+qualify the actual wrapper and shared media/cache/subtitle/temporary paths,
+matching FFmpeg versions, job cancellation and worker loss, and real concurrent
+HLS playback. [rffmpeg](https://github.com/joshuaboniface/rffmpeg) is the proposed
+integration direction; workers must not run additional Jellyfin servers or open
+its application database.
+
+The intended worker layout uses all four Evas, preferring an idle worker before a
+second transcode on one GPU. Admission must cap active transcodes per worker and
+queue excess work; direct-play clients do not consume an encoder slot. Keep the
+existing application database volume exclusive to the one server. Share only
+media and the cache, extracted subtitle/attachment and temporary paths that
+FFmpeg needs. Generate dedicated SSH identities through External Secrets, pin
+host identities, restrict worker access to the FFmpeg transport, and use the
+same immutable FFmpeg build on the server and workers. A missed worker or client
+cancellation must stop the remote process and release its slot. These are
+migration acceptance conditions, not deployed capabilities.
 
 ## Immich photo processing
 
@@ -152,7 +186,7 @@ flowchart LR
     Edge --> Server["Immich server / Eva pool"]
     Server -->|"SQL :5432"| PG["pg-media-rw / PostgreSQL + VectorChord"]
     Server -->|"Redis protocol :6379"| Queue["valkey-queue-primary / job state"]
-    Server -->|"prediction HTTP :3003"| ML["Immich ML / Spark 2 / shared GPU"]
+    Server -->|"prediction HTTP :3003"| ML["Immich ML / Eva pool / CPU"]
     Server ==>|"/usr/src/app/upload"| Photos[("immich-photos-critical / photo-library PVC")]
     ML ==>|"/cache"| Models[("immich-ml-cache-critical / model-cache PVC")]
 ```
