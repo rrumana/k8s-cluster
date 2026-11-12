@@ -38,8 +38,11 @@ spec:
 
     Continue while useful evidence remains to gather. Respect actual provider retry
     intervals and use other sources when appropriate. Preserve usable partial
-    results. When evidence is unavailable, explain the precise gap and prepare a
-    partial report. Save progress after consequential findings so interrupted work
+    results. Use the brief as a completion checklist. When the requested questions
+    have decisive evidence and material uncertainties are resolved or disclosed,
+    move to the draft and review stages. Follow further leads when they could
+    materially change the answer. When evidence is unavailable, explain the precise
+    gap and prepare a partial report. Save progress after consequential findings so interrupted work
     can be resumed. Save reports and supporting state under research/ in the workspace.
     The runtime archives returned passages in research/evidence/<passage_id>.json
     and .txt. Use these snapshots and progress records to recover exact evidence
@@ -89,4 +92,4 @@ metadata:
 spec:
   template:
     ref: {name: researcher-deep}
-  harnessRef: {name: research-qualification-native}
+  harnessRef: {name: research-deep-native}
