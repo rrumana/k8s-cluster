@@ -41,6 +41,19 @@ settings in [bootstrap](../cluster/bootstrap/kubeadm-config.yaml) and the
 
 ## Network paths
 
+```mermaid
+flowchart LR
+    clients["API clients"] -->|"HTTPS 6443"| vip["kube-vip: 192.168.1.11<br/>k8s-api.lab.home"]
+    vip --> api["API servers<br/>Eva 1–3"]
+    internet["Internet / Cloudflare"] -->|"OPNsense TCP 80/443"| ingress["HAProxy ingress<br/>MetalLB: 192.168.1.230"]
+    private["LAN / Headscale"] -->|"HTTPS"| ingress
+    ingress -->|"Access policy + Service routing"| apps["Application workloads<br/>Eva + Spark pools"]
+    apps -->|"State"| data["PostgreSQL / Valkey / Qdrant<br/>Ceph storage"]
+```
+
+Arrows show traffic paths. The API and application ingress use separate VIPs;
+Cilium provides workload networking underneath the application paths.
+
 - API clients use `https://k8s-api.lab.home:6443`, resolving to kube-vip
   `192.168.1.11`. Use the DNS name for certificate validation. Each control-plane
   kube-vip instance reaches its local API through a dedicated kubeconfig, avoiding

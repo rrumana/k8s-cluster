@@ -90,6 +90,27 @@ daily discovery and promotion checks every 30 minutes; it does not establish tha
 updates are currently authorized. When resumed, Renovate opens reviewable updates
 and does not automerge.
 
+This is the intended update flow after independent backup protection is
+established and updates are deliberately resumed:
+
+```mermaid
+flowchart TB
+  discovery["Renovate dependency discovery<br/>Currently paused"] --> proposal["Reviewable update PR in Gitea"]
+  proposal --> review["Operator review<br/>Tests, migrations and manual tracks"]
+  proposal --> promoter["Artifact promoter<br/>Verify images, charts and transitive images"]
+  promoter -.->|"Publish verified artifacts"| harbor["Harbor"]
+  promoter --> check["renovate/artifacts-promoted<br/>Success on the exact PR head"]
+  review --> merge["Human merge to Gitea main"]
+  check --> merge
+  merge --> argo["Argo CD reconciles committed configuration"]
+  argo --> workloads["Cluster workloads"]
+  harbor -.->|"Chart packages"| argo
+  harbor -.->|"Image pulls"| workloads
+```
+
+Solid arrows show the change workflow; dotted arrows show artifact delivery.
+Review and a successful check on the current PR head both feed the merge decision.
+
 The promoter accepts only bot-owned same-repository `renovate/` branches aimed
 at `main`, reads files through the forge API and never executes PR code. It
 verifies images/charts and transitive images before setting

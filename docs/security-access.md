@@ -62,6 +62,20 @@ gate to UniFi or protocol backends that would break native clients.
 Vault's three Raft voters are the runtime secret authority. External Secrets uses
 Kubernetes service-account authentication and verified HTTPS through
 `ClusterSecretStore/vault`; its projected Secrets belong to individual namespaces.
+
+```mermaid
+flowchart TB
+  vault["Vault KV<br/>Three Raft voters"] -->|"Values over verified HTTPS"| eso["External Secrets controller"]
+  eso -->|"Reconcile target"| secret["Namespace-local Kubernetes Secret"]
+  secret -->|"Environment or mounted files"| consumer["Application or controller"]
+  mappings["GitOps ExternalSecret definitions<br/>Vault paths, keys and target names"] -.->|"Mapping configuration"| eso
+  store["ClusterSecretStore/vault<br/>Trusted CA and service-account auth"] -.->|"Connection configuration"| eso
+  eso -.->|"Kubernetes auth as external-secrets"| vault
+```
+
+Solid arrows show secret delivery; dotted arrows show configuration and
+authentication. Git holds the mappings; credential values come from Vault.
+
 Seed helpers in `scripts/` create required values through reviewed bootstrap flows.
 Use dedicated SMTP and application credentials. The Authentik and application
 copies of an OIDC secret must match; Immich's Vault configuration must remain a

@@ -7,6 +7,30 @@ declares **15 NVMe OSDs across four Evas**: four each on Eva 1–3 and three on
 Eva 4. Never put these devices in a host Disko layout. Inspect live OSD state
 before maintenance rather than assuming the declared inventory is healthy.
 
+Block, file and object interfaces converge on the same Ceph storage. Replicas
+and EC shards span hosts inside this failure domain; device backups in RGW do
+not provide an independent backup of the cluster that stores them.
+
+```mermaid
+flowchart LR
+    Devices["Device Restic clients"]
+    subgraph Cluster["Live cluster / one Ceph failure domain"]
+        Apps["Kubernetes applications"] -->|"block PVCs"| RBD["RBD / two or three copies"]
+        Apps -->|"shared filesystem PVCs"| FS["CephFS / replicated and EC bulk pools"]
+        RGW["RGW backups bucket"] --> Objects["Dedicated RGW pools / EC data and replicated metadata"]
+        RBD --> OSD[("15 NVMe OSDs / four Evas")]
+        FS --> OSD
+        Objects --> OSD
+    end
+    Devices -->|"HTTPS S3 / separate repository prefixes"| RGW
+```
+
+The RGW path is configured in the
+[object store](../cluster/platform/base/storage/rook-ceph/cluster/ceph-object-store-backups.yaml);
+it is not evidence of a completed client backup. VolSync is paused and CNPG
+backup schedules are suspended. No independent NAS or working emergency
+household export is present; independent cluster recovery remains incomplete.
+
 ## Storage contracts
 
 | Storage | Durability and intended use |

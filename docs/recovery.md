@@ -29,15 +29,27 @@ complete or current offsite backup.
 
 ## Restore the foundation first
 
-1. Restore host networking, DNS, API and etcd quorum using the matched node source
-   and selected recovery point. Use `k8s-api.lab.home` for API TLS validation.
-2. Recover Cilium/CNI, Ceph and volume access, then Vault pods and unsealing.
-3. Verify Vault authentication and External Secrets before starting consumers.
-4. Recover PostgreSQL and dependent filesystem/object data from compatible points.
-   Restore Gitea/Harbor access before depending on GitOps and private artifacts to
-   reconstruct the remaining applications; see [delivery](delivery.md).
-5. Verify actual application access, data and restore behavior before resuming
-   automation or further maintenance.
+The full independent backup/export prerequisite is currently incomplete. This
+diagram shows the required order for a planned recovery once the selected scope's
+data and keys have been located and verified.
+
+```mermaid
+flowchart TD
+    ready{"Full-restore prerequisites verified?<br/>Compatible snapshots/exports<br/>and independent matching keys"}
+    ready -->|"No: current complete-chain gap"| gap["Establish missing recovery material<br/>No NAS or working household export today"]
+    ready -->|"Yes: for the planned scope"| foundation["Matched node source + host network/DNS<br/>API / etcd + Secretbox provider keys"]
+    foundation --> storage["Cilium/CNI<br/>Ceph + volume access"]
+    storage --> vault["Vault quorum + unseal<br/>Verified External Secrets access"]
+    vault --> data["Matched PostgreSQL<br/>and filesystem/object data"]
+    data --> delivery["Gitea + Harbor access"]
+    delivery --> apps["GitOps consumers<br/>Verify restored data + application workflows"]
+```
+
+Each arrow means the next stage depends on the previous one. Use
+`k8s-api.lab.home` for API TLS validation; [delivery](delivery.md) covers recovering
+source and artifact access. Verify application behavior before resuming automation
+or further maintenance. Cilium must work before cert-manager can supply Hubble's
+steady-state certificates; see [bootstrap dependencies](architecture.md#bootstrap-and-external-dependencies).
 
 Do not run kubeadm reset, initialize an existing Vault cluster, remove Raft peers,
 delete PVCs or reformat Ceph disks for an ordinary reboot or unseal problem. A

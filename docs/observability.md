@@ -6,6 +6,32 @@ Alertmanager, Grafana, dashboards and alert rules.
 OpenSearch. Readiness and Argo sync alone do not establish that collection,
 delivery, queries or notifications work end to end.
 
+The arrows show telemetry and query results. Grafana queries both Prometheus
+and OpenSearch; alert email follows a separate delivery path.
+
+```mermaid
+flowchart LR
+    Targets["Node and application metrics"] -->|"scraped metrics"| Prom["Prometheus"]
+    Prom -->|"metric query results"| Grafana["Grafana dashboards"]
+    Prom -->|"firing alerts"| AM["Alertmanager"]
+    AM -->|"authenticated STARTTLS :587"| SMTP["Mailgun SMTP"]
+    SMTP -->|"email"| Admin["Administrator inbox"]
+    Logs["Container logs / six nodes"] --> FB["Fluent Bit / audit filtering and bounded buffers"]
+    Audit["Metadata API audit / three control planes"] --> FB
+    FB -->|"HTTP :2021 /logs"| DP["Data Prepper"]
+    DP -->|"verified HTTPS"| OS[("OpenSearch / logs indexes")]
+    OS -->|"log query results / verified HTTPS"| Grafana
+```
+
+[Monitoring values](../cluster/platform/observability/monitoring/values.yaml)
+define Grafana's verified OpenSearch connection;
+[the pipeline](../cluster/platform/observability/search/data-prepper-pipeline-secret.yaml)
+defines log ingestion, and
+[Alertmanager configuration](../cluster/platform/observability/monitoring/alertmanager-externalsecret.yaml)
+defines SMTP routing. Audit filtering happens in Fluent Bit: centrally retain
+writes and Secret access while stripping bodies; other metadata reads remain
+in the bounded host audit log.
+
 ## Metrics and alerts
 
 Prometheus retains bounded history on a critical PVC. Check historical queries
