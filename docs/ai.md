@@ -46,6 +46,13 @@ The serving settings provide a 1,048,576-token context, a shared 4,227,072-token
 pool, and up to sixteen streams. Context includes prompt and generated tokens;
 reserving a large output allowance reduces simultaneous prompt capacity.
 Change paired settings and `PAIR_GENERATION` together through GitOps.
+A paired recovery also needs a fresh shared `PAIR_GENERATION`, even when capacity
+settings are unchanged. Restarting the ranks individually with the same generation
+can let a replacement pass the barrier with a peer that is about to stop, leaving
+one rank waiting at the barrier while the other waits inside the engine. Recover
+by advancing the shared generation in Git and verifying both new ranks become ready.
+GPU memory sharing and media workload headroom are separate from that startup
+coordination; see [Spark acceleration](media.md#spark-acceleration-and-builds).
 
 The gateway supplies high effort, 131,072 total generated tokens and a
 32,768-token thinking budget by default. Smaller explicit requests receive
