@@ -10,6 +10,7 @@ data:
         Daemon                      Off
         Log_Level                   warn
         Parsers_File                parsers.conf
+        Parsers_File                /fluent-bit/etc/audit-parsers.conf
         HTTP_Server                 On
         HTTP_Listen                 0.0.0.0
         HTTP_Port                   2020
@@ -32,6 +33,55 @@ data:
         DB.Sync           Normal
         storage.type      filesystem
 
+    # Audit files exist on the three control-plane hosts. Other nodes have
+    # no matching file. Persist the cursor independently of container logs.
+    [INPUT]
+        Name              tail
+        Path              /var/log/kubernetes/audit/audit.log
+        Parser            kubernetes-audit-json
+        Tag               audit.api
+        Read_from_Head    On
+        Skip_Long_Lines   On
+        Refresh_Interval  10
+        Rotate_Wait       30
+        DB                /var/fluent-bit/state/flb_audit.db
+        DB.Sync           Normal
+        storage.type      filesystem
+
+    # Retain writes and Secret access centrally. Full metadata auditing remains
+    # bounded on the host; avoid streaming every routine controller read.
+    [FILTER]
+        Name        grep
+        Match       audit.*
+        Logical_Op  OR
+        Regex       verb ^(create|update|patch|delete|deletecollection)$
+        Regex       $objectRef['resource'] ^secrets$
+
+    [FILTER]
+        Name        modify
+        Match       audit.*
+        # Defense against a future audit-policy change exposing bodies.
+        Remove      requestObject
+        Remove      responseObject
+        # Free-form annotation keys conflict with OpenSearch dotted mappings.
+        # They remain in the local audit files.
+        Remove      annotations
+        Add         sourceNode ${NODE_NAME}
+
+    [FILTER]
+        Name        nest
+        Match       audit.*
+        Operation   nest
+        Wildcard    *
+        Nest_under  kubernetes_audit
+
+    [FILTER]
+        Name        modify
+        Match       audit.*
+        Add         cluster k8s-cluster
+        Add         stream kubernetes-audit
+        Add         message KubernetesAPIAudit
+
     [FILTER]
         Name                kubernetes
         Match               kube.*
@@ -53,7 +103,7 @@ data:
 
     [OUTPUT]
         Name              http
-        Match             kube.*
+        Match             *
         Host              data-prepper.search.svc.cluster.local
         Port              2021
         URI               /logs
@@ -63,3 +113,7 @@ data:
         net.max_worker_connections  2
         Retry_Limit       False
         storage.total_limit_size  2G
+  audit-parsers.conf: |
+    [PARSER]
+        Name   kubernetes-audit-json
+        Format json
