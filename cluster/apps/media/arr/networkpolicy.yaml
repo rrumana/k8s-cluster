@@ -11,6 +11,13 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
+            k8s:io.kubernetes.pod.namespace: media
+            k8s:security.rcrumana.xyz/qbit-auth-reconciler: "true"
+      toPorts:
+        - ports:
+            - { protocol: TCP, port: "8020" }
+    - fromEndpoints:
+        - matchLabels:
             k8s:io.kubernetes.pod.namespace: ingress-haproxy
             k8s:app.kubernetes.io/name: haproxy-ingress
         - matchLabels:

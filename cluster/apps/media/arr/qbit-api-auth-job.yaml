@@ -1,0 +1,55 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: qbit-api-authentication
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 180
+  template:
+    metadata:
+      labels:
+        security.rcrumana.xyz/qbit-auth-reconciler: "true"
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: harbor-pull-creds
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
+      tolerations:
+        - key: homelab.rcrumana.xyz/storage
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      containers:
+        - name: require-native-auth
+          image: harbor.rcrumana.xyz/proxy-dockerhub/library/python:3.14.8-alpine@sha256:f6a589d43c42b9e7f7dc67a12d37132491f362859a5d750607710cc56da3bc72
+          command: [python3, /identity/enforce.py]
+          env:
+            - name: QB_USERNAME
+              valueFrom:
+                secretKeyRef: {name: qb-webui-creds, key: username}
+            - name: QB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: qb-webui-creds, key: password}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 128Mi}
+          volumeMounts:
+            - name: identity
+              mountPath: /identity
+              readOnly: true
+      volumes:
+        - name: identity
+          configMap:
+            name: qbit-api-authentication
