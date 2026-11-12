@@ -1,0 +1,92 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jellyfin-eva-validation
+  annotations: {argocd.argoproj.io/sync-wave: "-10"}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: jellyfin-eva-validation}
+  template:
+    metadata:
+      labels: {app: jellyfin-eva-validation}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
+        kubernetes.io/arch: amd64
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+      initContainers:
+        - name: transport
+          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v1@sha256:da058f494baad35425bcf97154b2c2fefb4bdf376726f1d8b393c1ee79112dda
+          command: [/opt/eva/bin/python3, /transport/prepare-transport.py]
+          env: [{name: RFFMPEG_CONFIG, value: /transport/rffmpeg.yml}]
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: state, mountPath: /run/rffmpeg}
+            - {name: transport, mountPath: /transport, readOnly: true}
+            - {name: client-key, mountPath: /credentials/client, readOnly: true}
+            - {name: host-key, mountPath: /credentials/host, readOnly: true}
+      containers:
+        - name: jellyfin
+          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v1@sha256:da058f494baad35425bcf97154b2c2fefb4bdf376726f1d8b393c1ee79112dda
+          env:
+            - {name: PUID, value: "1000"}
+            - {name: PGID, value: "1000"}
+            - {name: FFMPEG_PATH, value: /opt/eva/bin/ffmpeg}
+            - {name: RFFMPEG_CONFIG, value: /transport/rffmpeg.yml}
+            - {name: TMPDIR, value: /cache/tmp}
+          ports: [{name: http, containerPort: 8096}]
+          resources:
+            requests: {cpu: 250m, memory: 1Gi}
+            limits: {cpu: "2", memory: 4Gi}
+          startupProbe:
+            httpGet: {path: /System/Info/Public, port: http}
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe: {httpGet: {path: /System/Info/Public, port: http}}
+          volumeMounts:
+            - {name: state, mountPath: /run/rffmpeg}
+            - {name: transport, mountPath: /transport, readOnly: true}
+            - {name: config, mountPath: /config}
+            - {name: cache, mountPath: /cache}
+            - {name: cache, mountPath: /test-media, subPath: validation-media, readOnly: true}
+            - {name: cache, mountPath: /config/cache, subPath: shared/cache}
+            - {name: cache, mountPath: /config/data/data/subtitles, subPath: shared/subtitles}
+            - {name: cache, mountPath: /config/data/data/attachments, subPath: shared/attachments}
+            - {name: cache, mountPath: /config/data/data/trickplay, subPath: shared/trickplay}
+            - {name: cache, mountPath: /config/data/metadata, subPath: shared/metadata}
+      volumes:
+        - {name: config, emptyDir: {}}
+        - {name: state, emptyDir: {}}
+        - name: cache
+          persistentVolumeClaim: {claimName: jellyfin-shared-cache}
+        - name: transport
+          configMap: {name: jellyfin-ffmpeg-transport}
+        - name: client-key
+          secret:
+            secretName: jellyfin-ffmpeg-client
+            defaultMode: 0440
+            items: [{key: privateKey, path: privateKey}]
+        - name: host-key
+          secret:
+            secretName: jellyfin-ffmpeg-host
+            defaultMode: 0440
+            items: [{key: publicKey, path: publicKey}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: jellyfin-eva-validation
+  annotations: {argocd.argoproj.io/sync-wave: "-25"}
+spec:
+  endpointSelector:
+    matchLabels: {app: jellyfin-eva-validation}
+  ingress: []

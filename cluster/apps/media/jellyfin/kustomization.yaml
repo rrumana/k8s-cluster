@@ -4,6 +4,13 @@ kind: Kustomization
 namespace: media
 
 configMapGenerator:
+  - name: jellyfin-ffmpeg-transport
+    options:
+      annotations:
+        argocd.argoproj.io/sync-wave: "-40"
+    files:
+      - rffmpeg.yml
+      - prepare-transport.py
   - name: jellyfin-transcoding-bootstrap
     options:
       annotations:
@@ -12,6 +19,11 @@ configMapGenerator:
       - configure-transcoding.sh
 
 resources:
+  - worker-credentials.yaml
+  - worker-storage.yaml
+  - render-device-plugin.yaml
+  - ffmpeg-workers.yaml
+  - validation.yaml
   - pvc.yaml
   - externalsecret.yaml
   - deployment.yaml

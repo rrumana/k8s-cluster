@@ -1,0 +1,211 @@
+diff --git a/rffmpeg b/rffmpeg
+index 5610a3e..8676c5e 100755
+--- a/rffmpeg
++++ b/rffmpeg
+@@ -21,6 +21,8 @@
+ ###############################################################################
+ 
+ import click
++import fcntl
++import time
+ import logging
+ import os
+ import signal
+@@ -34,13 +36,14 @@ from pathlib import Path
+ from pwd import getpwnam
+ from re import search
+ from sqlite3 import connect as sqlite_connect
+-from subprocess import run, PIPE
++from subprocess import Popen, CompletedProcess, TimeoutExpired, PIPE
+ from time import sleep
+ from datetime import datetime
+ 
+ 
+ # Set up the logger
+ log = logging.getLogger("rffmpeg")
++active_child = None
+ 
+ 
+ # Use Postgresql if specified, otherwise use SQLite
+@@ -260,13 +263,12 @@ def generate_ssh_command(config, target_hostname):
+     # Add SSH component
+     ssh_command.append(config["ssh_command"])
+     ssh_command.append("-q")
+-    ssh_command.append("-t")
++    ssh_command.append("-T")
+ 
+     # Set our connection details
+     ssh_command.extend(["-o", "ConnectTimeout=1"])
+     ssh_command.extend(["-o", "ConnectionAttempts=1"])
+-    ssh_command.extend(["-o", "StrictHostKeyChecking=no"])
+-    ssh_command.extend(["-o", "UserKnownHostsFile=/dev/null"])
++    ssh_command.extend(["-o", "StrictHostKeyChecking=yes"])
+ 
+     # Use SSH control persistence to keep sessions alive for subsequent commands
+     if config["persist_time"] > 0:
+@@ -291,16 +293,58 @@ def run_command(command, stdin, stdout, stderr):
+     """
+     Execute the command using subprocess.
+     """
+-    p = run(
+-        command,
+-        shell=False,
+-        bufsize=0,
+-        universal_newlines=True,
+-        stdin=stdin,
+-        stdout=stdout,
+-        stderr=stderr,
+-    )
+-    return p
++    global active_child
++    active_child = Popen(command, shell=False, bufsize=0, universal_newlines=True,
++                         stdin=stdin, stdout=stdout, stderr=stderr, start_new_session=True)
++    try:
++        out, err = active_child.communicate()
++        return CompletedProcess(command, active_child.returncode, out, err)
++    finally:
++        if active_child.poll() is not None:
++            active_child = None
++
++
++def terminate_command(signum, frame):
++    global active_child
++    if active_child is not None and active_child.poll() is None:
++        os.killpg(active_child.pid, signal.SIGTERM)
++        try:
++            active_child.wait(timeout=5)
++        except TimeoutExpired:
++            os.killpg(active_child.pid, signal.SIGKILL)
++            active_child.wait()
++    cleanup()
++    raise SystemExit(128 + signum)
++
++
++def reserve_target(config, ffmpeg_args):
++    """Serialize selection and reservation; bound expensive jobs per Eva."""
++    deadline = time.monotonic() + 30
++    while True:
++        with open(config["state_dir"] + "/admission.lock", "a") as lock:
++            fcntl.flock(lock, fcntl.LOCK_EX)
++            with dbconn(config) as cur:
++                cur.execute("SELECT DISTINCT process_id FROM processes")
++                for (pid,) in cur.fetchall():
++                    try:
++                        os.kill(pid, 0)
++                    except ProcessLookupError:
++                        cur.execute("DELETE FROM processes WHERE process_id = ?", (pid,))
++                        cur.execute("DELETE FROM states WHERE process_id = ?", (pid,))
++            target = get_target_host(config)
++            hid, hostname, _ = target
++            if hostname:
++                with dbconn(config) as cur:
++                    cur.execute("INSERT INTO processes (host_id, process_id, cmd) VALUES (?, ?, ?)",
++                                (hid, config["current_pid"], cmd_name + ' ' + ' '.join(ffmpeg_args)))
++                    cur.execute("INSERT INTO states (host_id, process_id, state) VALUES (?, ?, ?)",
++                                (hid, config["current_pid"], "active"))
++                config["reserved"] = True
++                return target
++        if time.monotonic() >= deadline:
++            fail("No Eva worker slot available; retry playback when a worker becomes available")
++        time.sleep(0.2)
++
+ 
+ 
+ def get_target_host(config):
+@@ -358,6 +402,11 @@ def get_target_host(config):
+             log.debug(f"Host previously marked bad by PID {host['marking_pid']}")
+             continue
+ 
++        # Metadata/probe commands do not consume a video encoder slot.
++        heavy_count = sum(proc[1] == hid and ' -i ' in proc[3] and proc[3].startswith('ffmpeg ') for proc in processes)
++        if config.get("capacity_job") and heavy_count >= 2:
++            continue
++
+         # Try to connect to the host and run a very quick command to determine if it is workable
+         if host["hostname"] not in ["localhost", "127.0.0.1"]:
+             log.debug("Running SSH test")
+@@ -487,15 +536,16 @@ def run_remote_command(
+     log.info(f"Running command on host '{target_hostname}' ({target_servername})")
+     log.debug(f"Remote command: {' '.join(rffmpeg_ssh_command + rffmpeg_command)}")
+ 
+-    with dbconn(config) as cur:
+-        cur.execute(
+-            f"INSERT INTO processes (host_id, process_id, cmd) VALUES ({SQL_VAR_SIGN}, {SQL_VAR_SIGN}, {SQL_VAR_SIGN})",
+-            (target_hid, config["current_pid"], command + ' ' + ' '.join(command_args)),
+-        )
+-        cur.execute(
+-            f"INSERT INTO states (host_id, process_id, state) VALUES ({SQL_VAR_SIGN}, {SQL_VAR_SIGN}, {SQL_VAR_SIGN})",
+-            (target_hid, config["current_pid"], "active"),
+-        )
++    if not config.get("reserved"):
++        with dbconn(config) as cur:
++            cur.execute(
++                f"INSERT INTO processes (host_id, process_id, cmd) VALUES ({SQL_VAR_SIGN}, {SQL_VAR_SIGN}, {SQL_VAR_SIGN})",
++                (target_hid, config["current_pid"], command + ' ' + ' '.join(command_args)),
++            )
++            cur.execute(
++                f"INSERT INTO states (host_id, process_id, state) VALUES ({SQL_VAR_SIGN}, {SQL_VAR_SIGN}, {SQL_VAR_SIGN})",
++                (target_hid, config["current_pid"], "active"),
++            )
+ 
+     return run_command(
+         rffmpeg_ssh_command + rffmpeg_command, stdin, stdout, stderr
+@@ -539,10 +589,10 @@ def setup_logging(config):
+ 
+ 
+ def hook_signals():
+-    signal.signal(signal.SIGTERM, cleanup)
+-    signal.signal(signal.SIGINT, cleanup)
+-    signal.signal(signal.SIGQUIT, cleanup)
+-    signal.signal(signal.SIGHUP, cleanup)
++    signal.signal(signal.SIGTERM, terminate_command)
++    signal.signal(signal.SIGINT, terminate_command)
++    signal.signal(signal.SIGQUIT, terminate_command)
++    signal.signal(signal.SIGHUP, terminate_command)
+ 
+ 
+ def run_ffmpeg(config, ffmpeg_args):
+@@ -555,25 +605,18 @@ def run_ffmpeg(config, ffmpeg_args):
+ 
+     log.info(f"Starting rffmpeg as {cmd_name} with args: {' '.join(ffmpeg_args)}")
+ 
+-    target_hid, target_hostname, target_servername = get_target_host(config)
+-
++    config["capacity_job"] = cmd_name == "ffmpeg" and "-i" in ffmpeg_args
++    returncode = 75
+     try:
+-        returncode = 200
+-        if not target_hostname or target_hostname == "localhost":
+-            ret = run_local_ffmpeg(config, None, ffmpeg_args)
+-            returncode = ret.returncode
+-        else:
+-            ret = run_remote_ffmpeg(
+-                config, target_hid, target_hostname, target_servername, ffmpeg_args
+-            )
+-            returncode = ret.returncode
++        target_hid, target_hostname, target_servername = reserve_target(config, ffmpeg_args)
++        if target_hostname in ("localhost", "127.0.0.1"):
++            fail("An Eva worker must handle this job")
++        ret = run_remote_ffmpeg(config, target_hid, target_hostname, target_servername, ffmpeg_args)
++        returncode = ret.returncode
+     finally:
+         cleanup()
+-        if returncode == 0:
+-            log.info(f"Finished rffmpeg with return code {ret.returncode}")
+-        else:
+-            log.error(f"Finished rffmpeg with return code {ret.returncode}")
+-        exit(returncode)
++        log.info(f"Finished rffmpeg with return code {returncode}")
++    exit(returncode)
+ 
+ 
+ def run_control(config):
+@@ -1032,7 +1075,7 @@ def run_control(config):
+ # Entrypoint
+ if __name__ == "__main__":
+     all_args = sys.argv
+-    cmd_name = all_args[0]
++    cmd_name = os.path.basename(all_args[0])
+ 
+     # Load the config
+     config = load_config()

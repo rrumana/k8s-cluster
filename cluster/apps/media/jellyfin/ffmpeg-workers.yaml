@@ -1,0 +1,115 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: jellyfin-ffmpeg
+  annotations: {argocd.argoproj.io/sync-wave: "-25"}
+spec:
+  clusterIP: None
+  selector: {app: jellyfin-ffmpeg}
+  ports: [{name: ssh, port: 2222, targetPort: ssh}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: jellyfin-ffmpeg
+  annotations: {argocd.argoproj.io/sync-wave: "-20"}
+spec:
+  serviceName: jellyfin-ffmpeg
+  replicas: 4
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: {app: jellyfin-ffmpeg}
+  template:
+    metadata:
+      labels: {app: jellyfin-ffmpeg}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
+        kubernetes.io/arch: amd64
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: {app: jellyfin-ffmpeg}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        supplementalGroups: [303]
+        seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 30
+      initContainers:
+        - name: prepare-paths
+          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v1@sha256:da058f494baad35425bcf97154b2c2fefb4bdf376726f1d8b393c1ee79112dda
+          command: [sh, -ec, "mkdir -p /cache/transcodes /cache/tmp /cache/shaders /cache/validation-media /cache/shared/cache /cache/shared/subtitles /cache/shared/attachments /cache/shared/metadata /cache/shared/trickplay"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts: [{name: cache, mountPath: /cache}]
+      containers:
+        - name: ffmpeg
+          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v1@sha256:da058f494baad35425bcf97154b2c2fefb4bdf376726f1d8b393c1ee79112dda
+          command: [/opt/eva/bin/python3, /opt/eva/start-worker.py]
+          env:
+            - {name: TMPDIR, value: /cache/tmp}
+            - {name: XDG_CACHE_HOME, value: /cache/shaders}
+            - {name: AMD_DEBUG, value: noefc}
+          ports: [{name: ssh, containerPort: 2222}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: "1", memory: 1Gi, homelab.rcrumana.xyz/eva-render: "1"}
+            limits: {cpu: "6", memory: 6Gi, homelab.rcrumana.xyz/eva-render: "1"}
+          readinessProbe: {tcpSocket: {port: ssh}, periodSeconds: 5}
+          startupProbe: {tcpSocket: {port: ssh}, periodSeconds: 5, failureThreshold: 30}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: host-key, mountPath: /credentials/host-key, readOnly: true}
+            - {name: client-key, mountPath: /credentials/client-key, readOnly: true}
+            - {name: cache, mountPath: /cache}
+            - {name: cache, mountPath: /test-media, subPath: validation-media, readOnly: true}
+            - {name: cache, mountPath: /config/cache, subPath: shared/cache}
+            - {name: cache, mountPath: /config/data/data/subtitles, subPath: shared/subtitles}
+            - {name: cache, mountPath: /config/data/data/attachments, subPath: shared/attachments}
+            - {name: cache, mountPath: /config/data/data/trickplay, subPath: shared/trickplay}
+            - {name: cache, mountPath: /config/data/metadata, subPath: shared/metadata}
+            - {name: media, mountPath: /tv, subPath: Torrent/Shows, readOnly: true}
+            - {name: media, mountPath: /movies, subPath: Torrent/Movies, readOnly: true}
+            - {name: media, mountPath: /music, subPath: Torrent/Music, readOnly: true}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - name: cache
+          persistentVolumeClaim: {claimName: jellyfin-shared-cache}
+        - name: media
+          persistentVolumeClaim: {claimName: media-library-bulk}
+        - name: host-key
+          secret:
+            secretName: jellyfin-ffmpeg-host
+            defaultMode: 0440
+            items: [{key: privateKey, path: privateKey}]
+        - name: client-key
+          secret:
+            secretName: jellyfin-ffmpeg-client
+            defaultMode: 0440
+            items: [{key: publicKey, path: publicKey}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: jellyfin-ffmpeg
+  annotations: {argocd.argoproj.io/sync-wave: "-25"}
+spec:
+  endpointSelector:
+    matchLabels: {app: jellyfin-ffmpeg}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: media, k8s:app: jellyfin}
+        - matchLabels: {k8s:io.kubernetes.pod.namespace: media, k8s:app: jellyfin-eva-validation}
+      toPorts:
+        - ports: [{port: "2222", protocol: TCP}]
