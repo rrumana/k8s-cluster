@@ -405,7 +405,7 @@ metadata:
   name: public-research
   namespace: kagent
 spec:
-  description: Deep public research with date-filtered primary paper discovery, HTML reading and credential-free web sources
+  description: General public research with versioned web/PDF passages, optional scholarly discovery and cited report validation
   protocol: STREAMABLE_HTTP
   url: http://kagent-research.agent-research.svc.cluster.local:8000/mcp
   timeout: 120s
