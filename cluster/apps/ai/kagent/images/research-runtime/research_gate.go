@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -213,6 +214,22 @@ func researchAfterToolInWorkspace(ctx adkagent.Context, t tool.Tool, args, resul
 }
 
 func researchBeforeModel(ctx adkagent.Context, req *adkmodel.LLMRequest) (*adkmodel.LLMResponse, error) {
+	// Counts and provider usage are operational metadata; never log source or
+	// conversation bodies. This also makes real compaction observable in canaries.
+	if sess := ctx.Session(); sess != nil {
+		compactions, receipts := 0, 0
+		for event := range sess.Events().All() {
+			if event.Actions.Compaction != nil {
+				compactions++
+			}
+		}
+		for key, value := range ctx.State().All() {
+			if strings.HasPrefix(key, researchReceiptsKey+":") && value == true {
+				receipts++
+			}
+		}
+		slog.Info("research continuation", "compactions", compactions, "passage_receipts", receipts)
+	}
 	previous := researchState(ctx, researchActiveKey)
 	if previous != "" && previous != researchState(ctx, researchApprovedKey) && previous != ctx.InvocationID() {
 		if err := ctx.State().Set(researchActiveKey, ctx.InvocationID()); err != nil {
@@ -239,6 +256,9 @@ func researchAfterModel(ctx adkagent.Context, response *adkmodel.LLMResponse, mo
 		replacement := *response
 		replacement.Content = nil
 		return &replacement, nil
+	}
+	if usage := response.UsageMetadata; usage != nil {
+		slog.Info("research generation", "prompt_tokens", usage.PromptTokenCount, "output_tokens", usage.CandidatesTokenCount, "finish_reason", response.FinishReason)
 	}
 	if response.FinishReason == genai.FinishReasonMaxTokens {
 		return researchText("Research paused because a model generation reached its output allowance. Completed tool results and workspace progress remain available. Continue with smaller report sections or a narrower next action."), nil
