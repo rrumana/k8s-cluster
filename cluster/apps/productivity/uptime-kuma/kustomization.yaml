@@ -3,6 +3,15 @@ kind: Kustomization
 
 namespace: productivity
 
+configMapGenerator:
+  - name: uptime-kuma-browser-auth
+    files:
+      - configure.cjs=browser-auth.cjs
+    options:
+      disableNameSuffixHash: true
+      annotations:
+        argocd.argoproj.io/sync-wave: "-40"
+
 resources:
   - serviceaccount.yaml
   - pvc.yaml

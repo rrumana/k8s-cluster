@@ -154,6 +154,17 @@ class AdminForwardAuthContracts(unittest.TestCase):
                     "k8s:app.kubernetes.io/name": "haproxy-ingress",
                 }}])
 
+    def test_kuma_shared_login_initializes_with_the_same_database_image(self):
+        resources = render("cluster/apps/productivity/uptime-kuma")
+        deployment = named(resources, "Deployment", "uptime-kuma", "productivity")
+        pod = deployment["spec"]["template"]["spec"]
+        init = next(container for container in pod["initContainers"] if container["name"] == "configure-browser-auth")
+        app = next(container for container in pod["containers"] if container["name"] == "uptime-kuma")
+        self.assertEqual(init["image"], app["image"])
+        self.assertEqual(init["securityContext"]["runAsUser"], 1000)
+        config = named(resources, "ConfigMap", "uptime-kuma-browser-auth", "productivity")
+        self.assertLess(int(config["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"]), int(deployment["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"]))
+
     def test_shared_policy_admits_only_active_humans_without_group_backfill(self):
         expression = expression_policy(self.identity, "all-human-users-policy")
         self.assertTrue(evaluate(expression, User(uuid="existing-internal", type="internal")))

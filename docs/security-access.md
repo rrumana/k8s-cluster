@@ -92,6 +92,10 @@ once so an existing proxy session refreshes its mapped headers.
 Homepage reads Kuma's status-page API through the restricted ingress route.
 Only HAProxy can reach Kuma's application listener; the widget has no direct
 administrator access. The status API permits reads only and rejects dot segments.
+Kuma's startup initializer enables its supported shared automatic login after
+checking the existing administrator identity. It uses the exact application image
+to start and stop the embedded database before the application starts; keep both
+image references together during upgrades. The native password remains retained.
 
 Identity blueprint changes must reconcile and load successfully before changing
 dependent routes. Verify the imported blueprint hash, outpost providers and actual
