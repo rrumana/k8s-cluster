@@ -132,8 +132,8 @@ six user IDs and every library count, confirmed the public web UI and enabled
 Authentik provider, and transcoded an existing 4K HDR title through an Eva
 worker into valid 1080p H.264/BT.709 HLS segments.
 
-Immich ML uses the matching upstream CPU image in the Eva pool, preferring Eva 4
-without requiring that host. Its current large model choices remain
+Immich ML uses the matching upstream CPU image in the Eva pool, with no hostname
+pin or preference. Its current large model choices remain
 `ViT-L-14-336__openai`, `antelopev2` and `PP-OCRv5_server` at OCR resolution 1080.
 The original GPU cache remains on the existing PVC; CPU artifacts live under
 `/cache/amd64-cpu`. CPU load and prediction tests cover all three pipelines,

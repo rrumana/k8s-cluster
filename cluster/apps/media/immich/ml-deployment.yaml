@@ -31,15 +31,6 @@ spec:
       nodeSelector:
         homelab.rcrumana.xyz/node-plane: storage
         kubernetes.io/arch: amd64
-      affinity:
-        nodeAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              preference:
-                matchExpressions:
-                  - key: kubernetes.io/hostname
-                    operator: In
-                    values: [eva-4]
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
