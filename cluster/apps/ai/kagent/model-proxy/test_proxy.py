@@ -84,6 +84,30 @@ class Tests(unittest.TestCase):
         self.assertNotIn(b"synthetic-master-key", data)
         self.assertEqual(received[-1][0:2], ("/v1/chat/completions", "Bearer synthetic-master-key"))
 
+    def test_client_can_decode_failure_and_send_a_new_request(self):
+        status, data = self.request({"model": proxy.MODEL, "messages": "invalid"})
+        self.assertEqual(status, 400)
+        error = json.loads(data)["error"]
+        self.assertEqual(error["message"], "invalid messages")
+        self.assertEqual(error["type"], "invalid_request_error")
+        self.assertEqual(self.request()[0], 200)
+
+    def test_upstream_outage_is_a_structured_retryable_failure(self):
+        port = proxy.UPSTREAM_PORT
+        proxy.UPSTREAM_PORT = 1
+        try:
+            status, data = self.request()
+            self.assertEqual(status, 502)
+            self.assertEqual(json.loads(data)["error"]["code"], "upstream_unavailable")
+        finally:
+            proxy.UPSTREAM_PORT = port
+        self.assertEqual(self.request()[0], 200)
+
+    def test_long_history_within_body_budget_can_continue(self):
+        messages = [{"role": "user" if i % 2 == 0 else "assistant", "content": "A brief exchange."} for i in range(300)]
+        self.assertEqual(self.request({"model": proxy.MODEL, "messages": messages})[0], 200)
+        self.assertEqual(received[-1][2]["messages"], messages)
+
     def test_agent_budgets_and_extended_override(self):
         self.assertEqual(self.request()[0], 200)
         self.assertEqual((received[-1][2]['max_tokens'], received[-1][2]['thinking_budget'],

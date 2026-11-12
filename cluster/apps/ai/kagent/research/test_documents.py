@@ -51,6 +51,17 @@ class EvidenceWorkflow(unittest.TestCase):
         finally:
             service.shutdown();service.server_close();thread.join(timeout=3)
 
+    def test_four_investigations_keep_their_small_documents_available(self):
+        for investigation in range(4):
+            for index in range(24):
+                document = {"document_id": f"fixture-{investigation}-{index}", "text": "source text" * 100}
+                documents.remember(document)
+        self.assertIn(self.doc["document_id"], documents._documents)
+        self.assertEqual(documents.get(self.doc["document_id"])["source_url"], "https://example.com/product")
+        with patch.object(documents, "STORE_BYTES", 128):
+            documents.remember({"document_id": "byte-ceiling", "text": "x" * 100})
+        self.assertLessEqual(sum(len(d["text"].encode()) for d in documents._documents.values()), 128)
+
     def test_review_packet_pins_the_draft_and_exposes_source_context(self):
         draft=copy.deepcopy(self.report);draft.pop('review')
         packet=reports.prepare_research_review(draft)

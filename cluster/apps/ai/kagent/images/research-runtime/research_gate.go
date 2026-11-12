@@ -283,6 +283,12 @@ func researchAfterModel(ctx adkagent.Context, response *adkmodel.LLMResponse, mo
 	if modelErr != nil || response == nil {
 		return nil, modelErr
 	}
+	if response.ErrorCode != "" {
+		return researchOnModelError(ctx, nil, fmt.Errorf("model generation failed: %s", response.ErrorCode))
+	}
+	if response.Interrupted {
+		return nil, nil
+	}
 	if response.Partial {
 		// The provider supplies a complete final event. Buffer its text until the
 		// finish reason and publication status are known; raw partial tool syntax
@@ -316,6 +322,21 @@ func attachResearchGate(config *llmagent.Config) {
 	config.AfterToolCallbacks = append(config.AfterToolCallbacks, researchAfterTool)
 	config.BeforeModelCallbacks = append(config.BeforeModelCallbacks, researchBeforeModel)
 	config.AfterModelCallbacks = append(config.AfterModelCallbacks, researchAfterModel)
+	config.OnModelErrorCallbacks = append(config.OnModelErrorCallbacks, researchOnModelError)
+}
+
+func researchOnModelError(ctx adkagent.Context, _ *adkmodel.LLMRequest, err error) (*adkmodel.LLMResponse, error) {
+	if ctx.Err() != nil || researchState(ctx, researchActiveKey) == "" {
+		return nil, err
+	}
+	// A failed generation has committed no tool calls. Preserve prior receipts
+	// and let the normal terminal-turn snapshot make the next message resumable.
+	if setErr := ctx.State().Set("research:interrupted_invocation", ctx.InvocationID()); setErr != nil {
+		return nil, setErr
+	}
+	response := researchText("Research paused because the model request failed. Saved research notes, returned evidence and reading history remain in this conversation. Once the model is available, send Continue in this same conversation to resume from the saved work. The interrupted model response was discarded; this is not a finished report.")
+	response.Interrupted = true
+	return response, nil
 }
 
 // Publish complete immutable versions before the session records approval.

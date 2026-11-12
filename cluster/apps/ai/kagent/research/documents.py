@@ -14,7 +14,9 @@ from public_fetch import fetch, FetchError, validate_url
 import papers
 
 STORE_BYTES = 48 * 1024 * 1024
-STORE_ENTRIES = 48
+# Several concurrent investigations share this public cache. Keep the byte
+# ceiling fixed while allowing their small HTML documents to coexist.
+STORE_ENTRIES = 256
 _documents = OrderedDict()
 _passages = OrderedDict()
 _lock = threading.RLock()

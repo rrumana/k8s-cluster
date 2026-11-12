@@ -1,0 +1,30 @@
+diff --git a/go/adk/pkg/models/openai_adk.go b/go/adk/pkg/models/openai_adk.go
+index ed26210..9d9ce12 100644
+--- a/go/adk/pkg/models/openai_adk.go
++++ b/go/adk/pkg/models/openai_adk.go
+@@ -443,6 +443,13 @@ func runStreaming(ctx context.Context, m *OpenAIModel, params openai.ChatComplet
+ 		_ = yield(&model.LLMResponse{ErrorCode: "STREAM_ERROR", ErrorMessage: err.Error()}, nil)
+ 		return
+ 	}
++	// A clean transport EOF is not a completed generation. In particular, do
++	// not turn a tool name and half-written JSON arguments into an executable
++	// call after a serving-rank restart.
++	if finishReason == "" || finishReason == "error" {
++		_ = yield(&model.LLMResponse{ErrorCode: "STREAM_INTERRUPTED", ErrorMessage: "model stream ended before a successful finish reason"}, nil)
++		return
++	}
+ 
+ 	// Final response: build parts in index order
+ 	nToolCalls := len(toolCallsAcc)
+@@ -461,7 +468,10 @@ func runStreaming(ctx context.Context, m *OpenAIModel, params openai.ChatComplet
+ 		argsStr, _ := tc["arguments"].(string)
+ 		var args map[string]any
+ 		if argsStr != "" {
+-			_ = json.Unmarshal([]byte(argsStr), &args)
++			if err := json.Unmarshal([]byte(argsStr), &args); err != nil || args == nil {
++				_ = yield(&model.LLMResponse{ErrorCode: "STREAM_INTERRUPTED", ErrorMessage: "model stream contained incomplete tool arguments"}, nil)
++				return
++			}
+ 		}
+ 		name, _ := tc["name"].(string)
+ 		id, _ := tc["id"].(string)

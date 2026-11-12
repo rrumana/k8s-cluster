@@ -84,6 +84,15 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def reply(self, code, value):
+        # OpenAI clients decode error as an object. A string hides the useful
+        # failure behind a JSON unmarshalling exception during recovery.
+        if isinstance(value.get("error"), str):
+            value = dict(value, error={
+                "message": value["error"],
+                "type": "server_error" if code >= 500 else "invalid_request_error",
+                "param": None,
+                "code": "upstream_unavailable" if code >= 500 else str(code),
+            })
         data = json.dumps(value, separators=(",", ":")).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -140,7 +149,7 @@ class Handler(BaseHTTPRequestHandler):
                        "seed", "response_format", "reasoning_effort", "thinking_budget", "verbosity", "n"}
             if set(body) - allowed or body.get("n", 1) != 1:
                 return self.reply(400, {"error": "unsupported completion option"})
-            if not isinstance(body.get("messages"), list) or len(body["messages"]) > 256:
+            if not isinstance(body.get("messages"), list):
                 return self.reply(400, {"error": "invalid messages"})
             try:
                 body = apply_agent_budget(body)

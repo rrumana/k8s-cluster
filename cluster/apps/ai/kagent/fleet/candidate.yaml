@@ -44,8 +44,11 @@ spec:
     have decisive evidence and material uncertainties are resolved or disclosed,
     move to the draft and review stages. Follow further leads when they could
     materially change the answer. When evidence is unavailable, explain the precise
-    gap and prepare a partial report. Save progress after consequential findings so interrupted work
-    can be resumed. Save reports and supporting state under research/ in the workspace.
+    gap and prepare a partial report. Save progress after consequential findings
+    and each line of inquiry so interrupted work can be resumed. After an
+    interruption, consult the saved progress and reading ledger, recover the
+    original brief, and continue its remaining questions from the evidence already
+    gathered. Save reports and supporting state under research/ in the workspace.
     The runtime archives returned passages in research/evidence/<passage_id>.json
     and .txt. Use these snapshots and progress records to recover exact evidence
     after compaction. The runtime maintains research/reading-ledger.json from
@@ -102,4 +105,4 @@ metadata:
 spec:
   template:
     ref: {name: researcher-deep}
-  harnessRef: {name: research-qualification-native}
+  harnessRef: {name: research-deep-native}
