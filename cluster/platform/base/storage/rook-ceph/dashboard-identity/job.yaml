@@ -74,7 +74,9 @@ spec:
               # SAML authenticates the existing owner; preserve native Ceph roles
               # and the recovery credential rather than replacing user state.
               ceph dashboard ac-user-show admin >/dev/null
-              ceph dashboard sso setup saml2 "$CEPH_DASHBOARD_URL" /metadata/idp.xml "$CEPH_USERNAME_ATTRIBUTE" >/dev/null
+              # The manager cannot read this Job's filesystem. Pass the public
+              # metadata contents fetched with verified HTTPS, not a local path.
+              ceph dashboard sso setup saml2 "$CEPH_DASHBOARD_URL" "$(cat /metadata/idp.xml)" "$CEPH_USERNAME_ATTRIBUTE" >/dev/null
               ceph dashboard sso enable saml2
           envFrom:
             - configMapRef:

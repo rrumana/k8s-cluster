@@ -3,7 +3,7 @@ kind: ConfigMap
 metadata:
   name: ceph-dashboard-identity
 data:
-  CEPH_IDENTITY_GENERATION: "2"
+  CEPH_IDENTITY_GENERATION: "3"
   CEPH_IDP_METADATA_URL: https://auth.rcrumana.xyz/application/saml/ceph/metadata/
   CEPH_DASHBOARD_URL: https://ceph.rcrumana.xyz
   CEPH_USERNAME_ATTRIBUTE: username
