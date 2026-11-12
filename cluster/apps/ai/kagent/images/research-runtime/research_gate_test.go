@@ -18,6 +18,18 @@ import (
 )
 
 func TestResearchPublicationGate(t *testing.T) {
+	t.Run("Given a research metadata or review attempt, when it is the first tool, assert that completion requires validation", func(t *testing.T) {
+		for _, name := range []string{"lookup_doi", "prepare_research_review", "validate_research_report"} {
+			ctx := newResearchTestContext()
+			if _, err := researchBeforeTool(ctx, researchTestTool(name), nil); err != nil {
+				t.Fatal(err)
+			}
+			result, err := researchAfterModel(ctx, researchText("Unsupported completion"), nil)
+			if err != nil || result == nil || !strings.Contains(result.Content.Parts[0].Text, "incomplete") {
+				t.Fatalf("first tool %s bypassed validation", name)
+			}
+		}
+	})
 	t.Run("Given unavailable evidence, when a reviewed partial report has no claims, assert that its gaps can be delivered", func(t *testing.T) {
 		ctx := newResearchTestContext()
 		if _, err := researchBeforeTool(ctx, researchTestTool("open_document"), nil); err != nil || ctx.state[researchActiveKey] != "invocation" {

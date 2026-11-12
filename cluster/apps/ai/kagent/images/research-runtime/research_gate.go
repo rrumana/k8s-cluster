@@ -110,7 +110,7 @@ func researchPayload(result map[string]any) map[string]any {
 }
 
 func researchPublicTool(name string) bool {
-	return map[string]bool{"search_public_web": true, "search_papers": true, "get_papers": true, "trending_papers": true, "read_public_url": true, "read_paper": true, "open_document": true, "paper_outline": true, "read_document": true, "find_in_document": true}[name]
+	return map[string]bool{"search_public_web": true, "search_papers": true, "get_papers": true, "trending_papers": true, "read_public_url": true, "read_paper": true, "open_document": true, "paper_outline": true, "read_document": true, "find_in_document": true, "lookup_doi": true, "prepare_research_review": true, "validate_research_report": true}[name]
 }
 
 func researchAfterTool(ctx adkagent.Context, t tool.Tool, args, result map[string]any, toolErr error) (map[string]any, error) {
