@@ -11,5 +11,5 @@ git -C "$build_root/kagent" checkout --detach a08cde76ad6482dd758a4220b14213d791
 git -C "$build_root/kagent" apply "$repo_root/cluster/apps/ai/kagent/images/research-runtime/hook.patch"
 cp "$repo_root"/cluster/apps/ai/kagent/images/research-runtime/*.go "$build_root/kagent/go/adk/pkg/agent/"
 cd "$build_root/kagent/go"
-GOTOOLCHAIN=go1.27.3 go test ./adk/pkg/agent -run 'TestResearchPublicationGate|TestCompaction' -count=1
+GOTOOLCHAIN=go1.27.3 go test ./adk/pkg/agent -run 'TestResearch|TestCompaction' -count=1
 CGO_ENABLED=0 GOTOOLCHAIN=go1.27.3 go build -trimpath -o "$build_root/research-runtime" ./adk/cmd

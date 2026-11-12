@@ -1,5 +1,6 @@
 """Deterministic report checks. Passage matching does not prove entailment."""
 import re
+import json
 import documents
 from datetime import datetime
 import papers
@@ -151,6 +152,32 @@ def validate_report(report):
         lines+=['- ['+labels[did]+'] ['+(doc['title'] or doc['source_url']).replace('[','(').replace(']',')')+']('+doc['source_url']+'): '+str(c['returned_chars'])+'/'+str(c['total_chars'])+' characters in cited passages; source SHA-256 `'+doc['content_sha256']+'`.']
     lines+=['','Coverage describes returned cited passages, not proof of comprehension. Source claims and this report\'s assessments have not been independently replicated. Structural validation checks references, quotations and counts; semantic review remains fallible.']
     markdown='\n'.join(lines)+'\n'
-    return {'valid':True,'markdown':markdown,'report_sha256':documents.digest(markdown),'used_passage_ids':sorted(cited_passages),
+    return {'valid':True,'markdown':markdown,'report_sha256':documents.digest(markdown),'review_packet_id':review_fingerprint(report),'used_passage_ids':sorted(cited_passages),
             'claim_count':len(by_id),'source_count':len(sources),'selected_count':len(selected),'coverage':coverage,
             'validation':'structural checks passed; semantic review is model-supplied, not an independent verifier'}
+
+
+def review_fingerprint(report):
+    return documents.digest(json.dumps({k:v for k,v in report.items() if k!='review'},sort_keys=True,separators=(',',':'),ensure_ascii=False))
+
+
+def prepare_research_review(report):
+    if not isinstance(report,dict) or not isinstance(report.get('claims'),list):
+        raise ValueError('Supply a structured draft with claims and source passages')
+    draft={**report,'review':[{'claim_id':c.get('id'),'verdict':'supported','reason':'Structural preflight only; semantic review is pending.'} for c in report['claims'] if isinstance(c,dict)]}
+    checked=validate_report(draft)
+    packet=[]
+    for claim in report['claims']:
+        evidence=[]
+        for ref in claim['evidence']:
+            document,text,start,end=documents.passage(ref['passage_id'])
+            flattened=documents.compact(text);quoted=documents.compact(ref['quote'])
+            position=flattened.find(quoted)
+            context=flattened[max(0,position-1200):position+len(quoted)+1200]
+            evidence.append({'passage_id':ref['passage_id'],'source_url':document['source_url'],'quote':ref['quote'],
+                             'surrounding_source_text':context,'review_excerpt_whitespace_normalized':True,
+                             'locator':{'start':start,'end':end},'content_sha256':document['content_sha256']})
+        packet.append({'claim_id':claim['id'],'statement':claim['statement'],'kind':claim['kind'],'caveat':claim.get('caveat',''),'evidence':evidence})
+    return {'review_packet_id':checked['review_packet_id'],'scope':report['scope'],'sections_to_review':report['sections'],'claims_to_review':packet,
+            'review_instructions':'Review each statement against its exact evidence. Check comparators, units, assumptions, omissions, contradictions and source independence. Preserve the precise scope of proofs and measurements. Qualify or remove unsupported wording. Submit per-claim verdicts and reasons through validate_research_report; a changed draft needs a fresh review packet.',
+            'status':'structural preflight passed; semantic review pending'}

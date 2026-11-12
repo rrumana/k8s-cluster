@@ -4,6 +4,7 @@ from collections import OrderedDict
 from datetime import date, datetime, timezone, time as daytime
 import hashlib
 import json
+import random
 import re
 import threading
 import time
@@ -19,6 +20,8 @@ _LOCK = threading.Lock()
 _GATES = {'arxiv': threading.Lock(), 'huggingface': threading.Lock(), 'web': threading.Lock()}
 _LAST = {}
 _COOLDOWNS = {}
+_FAILURES = {}
+_COOLDOWN_CODES = {}
 _CACHE_BYTES = 0
 CACHE_BYTES = 16 * 1024 * 1024
 CACHE_ENTRIES = 48
@@ -58,7 +61,7 @@ def cached(key, ttl, provider, factory):
     with _GATES[provider]:
         remaining = _COOLDOWNS.get(provider, 0) - time.monotonic()
         if remaining > 0:
-            raise FetchError('RATE_LIMITED', 'Provider is cooling down; use another source or resume after the retry interval', True, int(remaining)+1)
+            raise FetchError(_COOLDOWN_CODES.get(provider,'RATE_LIMITED'), 'Source is in retry backoff; use another source or resume after the retry interval', True, int(remaining)+1)
         with _LOCK:
             item = _CACHE.get(key)
             if item and time.monotonic() - item[0] < ttl:
@@ -70,9 +73,13 @@ def cached(key, ttl, provider, factory):
             time.sleep(pause)
         try:
             value = factory()
+            _FAILURES.pop(provider,None)
         except FetchError as error:
-            if error.code == 'RATE_LIMITED':
-                _COOLDOWNS[provider] = time.monotonic() + (error.retry_after or 30)
+            if error.retryable:
+                failures=min(_FAILURES.get(provider,0)+1,6);_FAILURES[provider]=failures
+                pause=error.retry_after if error.retry_after is not None else 30 if error.code=='RATE_LIMITED' else min(60,2**failures)+random.uniform(0,1)
+                _COOLDOWNS[provider] = time.monotonic() + pause
+                _COOLDOWN_CODES[provider]=error.code
             raise
         finally:
             _LAST[provider] = time.monotonic()

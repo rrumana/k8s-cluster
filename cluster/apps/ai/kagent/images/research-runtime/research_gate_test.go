@@ -12,10 +12,46 @@ import (
 	adkagent "google.golang.org/adk/v2/agent"
 	adkmodel "google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/session"
+	"google.golang.org/adk/v2/tool"
 	"google.golang.org/genai"
 )
 
 func TestResearchPublicationGate(t *testing.T) {
+	t.Run("Given a cited report, when its review step is bypassed, assert that publication is denied", func(t *testing.T) {
+		ctx := newResearchTestContext()
+		id := "pass_" + strings.Repeat("a", 64)
+		ctx.state[researchReceiptsKey+":"+id] = true
+		result, err := researchTestAfterTool(t, ctx, researchTestTool("validate_research_report"), nil, map[string]any{"valid": true, "review_packet_id": strings.Repeat("c", 64), "used_passage_ids": []any{id}}, nil)
+		if err != nil || result["isError"] != true || !strings.Contains(result["error"].(string), "review packet") {
+			t.Fatal("review bypass accepted")
+		}
+	})
+
+	t.Run("Given unfinished research, when a new invocation resumes it, assert that validation still guards completion", func(t *testing.T) {
+		ctx := newResearchTestContext()
+		ctx.state[researchActiveKey] = "older-invocation"
+		if _, err := researchBeforeModel(ctx, &adkmodel.LLMRequest{}); err != nil {
+			t.Fatal(err)
+		}
+		result, err := researchAfterModel(ctx, researchText("Unsupported completion"), nil)
+		if err != nil || result == nil || !strings.Contains(result.Content.Parts[0].Text, "incomplete") {
+			t.Fatal("resume bypassed publication gate")
+		}
+	})
+	t.Run("Given a previous artifact, when its complete replacement is saved, assert that the version is intact", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "report.md")
+		if err := writeResearchArtifact(path, []byte("old")); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeResearchArtifact(path, []byte("complete new report")); err != nil {
+			t.Fatal(err)
+		}
+		result, err := os.ReadFile(path)
+		if err != nil || string(result) != "complete new report" {
+			t.Fatal("artifact was not replaced intact")
+		}
+	})
+
 	t.Run("Given a fresh workspace, when a progress file is first written, assert that lazy creation is allowed", func(t *testing.T) {
 		workspace := filepath.Join(t.TempDir(), "workspace")
 		if err := researchWorkspacePath(workspace, "research/progress.json"); err != nil {
@@ -61,7 +97,9 @@ func TestResearchPublicationGate(t *testing.T) {
 	})
 	t.Run("Given another session, when its report references a passage it has not read, assert that publication is denied", func(t *testing.T) {
 		ctx := newResearchTestContext()
-		result, err := researchAfterTool(ctx, researchTestTool("validate_research_report"), nil, map[string]any{"valid": true, "used_passage_ids": []any{"pass_" + strings.Repeat("a", 64)}}, nil)
+		packet := strings.Repeat("b", 64)
+		ctx.state["research:review:"+packet] = true
+		result, err := researchTestAfterTool(t, ctx, researchTestTool("validate_research_report"), nil, map[string]any{"valid": true, "review_packet_id": packet, "used_passage_ids": []any{"pass_" + strings.Repeat("a", 64)}}, nil)
 		if err != nil || result["isError"] != true {
 			t.Fatalf("foreign passage accepted: %v %v", result, err)
 		}
@@ -70,12 +108,12 @@ func TestResearchPublicationGate(t *testing.T) {
 		ctx := newResearchTestContext()
 		id := "pass_" + strings.Repeat("a", 64)
 		payload, _ := json.Marshal(map[string]any{"passage_id": id})
-		_, err := researchAfterTool(ctx, researchTestTool("read_document"), nil, map[string]any{"output": string(payload)}, nil)
-		if err != nil || !strings.Contains(researchState(ctx, researchReceiptsKey), id) {
+		_, err := researchTestAfterTool(t, ctx, researchTestTool("read_document"), nil, map[string]any{"output": string(payload)}, nil)
+		if err != nil || ctx.state[researchReceiptsKey+":"+id] != true {
 			t.Fatalf("receipt missing: %v", err)
 		}
 		other := newResearchTestContext()
-		if researchState(other, researchReceiptsKey) != "" {
+		if other.state[researchReceiptsKey+":"+id] != nil {
 			t.Fatal("receipt leaked across sessions")
 		}
 	})
@@ -129,3 +167,8 @@ type researchTestTool string
 func (t researchTestTool) Name() string        { return string(t) }
 func (t researchTestTool) Description() string { return string(t) }
 func (t researchTestTool) IsLongRunning() bool { return false }
+
+func researchTestAfterTool(t *testing.T, ctx adkagent.Context, tool tool.Tool, args, result map[string]any, err error) (map[string]any, error) {
+	t.Helper()
+	return researchAfterToolInWorkspace(ctx, tool, args, result, err, t.TempDir())
+}

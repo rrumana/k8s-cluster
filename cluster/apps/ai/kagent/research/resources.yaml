@@ -136,6 +136,8 @@ kind: Service
 metadata:
   name: kagent-research
   namespace: agent-research
+  labels:
+    app: kagent-research
 spec:
   selector:
     app: kagent-research
@@ -276,6 +278,12 @@ spec:
       podSelector:
         matchLabels:
           app: atenet-egress
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: prometheus
     ports:
     - port: 8000
       protocol: TCP
@@ -405,8 +413,26 @@ metadata:
   name: public-research
   namespace: kagent
 spec:
-  description: General public research with versioned web/PDF passages, optional scholarly discovery and cited report validation
+  description: General public research with versioned web/PDF passages, optional scholarly discovery and staged claim review
   protocol: STREAMABLE_HTTP
   url: http://kagent-research.agent-research.svc.cluster.local:8000/mcp
   timeout: 120s
   sseReadTimeout: 150s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: kagent-public-research
+  namespace: agent-research
+  labels:
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      app: kagent-research
+  namespaceSelector:
+    matchNames: [agent-research]
+  endpoints:
+  - port: http
+    interval: 30s
+    scrapeTimeout: 10s

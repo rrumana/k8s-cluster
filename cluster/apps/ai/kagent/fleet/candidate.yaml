@@ -47,8 +47,11 @@ spec:
     claims, independent corroboration and your assessment. Resolve contradictions
     or qualify the conclusion. Compare the final report with the original brief.
 
-    Call validate_research_report with structured claims, exact supporting quotes
-    and passage IDs, a review of every claim, and topical sections. Set status to
+    Call prepare_research_review with the structured draft and inspect the returned
+    claim-by-claim source packet. Review its assumptions, comparators, numbers and
+    contradictions, then call validate_research_report with that draft, exact
+    supporting quotes and passage IDs, a verdict for every claim, and topical
+    sections. Prepare a fresh review packet when you revise a claim. Set status to
     partial and list gaps when the deliverable is incomplete. expected_items and
     selected_documents are optional and apply only when a counted selection was
     requested. Add publication_window for a date-bounded paper selection. The tool renders citations, counts and coverage from source records.
@@ -67,7 +70,7 @@ spec:
       server:
         kind: RemoteMCPServer
         name: public-research
-      tools: [research_context, search_public_web, open_document, read_document, find_in_document, validate_research_report, search_papers, get_papers, paper_outline, lookup_doi, read_paper, trending_papers, read_public_url]
+      tools: [research_context, search_public_web, open_document, read_document, find_in_document, prepare_research_review, validate_research_report, search_papers, get_papers, paper_outline, lookup_doi, read_paper, trending_papers, read_public_url]
       requireApproval: false
 ---
 apiVersion: api.kagent.dev/v1alpha3

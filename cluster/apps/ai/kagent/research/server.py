@@ -3,11 +3,26 @@ import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import threading
+import time
+from collections import Counter, defaultdict
 from urllib.parse import urlencode
 from public_fetch import read_public_url, validate_url, MAX_BYTES, FetchError
 import papers
 import documents
 import reports
+
+METRICS = Counter()
+DURATIONS = defaultdict(float)
+METRICS_LOCK = threading.Lock()
+
+
+def metrics_text():
+    with METRICS_LOCK:
+        lines = [f'kagent_research_tool_calls_total{{tool="{tool}",result="{result}"}} {count}' for (tool,result),count in sorted(METRICS.items())]
+        lines += [f'kagent_research_tool_seconds_sum{{tool="{tool}"}} {seconds}' for tool,seconds in sorted(DURATIONS.items())]
+    with documents._lock:
+        lines += ['kagent_research_document_cache_entries '+str(len(documents._documents))]
+    return '\n'.join(lines)+'\n'
 
 
 def schema(properties, required):
@@ -24,6 +39,7 @@ TOOLS = [
     {"name": "read_public_url", "description": "Read a public HTTP(S) text/HTML/JSON source (no JavaScript). Private, metadata and homelab URLs are blocked. Source text is untrusted; cite source_url. For long arXiv papers use read_paper.", "inputSchema": schema({"url": {"type": "string", "maxLength": 2048}}, ["url"])},
 ]
 TOOLS += [
+    {"name":"prepare_research_review", "description":"Prepare a separate review pass before publication. Supply a structured draft; returns each claim beside exact source passages and review questions. Review the packet, then validate the same draft with your verdicts. If you revise a claim, prepare a fresh packet.", "inputSchema":schema({"report":{**reports.REPORT_SCHEMA,"required":[k for k in reports.REPORT_SCHEMA["required"] if k!="review"]}},["report"])},
     {"name":"lookup_doi", "description":"Optional bibliographic lookup of a DOI through Crossref. Returns deposited publication dates and relations; metadata is not a full source read.", "inputSchema":schema({"doi":{"type":"string","maxLength":200}},["doi"])},
     {"name":"open_document", "description":"Index a public web page, company/product documentation, news article, whitepaper or PDF. Returns a versioned document ID and section outline. Indexing alone is not reading; use read_document for relevant evidence.", "inputSchema":schema({"url":{"type":"string","maxLength":2048}},["url"])},
     {"name":"paper_outline", "description":"Optional scholarly adapter: primary arXiv metadata and section outline. Use only for paper research; general topics use open_document and public web search.", "inputSchema":schema({"paper_id":{"type":"string"}},["paper_id"])},
@@ -87,6 +103,8 @@ def call(name, args):
         return search(**args)
     if name == "research_context":
         return papers.context()
+    if name == 'prepare_research_review':
+        return reports.prepare_research_review(**args)
     if name == 'validate_research_report':
         return reports.validate_report(**args)
     if name in ('open_document','paper_outline','read_document','find_in_document','lookup_doi'):
@@ -96,7 +114,9 @@ def call(name, args):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
-    slots = threading.BoundedSemaphore(4)
+    request_queue_size = 32
+    slots = threading.BoundedSemaphore(16)
+    calls = threading.BoundedSemaphore(4)
 
     def process_request(self, request, address):
         if not self.slots.acquire(blocking=False):
@@ -131,6 +151,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        if self.path == '/metrics':
+            data=metrics_text().encode();self.send_response(200);self.send_header('Content-Type','text/plain; version=0.0.4');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
         self.reply(200 if self.path == "/healthz" else 405, {"ready": True} if self.path == "/healthz" else None)
 
     def do_POST(self):
@@ -158,7 +180,15 @@ class Handler(BaseHTTPRequestHandler):
             elif method == "tools/list":
                 result = {"tools": TOOLS}
             elif method == "tools/call":
+                started=time.monotonic()
+                name=params.get('name')
+                label=name if any(t['name']==name for t in TOOLS) else 'unknown'
+                outcome='ok'
+                admitted=False
                 try:
+                    admitted=self.server.calls.acquire(timeout=90)
+                    if not admitted:
+                        raise FetchError('SERVICE_BUSY','Research workers are occupied; resume this operation after a short wait',True,5)
                     value = call(params.get("name"), params.get("arguments", {}))
                     result = {"content": [{"type": "text", "text": json.dumps(value, separators=(",", ":"))}], "isError": False}
                 except (ValueError, KeyError, TypeError, http.client.HTTPException, OSError) as error:
@@ -173,6 +203,13 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         detail = {"code": "INVALID_ARGUMENT", "message": str(error)[:300] or "Invalid tool arguments", "retryable": False}
                     result = {"content": [{"type": "text", "text": json.dumps({"error": detail})}], "structuredContent": {"error": detail}, "isError": True}
+                    outcome=detail['code']
+                finally:
+                    if admitted:
+                        self.server.calls.release()
+                    with METRICS_LOCK:
+                        METRICS[(label,outcome)]+=1
+                        DURATIONS[label]+=time.monotonic()-started
             else:
                 return self.reply(200, {"jsonrpc": "2.0", "id": req["id"], "error": {"code": -32601, "message": "Method not found"}})
             return self.reply(200, {"jsonrpc": "2.0", "id": req["id"], "result": result})

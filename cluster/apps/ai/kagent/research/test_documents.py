@@ -1,4 +1,10 @@
 import copy
+import http.client
+import json
+import threading
+import concurrent.futures
+import time
+import server
 import unittest
 from unittest.mock import patch
 import documents
@@ -16,7 +22,7 @@ COMPANY='''<html><title>Example product terms</title><nav>Buy unrelated advertis
 class EvidenceWorkflow(unittest.TestCase):
     def setUp(self):
         documents._documents.clear();documents._passages.clear()
-        papers._CACHE.clear();papers._CACHE_BYTES=0;papers._LAST.clear();papers._COOLDOWNS.clear()
+        papers._CACHE.clear();papers._CACHE_BYTES=0;papers._LAST.clear();papers._COOLDOWNS.clear();papers._FAILURES.clear();papers._COOLDOWN_CODES.clear()
         with patch.object(documents,'fetch',return_value={'url':'https://example.com/product','body':COMPANY,'content_type':'text/html'}):
             self.doc=documents.open_document('https://example.com/product')
         limitation=next(s for s in self.doc['sections'] if s['title']=='Limitations')
@@ -27,6 +33,32 @@ class EvidenceWorkflow(unittest.TestCase):
             'sections':[{'heading':'Performance conditions','claim_ids':['rate']}],
             'review':[{'claim_id':'rate','verdict':'supported','reason':'The condition is explicitly stated in the retrieved limitation passage.'}]}
 
+    def test_parallel_tool_batch_is_queued_instead_of_dropped(self):
+        service=server.Server(('127.0.0.1',0),server.Handler)
+        thread=threading.Thread(target=service.serve_forever,daemon=True);thread.start()
+        def call_fixture(*args):
+            time.sleep(0.03)
+            return {'evidence':'usable'}
+        def request(i):
+            conn=http.client.HTTPConnection('127.0.0.1',service.server_port,timeout=5)
+            conn.request('POST','/mcp',json.dumps({'jsonrpc':'2.0','id':i,'method':'tools/call','params':{'name':'research_context','arguments':{}}}),{'Content-Type':'application/json'})
+            result=json.loads(conn.getresponse().read());conn.close();return result['result']
+        try:
+            with patch.object(server,'call',side_effect=call_fixture),concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+                results=list(pool.map(request,range(8)))
+            self.assertEqual(len(results),8)
+            self.assertTrue(all(not result['isError'] for result in results))
+        finally:
+            service.shutdown();service.server_close();thread.join(timeout=3)
+
+    def test_review_packet_pins_the_draft_and_exposes_source_context(self):
+        draft=copy.deepcopy(self.report);draft.pop('review')
+        packet=reports.prepare_research_review(draft)
+        self.assertEqual(packet['review_packet_id'],reports.validate_report(self.report)['review_packet_id'])
+        self.assertIn('uncached requests',packet['claims_to_review'][0]['evidence'][0]['surrounding_source_text'])
+        revised=copy.deepcopy(self.report);revised['claims'][0]['statement']='A changed claim'
+        self.assertNotEqual(packet['review_packet_id'],reports.validate_report(revised)['review_packet_id'])
+
     def test_general_product_report_has_primary_citation_and_exact_coverage(self):
         result=reports.validate_report(self.report)
         self.assertIn('(https://example.com/product)',result['markdown'])
@@ -34,6 +66,12 @@ class EvidenceWorkflow(unittest.TestCase):
         self.assertEqual(result['source_count'],1)
         self.assertEqual(result['coverage'][0]['returned_chars'],len(self.passage['untrusted_source_text']))
         self.assertNotIn('arxiv',result['markdown'])
+
+    def test_role_main_omits_sphinx_sidebars_and_table_of_contents(self):
+        result=documents.extract('<div role="main"><h1>Useful documentation</h1><p>Primary content</p></div><div><h2>Table of Contents</h2><p>Repeated menu</p></div>')
+        self.assertIn('Primary content',result['text'])
+        self.assertNotIn('Repeated menu',result['text'])
+        self.assertEqual(len(result['sections']),1)
 
     def test_outline_reaches_late_limitation_and_excludes_navigation(self):
         self.assertGreater(self.passage['start'],0)

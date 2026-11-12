@@ -3,13 +3,14 @@
   "commit": "a08cde76ad6482dd758a4220b14213d79185ac30",
   "go": "1.27.3",
   "build_script": "scripts/ai/kagent/build-research-runtime.sh",
-  "binary_sha256": "37fd2d7277b2c1556ac3f4639795dd7c4dde1a40ed3b27a217df8a73bd23b383",
-  "runtime_image": "harbor.rcrumana.xyz/apps-private/kagent-research-runtime@sha256:dbb058770062dc24d0a651d0fb9507c4509b639849808e1eb94dcf02d698eeef",
+  "binary_sha256": "cbd815c61dc32ef4d889b60f027a3d1c6d707f4fc7cd5a38d65741eb1c27c008",
+  "runtime_image": "harbor.rcrumana.xyz/apps-private/kagent-research-runtime@sha256:2749d66faa8e5cf4a21f7b4f65bd47db2b857d1a8e11e74240cc2add7a19984f",
   "parser_image": "harbor.rcrumana.xyz/apps-private/kagent-document-parser@sha256:0558542ef3fda598b6ec0310d20b36001d1fa99dde7274aac3ded46609145af6",
   "parser_license": "GPL-2.0-or-later (Poppler)",
   "runtime_local_files": {
-    "research_gate_test.go": "abe53ada65d11ef93a70b93b41141b62e85e8625cc255cc199497d9b25bf3b5d",
-    "research_gate.go": "bafe41b6f24701b107fec54e7829dc22f8f753904ef851a899a851918f1b7ea9",
+    "research_compaction_test.go": "b6e63a1576f9307f7f100985a2cf7eec71e9b897f6f2384a5908e48cea253e99",
+    "research_gate_test.go": "e2d588380cca9886524ec98e1962bf15bc293e03728ab0e97c966abb8afef278",
+    "research_gate.go": "2ae6f71140ca918ed5f09e5eedafdee7f5908ab6dca1cd569c276f9b10b5f2a1",
     "hook.patch": "a22a4757338e78a86bf8c24a78dca505cba25bcbef5e7240a131ef8eef95180d"
   }
 }

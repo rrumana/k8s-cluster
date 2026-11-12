@@ -20,6 +20,7 @@ _passages = OrderedDict()
 _lock = threading.RLock()
 BLOCKS = {'p', 'div', 'section', 'article', 'main', 'li', 'tr', 'blockquote', 'pre', 'figcaption', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'}
 SKIP = {'script', 'style', 'nav', 'footer', 'header', 'aside', 'noscript', 'template', 'annotation'}
+VOID = {'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
 
 
 def compact(text):
@@ -35,6 +36,7 @@ class StructuredHTML(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.blocks, self.buffer, self.skipped = [], [], []
         self.main = self.article = 0
+        self.elements = []
         self.kind = 'p'
         self.title, self.in_title, self.metadata = [], False, {}
 
@@ -61,10 +63,13 @@ class StructuredHTML(HTMLParser):
         if tag in BLOCKS:
             self.flush()
             self.kind = tag if re.fullmatch('h[1-6]', tag) else 'p'
-        if tag == 'main':
+        primary = tag == 'main' or attrs.get('role') == 'main'
+        if primary:
             self.main += 1
         if tag == 'article':
             self.article += 1
+        if tag not in VOID:
+            self.elements.append((tag,primary,tag=='article'))
 
     def handle_endtag(self, tag):
         if self.skipped:
@@ -75,10 +80,11 @@ class StructuredHTML(HTMLParser):
             self.in_title = False
         if tag in BLOCKS:
             self.flush(); self.kind = 'p'
-        if tag == 'main':
-            self.main = max(0, self.main - 1)
-        if tag == 'article':
-            self.article = max(0, self.article - 1)
+        found=next((i for i in range(len(self.elements)-1,-1,-1) if self.elements[i][0]==tag),None)
+        if found is not None:
+            closed=self.elements[found:];self.elements=self.elements[:found]
+            self.main=max(0,self.main-sum(int(item[1]) for item in closed))
+            self.article=max(0,self.article-sum(int(item[2]) for item in closed))
 
     def handle_data(self, data):
         if self.in_title:
@@ -239,7 +245,7 @@ def parse_pdf(body):
         result=json.loads(data)
         if response.status!=200:
             error=result.get('error',{})
-            raise FetchError(error.get('code','PDF_EXTRACTION_FAILED'),error.get('message','PDF extraction failed'),False)
+            raise FetchError(error.get('code','PDF_EXTRACTION_FAILED'),error.get('message','PDF extraction failed'),response.status==503,2 if response.status==503 else None)
         return result
     finally:
         connection.close()
