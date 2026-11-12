@@ -26,7 +26,7 @@ let
   '';
 in pkgs.dockerTools.buildLayeredImage {
   name = "jellyfin-eva";
-  tag = "12.4-20261112-v2";
+  tag = "12.4-20261112-v3";
   fromImage = builtins.path { path = baseArchive; name = "jellyfin-amd64-base.tar"; };
   created = "1970-01-01T00:00:01Z";
   # References under /opt pull their Nix store closures into the image without
@@ -47,6 +47,8 @@ in pkgs.dockerTools.buildLayeredImage {
     PY
     echo 'sshd:x:990:990:SSH privilege separation:/var/empty:/bin/false' >> etc/passwd
     echo 'eva-render:x:303:abc' >> etc/group
+    sed -i -E 's/^abc:([^:]*):[0-9]+:[0-9]+:(.*):[^:]*$/abc:\1:1000:1000:\2:\/bin\/sh/' etc/passwd
+    sed -i -E 's/^abc:([^:]*):[0-9]+:/abc:\1:1000:/' etc/group
     sed -i 's/^abc:[^:]*:/abc:*NP*:/' etc/shadow
     chmod 0600 etc/shadow
   '';

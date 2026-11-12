@@ -4,6 +4,8 @@ import subprocess
 
 state = Path('/run/rffmpeg')
 state.mkdir(exist_ok=True)
+for directory in ['/config/data/data', '/config/data/metadata', '/config/cache', '/config/log']:
+    Path(directory).mkdir(parents=True, exist_ok=True)
 key = state / 'id_ed25519'
 key.write_bytes(Path('/credentials/client/privateKey').read_bytes())
 key.chmod(0o600)

@@ -2,5 +2,5 @@
   "base_image": "harbor.rcrumana.xyz/mirror/linuxserver/jellyfin@sha256:b7eabe1f098f4e850bfd63d6721369117195410a471db1a41748ab768b81a639",
   "architecture": "amd64",
   "rffmpeg_commit": "f54ac843c7c8a157562e7ce37aaebbc5cb41354e",
-  "image": "harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v2@sha256:1e9cb0359496efce81b1bb9b5994dfdf53a76711609d153c0074ac83c0466e33"
+  "image": "harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v3@sha256:e3ebea8aa8096dac6c6d73a02e2fa24e015a5cdcf7c4b4e94429218aa427c117"
 }
