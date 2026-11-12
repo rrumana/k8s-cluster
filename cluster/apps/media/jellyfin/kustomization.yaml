@@ -17,7 +17,7 @@ configMapGenerator:
       annotations:
         argocd.argoproj.io/sync-wave: "-40"
     files:
-      - configure-transcoding.sh
+      - configure-transcoding.py
 
 resources:
   - worker-credentials.yaml

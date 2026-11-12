@@ -3,11 +3,12 @@ kind: Deployment
 metadata:
   name: jellyfin
   annotations:
-    argocd.argoproj.io/sync-wave: "-30"
+    argocd.argoproj.io/sync-wave: "0"
   labels:
     app: jellyfin
 spec:
   replicas: 1
+  progressDeadlineSeconds: 1800
   strategy:
     type: Recreate
   selector:
@@ -20,20 +21,18 @@ spec:
       labels:
         app: jellyfin
     spec:
-      runtimeClassName: nvidia
+      automountServiceAccountToken: false
       nodeSelector:
-        kubernetes.io/hostname: spark-1
-        kubernetes.io/arch: arm64
-      tolerations:
-        - key: homelab.rcrumana.xyz/accelerator
-          operator: Equal
-          value: nvidia-gb10
-          effect: NoSchedule
+        homelab.rcrumana.xyz/node-plane: storage
+        kubernetes.io/arch: amd64
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
       initContainers:
-        - name: configure-nvenc
-          image: harbor.rcrumana.xyz/mirror/linuxserver/jellyfin:12.4ubu2604-ls58@sha256:b7eabe1f098f4e850bfd63d6721369117195410a471db1a41748ab768b81a639
+        - name: configure-eva
+          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v8@sha256:60f1daae1709e94bf27026c91905191f7a27e57cbccb2ef0f108c69aa3ec05d0
           imagePullPolicy: IfNotPresent
-          command: [sh, /bootstrap/configure-transcoding.sh]
+          command: [/opt/eva/bin/python3, /bootstrap/configure-transcoding.py]
           securityContext:
             runAsUser: 0
             runAsGroup: 0
@@ -43,9 +42,25 @@ spec:
             - {name: config, mountPath: /config}
             - {name: cache, mountPath: /cache}
             - {name: transcoding-bootstrap, mountPath: /bootstrap, readOnly: true}
+        - name: prepare-transport
+          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v8@sha256:60f1daae1709e94bf27026c91905191f7a27e57cbccb2ef0f108c69aa3ec05d0
+          imagePullPolicy: IfNotPresent
+          command: [/opt/eva/bin/python3, /transport/prepare-transport.py]
+          env: [{name: RFFMPEG_CONFIG, value: /transport/rffmpeg.yml}]
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: state, mountPath: /run/rffmpeg}
+            - {name: config, mountPath: /config}
+            - {name: transport, mountPath: /transport, readOnly: true}
+            - {name: client-key, mountPath: /credentials/client, readOnly: true}
+            - {name: host-key, mountPath: /credentials/host, readOnly: true}
         - name: install-sso-plugin
-          # Reuse the verified multi-arch image (includes curl/unzip).
-          image: harbor.rcrumana.xyz/mirror/linuxserver/jellyfin:12.4ubu2604-ls58@sha256:b7eabe1f098f4e850bfd63d6721369117195410a471db1a41748ab768b81a639
+          # Use the same pinned server build, including curl and unzip.
+          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v8@sha256:60f1daae1709e94bf27026c91905191f7a27e57cbccb2ef0f108c69aa3ec05d0
           imagePullPolicy: IfNotPresent
           securityContext:
             runAsUser: 1000
@@ -88,7 +103,7 @@ spec:
               mountPath: /config
       containers:
         - name: jellyfin
-          image: harbor.rcrumana.xyz/mirror/linuxserver/jellyfin:12.4ubu2604-ls58@sha256:b7eabe1f098f4e850bfd63d6721369117195410a471db1a41748ab768b81a639
+          image: harbor.rcrumana.xyz/apps-private/jellyfin-eva:12.4-20261112-v8@sha256:60f1daae1709e94bf27026c91905191f7a27e57cbccb2ef0f108c69aa3ec05d0
           env:
             - name: PUID
               value: "1000"
@@ -98,8 +113,9 @@ spec:
               value: "America/Los_Angeles"
             - name: JELLYFIN_PublishedServerUrl
               value: "https://jellyfin.rcrumana.xyz"
-            - name: NVIDIA_DRIVER_CAPABILITIES
-              value: compute,video,utility
+            - {name: FFMPEG_PATH, value: /opt/eva/bin/ffmpeg}
+            - {name: RFFMPEG_CONFIG, value: /transport/rffmpeg.yml}
+            - {name: TMPDIR, value: /cache/tmp}
           ports:
             - name: http
               containerPort: 8096
@@ -118,6 +134,13 @@ spec:
               mountPath: /config
             - name: cache
               mountPath: /cache
+            - {name: state, mountPath: /run/rffmpeg}
+            - {name: transport, mountPath: /transport, readOnly: true}
+            - {name: cache, mountPath: /config/cache, subPath: shared/cache}
+            - {name: cache, mountPath: /config/data/metadata, subPath: shared/metadata}
+            - {name: cache, mountPath: /config/data/data/subtitles, subPath: shared/subtitles}
+            - {name: cache, mountPath: /config/data/data/attachments, subPath: shared/attachments}
+            - {name: cache, mountPath: /config/data/data/trickplay, subPath: shared/trickplay}
             - name: media-library
               mountPath: /tv
               subPath: Torrent/Shows
@@ -131,21 +154,19 @@ spec:
             requests:
               memory: "1Gi"
               cpu: "500m"
-              nvidia.com/gpu: "1"
               ephemeral-storage: "1Gi"
             limits:
               memory: "4Gi"
               cpu: "4"
-              nvidia.com/gpu: "1"
               ephemeral-storage: "24Gi"
           startupProbe:
-            # The temporary startup listener can report degraded health with
-            # HTTP 200 before migrations finish. Wait for the real API instead.
-            httpGet: {path: /System/Info/Public, port: http}
-            periodSeconds: 10
-            failureThreshold: 60
+            exec:
+              command: [s6-setuidgid, abc, /opt/eva/bin/python3, /transport/check-ready.py]
+            periodSeconds: 5
+            failureThreshold: 120
           readinessProbe:
-            httpGet: {path: /System/Info/Public, port: http}
+            exec:
+              command: [s6-setuidgid, abc, /opt/eva/bin/python3, /transport/check-ready.py]
             periodSeconds: 10
       volumes:
         - name: transcoding-bootstrap
@@ -155,9 +176,21 @@ spec:
           persistentVolumeClaim:
             claimName: jellyfin-config-critical
         - name: cache
-          # Disk-backed: do not spend unified GPU/CPU memory on video segments.
-          emptyDir:
-            sizeLimit: 20Gi
+          persistentVolumeClaim:
+            claimName: jellyfin-shared-cache
         - name: media-library
           persistentVolumeClaim:
             claimName: media-library-bulk
+        - {name: state, emptyDir: {}}
+        - name: transport
+          configMap: {name: jellyfin-ffmpeg-transport}
+        - name: client-key
+          secret:
+            secretName: jellyfin-ffmpeg-client
+            defaultMode: 0440
+            items: [{key: privateKey, path: privateKey}]
+        - name: host-key
+          secret:
+            secretName: jellyfin-ffmpeg-host
+            defaultMode: 0440
+            items: [{key: publicKey, path: publicKey}]

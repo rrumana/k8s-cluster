@@ -2,8 +2,8 @@
 
 Application definitions are under [cluster/apps/media](../cluster/apps/media).
 ARR can schedule on any Eva storage-plane node; it is no longer pinned to Eva 3.
-Jellyfin remains on Spark 1. Immich's server and CPU machine-learning service
-run in the Eva pool. These singleton deployments use `Recreate`;
+Jellyfin's server and distributed FFmpeg workers, and Immich's server and CPU
+machine-learning service, run in the Eva pool. These singleton deployments use `Recreate`;
 updates can interrupt playback, downloads or photo processing.
 
 ## Requests, downloads and playback
@@ -34,7 +34,7 @@ flowchart LR
         Qbit <-->|"peer payload"| VPN
     end
     Edge -->|"jellyseerr service"| Seerr
-    Edge -->|"jellyfin service"| Jellyfin["Jellyfin / Spark 1 / NVENC"]
+    Edge -->|"jellyfin service"| Jellyfin["Jellyfin / Eva server"]
     Edge -->|"plex service"| Plex["Plex / Eva"]
     VPN <-->|"WireGuard"| Proton["Proton VPN"]
     Proton <-->|"torrent traffic"| Peers["Trackers / peers"]
@@ -88,12 +88,12 @@ application. Playback mounts come from the
 flowchart LR
     ARR["arr-stack / any Eva"] ==>|"qbit /temp: Torrent/.incomplete"| Library[("Shared CephFS media subvolume")]
     ARR ==>|"qbit and Servarr /media: imports and hardlinks"| Library
-    Jellyfin["Jellyfin / Spark 1"] ==>|"/tv /movies /music: library reads"| Library
+    Jellyfin["Jellyfin / Eva server"] ==>|"/tv /movies /music: library reads"| Library
     Plex["Plex / Eva"] ==>|"/tv /movies /music: library reads"| Library
     ARR ==>|"app config; Seerr /app/config"| Config[("Separate config PVCs / one per app")]
     Jellyfin ==>|"/config"| Config
     Plex ==>|"/config"| Config
-    Jellyfin ==>|"/cache/transcodes"| Scratch[("Pod disk emptyDir / disposable")]
+    Jellyfin ==>|"/cache/transcodes"| Scratch[("Shared CephFS cache / disposable")]
 ```
 
 ## ARR VPN and qBittorrent
@@ -121,19 +121,13 @@ every start. Verify actual preferences before attributing performance to an
 environment variable. Native reconnection/forwarding may take several minutes;
 inspect the Gluetun and pf-sync state before restarting the entire stack.
 
-## Spark acceleration and builds
+## Eva media compute
 
-Media workloads request time-sliced NVIDIA GPU claims. These share GB10 unified
-memory with inference; a container RAM limit does not reserve GPU memory or
-make simultaneous peak workloads safe. Check host memory and allocation
-failures, including fragmentation, when CUDA fails despite apparent free RAM.
-
-Jellyfin's pre-start configuration preserves the original encoding file and
-enables NVENC with disk-backed `/cache/transcodes`. Validate a real unprivileged
-NVDEC/CUDA/NVENC path after an image/driver change, rather than assuming a GPU
-resource claim proves hardware transcoding. Its identity bootstrap uses the
-supported MediaBrowser authorization header; do not re-enable deprecated client
-authentication as an upgrade workaround.
+The [Jellyfin server](../cluster/apps/media/jellyfin/deployment.yaml) remains a
+single database writer on its original RBD claim. It delegates FFmpeg and
+FFprobe over SSH to the four Eva workers. Its public URL and Authentik identity
+remain unchanged. The identity bootstrap uses the supported MediaBrowser
+authorization header.
 
 Immich ML uses the matching upstream CPU image in the Eva pool, preferring Eva 4
 without requiring that host. Its current large model choices remain
@@ -146,65 +140,86 @@ representative user evaluation. The historical ARM64 CUDA recipe remains in
 [Dockerfile.immich](../scripts/media/spark/Dockerfile.immich) for rollback.
 
 The Evas' Radeon 610M devices expose H.264 encoding and HEVC Main10 decoding.
-A synthetic 94-Mbps 4K24 Main10 capacity probe using the pinned Jellyfin FFmpeg,
-VA-API decode/scale/encode and BT.2390 SIMD tone mapping sustained about 17 fps
-per stream with four streams on one Eva, and 32–34 fps with two each on two or
-all four Evas. The eight-stream probe processed 60 seconds per stream.
-With repeated live Immich CLIP/face/OCR requests during the eight-stream probe,
-all video streams still sustained 30–34 fps and all ML requests succeeded.
-The VA-API/Vulkan zero-copy path failed its frame-import test. These results do
-not qualify real HDR picture quality, subtitle burn-in, client playback or
-Jellyfin integration. The reproducible process-level probe is
-[benchmark-eva-transcodes.py](../scripts/media/benchmark-eva-transcodes.py); use
-existing disposable input samples on target nodes and save output outside Git.
+The working native Jellyfin path uses VA-API decode/encode with CPU scaling and
+BT.2390 SIMD tone mapping. The tested VA-API/Vulkan zero-copy path failed frame
+import; the worker capability response excludes Vulkan and OpenCL so Jellyfin
+chooses its working copy-back path. Original FFmpeg binaries remain unchanged.
 
-The staged Eva integration is declared in
-[ffmpeg-workers.yaml](../cluster/apps/media/jellyfin/ffmpeg-workers.yaml).
-Four StatefulSet replicas use required host anti-affinity and one render-device
-allocation each, placing one worker on every Eva. The generic device plugin
-exposes only `/dev/dri/renderD128`; worker SSH and FFmpeg processes run as UID
-1000 without a privileged container. A small root init sets permissions on the
-worker's private temporary directory, without mounting host configuration.
+Native API/HLS tests exercised eight simultaneous synthetic 94-Mbps 4K24 Main10
+HDR-to-1080p H.264 sessions, two per Eva, at 28–34 fps per job. Downloaded
+segments were inspected as H.264 1920×1080 with BT.709 output metadata. Seeking
+requested a later HLS segment and generated FFmpeg's `-ss 21` path; subtitle
+burn-in and trickplay generation also passed. Separate eight-stream probes
+using a representative 4K HDR10 clip sustained about 42–43 fps. The earlier
+process-level probe overlapped eight transcodes with repeated live Immich
+CLIP/face/OCR requests; all predictions succeeded and video remained above
+24 fps. These are short-clip capacity and compatibility checks, not a
+movie-length soak or a comprehensive picture-quality comparison.
 
-The pinned [image build](../scripts/media/eva/image.nix) layers Python, OpenSSH
-and [rffmpeg](https://github.com/joshuaboniface/rffmpeg) over the existing AMD64
-Jellyfin image. It preserves the original Jellyfin FFmpeg binaries. The local
-upstream patch verifies SSH host identities, reserves jobs under a lock, admits
-two input-processing FFmpeg jobs per worker, reclaims dead reservations and
-forwards process termination. Worker access accepts only the pinned FFmpeg and
-FFprobe commands. External Secrets generates separate client and pool-host
-Ed25519 identities with `CreatedOnce`; client private keys are absent from
-workers, and workers have no Kubernetes API token or application database mount.
+The [worker StatefulSet](../cluster/apps/media/jellyfin/ffmpeg-workers.yaml) uses
+required host anti-affinity and one render-device allocation per replica,
+placing one worker on every Eva. The generic device plugin exposes only
+`/dev/dri/renderD128`. SSH and FFmpeg run as UID 1000 without privileged
+containers; a small root init protects their private temporary directory.
 
-`jellyfin-shared-cache` is a separate 64-GiB CephFS RWX claim. Media mounts are
-read-only on workers. The cache, transcodes, `TMPDIR`, extracted subtitles and
-attachments, trickplay and metadata paths have identical names on the server
-and workers. The private `jellyfin-eva-validation` Deployment has an empty,
-disposable application database and no ingress. Its playback tests use a
-synthetic source and do not modify the live library. The existing live Jellyfin
-Deployment remains on Spark 1 until this path passes qualification.
+```mermaid
+flowchart LR
+    Client["Playback client"] --> Server["One Jellyfin server / Eva"]
+    Server --> DB[("Original RBD / sole database writer")]
+    Server --> Wrapper["rffmpeg / local dispatch state"]
+    Wrapper -->|"SSH commands and stdin control"| Workers["FFmpeg worker pool / all four Evas"]
+    Server ==> Cache[("Shared CephFS cache, metadata and segments")]
+    Workers ==> Cache
+    Workers ==>|"read only"| Media[("Existing CephFS media library")]
+```
 
-For distributed transcoding, retain one Jellyfin server and one database writer.
-A remote FFmpeg wrapper can select Eva workers for individual jobs; workers read
-the media and write per-stream segments to shared cache paths, while the server
-owns the library, users, playback sessions and HTTP delivery. This is compute
-distribution, not Jellyfin application high availability. Before migration,
-qualify the actual wrapper and shared media/cache/subtitle/temporary paths,
-matching FFmpeg versions, job cancellation and worker loss, and real concurrent
-HLS playback. [rffmpeg](https://github.com/joshuaboniface/rffmpeg) is the proposed
-integration direction; workers must not run additional Jellyfin servers or open
-its application database.
+The [pinned image build](../scripts/media/eva/image.nix) combines the existing
+AMD64 Jellyfin image, Python, OpenSSH and
+[rffmpeg](https://github.com/joshuaboniface/rffmpeg). The maintained rffmpeg
+patch verifies host identities, atomically reserves jobs, admits two
+input-processing FFmpeg jobs per worker, queues excess work and reclaims dead
+reservations. Direct-play viewers do not reserve an encoder slot. One local
+SQLite database records dispatch state; it is separate from Jellyfin's
+application database and rebuilt at server startup.
 
-The intended worker layout uses all four Evas, preferring an idle worker before a
-second transcode on one GPU. Admission must cap active transcodes per worker and
-queue excess work; direct-play clients do not consume an encoder slot. Keep the
-existing application database volume exclusive to the one server. Share only
-media and the cache, extracted subtitle/attachment and temporary paths that
-FFmpeg needs. Generate dedicated SSH identities through External Secrets, pin
-host identities, restrict worker access to the FFmpeg transport, and use the
-same immutable FFmpeg build on the server and workers. A missed worker or client
-cancellation must stop the remote process and release its slot. These are
-migration acceptance conditions, not deployed capabilities.
+SSH runs a forced FFmpeg/FFprobe command. `exec` removes the intermediate shell;
+parent-death signals and bounded termination prevent abandoned encoders.
+Cancellation and forcibly killed-wrapper tests checked the actual worker
+processes as well as dispatch state. Native `p`, `u` and `q` commands preserve
+pause/resume throttling and graceful stop. An injected worker restart failed
+its active job, a fresh request succeeded on another worker, and the worker
+returned healthy. Active jobs are not transparently migrated between hosts.
+
+The image also carries a narrow
+[marker-creation compatibility fix](../scripts/media/eva/marker-fix/Program.cs).
+Jellyfin's check-then-create sentinel used an exclusive file handle and could
+fail simultaneous initial HLS requests on CephFS. The build changes only that
+marker call to shared `OpenOrCreate`; database locking and other file creation
+are unchanged. An exact original-assembly hash guards application of the fix.
+The missing-marker/eight-client regression test passed. Review this patch and
+rebuild the image when updating the pinned base.
+
+External Secrets generates separate client and pool-host Ed25519 identities
+with `CreatedOnce`. Workers receive the client's public key, their host private
+key, read-only media and shared FFmpeg paths. They have no client private key,
+Kubernetes API token or application database mount.
+
+`jellyfin-shared-cache` is a separate 64-GiB CephFS RWX claim. The server and
+workers share identical cache, transcode, `TMPDIR`, subtitle, attachment,
+trickplay and metadata paths. The
+[migration initializer](../cluster/apps/media/jellyfin/configure-transcoding.py)
+copies existing trees while the server is stopped, preserves the original RBD
+trees and `encoding.xml.pre-eva`, and marks the import complete only after all
+copies succeed. Later starts preserve the shared copies. The existing database
+stays on its original exclusive claim.
+
+Qualification helpers live under [scripts/media/eva](../scripts/media/eva).
+The private `jellyfin-eva-validation` Deployment is scaled to zero; it uses a
+disposable database and has no ingress. Do not enable it alongside the live
+server against the same shared cache: its cleanup tasks and capacity accounting
+would conflict. Future isolated qualification needs separate storage/workers or
+an explicit maintenance cutover. Generated samples, reports and credentials
+belong outside Git; remove disposable media after validation.
 
 ## Immich photo processing
 
