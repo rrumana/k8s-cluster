@@ -11,13 +11,56 @@ data:
       extraArgs:
       - name: runtime-config
         value: certificates.k8s.io/v1beta1=true
+      - name: encryption-provider-config
+        value: /etc/kubernetes/encryption/provider.json
+      - name: encryption-provider-config-automatic-reload
+        value: 'true'
+      - name: audit-policy-file
+        value: /etc/kubernetes/audit/policy.yaml
+      - name: audit-log-path
+        value: /var/log/kubernetes/audit/audit.log
+      - name: audit-log-maxage
+        value: '7'
+      - name: audit-log-maxbackup
+        value: '2'
+      - name: audit-log-maxsize
+        value: '50'
+      extraVolumes:
+      - name: api-data-encryption
+        hostPath: /var/lib/kubernetes/encryption
+        mountPath: /etc/kubernetes/encryption
+        readOnly: true
+        pathType: Directory
+      - name: api-audit-policy
+        hostPath: /var/lib/kubernetes/audit-policy
+        mountPath: /etc/kubernetes/audit
+        readOnly: true
+        pathType: Directory
+      - name: api-audit-logs
+        hostPath: /var/log/kubernetes/audit
+        mountPath: /var/log/kubernetes/audit
+        readOnly: false
+        pathType: Directory
     apiVersion: kubeadm.k8s.io/v1beta4
     caCertificateValidityPeriod: 87600h0m0s
     certificateValidityPeriod: 8760h0m0s
     certificatesDir: /etc/kubernetes/pki
     clusterName: kubernetes
     controlPlaneEndpoint: k8s-api.lab.home:6443
-    controllerManager: {}
+    controllerManager:
+      extraArgs:
+      - name: bind-address
+        value: 0.0.0.0
+      - name: tls-cert-file
+        value: /etc/kubernetes/metrics-tls/tls.crt
+      - name: tls-private-key-file
+        value: /etc/kubernetes/metrics-tls/tls.key
+      extraVolumes:
+      - name: metrics-serving-tls
+        hostPath: /var/lib/kubernetes/metrics-tls
+        mountPath: /etc/kubernetes/metrics-tls
+        readOnly: true
+        pathType: Directory
     dns:
       imageTag: v1.14.6
     encryptionAlgorithm: RSA-2048
@@ -34,4 +77,17 @@ data:
       serviceSubnet: 10.45.0.0/16
     proxy:
       disabled: true
-    scheduler: {}
+    scheduler:
+      extraArgs:
+      - name: bind-address
+        value: 0.0.0.0
+      - name: tls-cert-file
+        value: /etc/kubernetes/metrics-tls/tls.crt
+      - name: tls-private-key-file
+        value: /etc/kubernetes/metrics-tls/tls.key
+      extraVolumes:
+      - name: metrics-serving-tls
+        hostPath: /var/lib/kubernetes/metrics-tls
+        mountPath: /etc/kubernetes/metrics-tls
+        readOnly: true
+        pathType: Directory

@@ -5,8 +5,66 @@ kubernetesVersion: v1.37.2
 # Explicit pins: the reviewed one-minor etcd upgrade accompanies Kubernetes 1.37.2.
 apiServer:
   extraArgs:
-    - name: runtime-config
-      value: certificates.k8s.io/v1beta1=true
+  - name: runtime-config
+    value: certificates.k8s.io/v1beta1=true
+  - name: encryption-provider-config
+    value: /etc/kubernetes/encryption/provider.json
+  - name: encryption-provider-config-automatic-reload
+    value: 'true'
+  - name: audit-policy-file
+    value: /etc/kubernetes/audit/policy.yaml
+  - name: audit-log-path
+    value: /var/log/kubernetes/audit/audit.log
+  - name: audit-log-maxage
+    value: '7'
+  - name: audit-log-maxbackup
+    value: '2'
+  - name: audit-log-maxsize
+    value: '50'
+  extraVolumes:
+  - name: api-data-encryption
+    hostPath: /var/lib/kubernetes/encryption
+    mountPath: /etc/kubernetes/encryption
+    readOnly: true
+    pathType: Directory
+  - name: api-audit-policy
+    hostPath: /var/lib/kubernetes/audit-policy
+    mountPath: /etc/kubernetes/audit
+    readOnly: true
+    pathType: Directory
+  - name: api-audit-logs
+    hostPath: /var/log/kubernetes/audit
+    mountPath: /var/log/kubernetes/audit
+    readOnly: false
+    pathType: Directory
+controllerManager:
+  extraArgs:
+  - name: bind-address
+    value: 0.0.0.0
+  - name: tls-cert-file
+    value: /etc/kubernetes/metrics-tls/tls.crt
+  - name: tls-private-key-file
+    value: /etc/kubernetes/metrics-tls/tls.key
+  extraVolumes:
+  - name: metrics-serving-tls
+    hostPath: /var/lib/kubernetes/metrics-tls
+    mountPath: /etc/kubernetes/metrics-tls
+    readOnly: true
+    pathType: Directory
+scheduler:
+  extraArgs:
+  - name: bind-address
+    value: 0.0.0.0
+  - name: tls-cert-file
+    value: /etc/kubernetes/metrics-tls/tls.crt
+  - name: tls-private-key-file
+    value: /etc/kubernetes/metrics-tls/tls.key
+  extraVolumes:
+  - name: metrics-serving-tls
+    hostPath: /var/lib/kubernetes/metrics-tls
+    mountPath: /etc/kubernetes/metrics-tls
+    readOnly: true
+    pathType: Directory
 # Substrate 1.0.0 still calls the beta certificate APIs; GA remains enabled.
 etcd:
   local:
