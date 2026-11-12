@@ -36,6 +36,11 @@ spec:
           image: harbor.rcrumana.xyz/proxy-dockerhub/curlimages/curl:8.21.0
           args:
             - --fail
+            - --location
+            - --proto
+            - =https
+            - --proto-redir
+            - =https
             - --silent
             - --show-error
             - --retry
@@ -74,6 +79,7 @@ spec:
               # SAML authenticates the existing owner; preserve native Ceph roles
               # and the recovery credential rather than replacing user state.
               ceph dashboard ac-user-show admin >/dev/null
+              test -s /metadata/idp.xml
               # The manager cannot read this Job's filesystem. Pass the public
               # metadata contents fetched with verified HTTPS, not a local path.
               ceph dashboard sso setup saml2 "$CEPH_DASHBOARD_URL" "$(cat /metadata/idp.xml)" "$CEPH_USERNAME_ATTRIBUTE" >/dev/null
