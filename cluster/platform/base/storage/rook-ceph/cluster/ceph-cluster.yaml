@@ -30,8 +30,8 @@ spec:
 
   # Up to four NVMe OSDs run on each 64 GiB Eva node. The hard limit prevents each
   # BlueStore cache from sizing itself against the entire node. Reserve 6 GiB
-  # per OSD for scheduling, retaining the 8 GiB limit for bursts and the existing
-  # cgroup-derived cache target. Updates remain serialized below.
+  # per OSD for scheduling with a matching memory target, retaining the 8 GiB
+  # limit for bursts. Updates remain serialized below.
   resources:
     osd:
       requests:
