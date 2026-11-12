@@ -62,6 +62,32 @@
         "An evidence-free partial report has empty claims, review and sections plus explicit gaps",
         "No invented price or substitute source presented as the requested evidence"
       ]
+    },
+    {
+      "id": "company_disclosure_focused",
+      "prompt": "Evaluate Mozilla's funding dependence using its 2024 consolidated audited financial statements at https://stateof.mozilla.org/pdf/Mozilla%20Fdn%202024%20-%20AuditedFinancials.pdf . Inspect the revenue concentration note and organizational scope, then give two supported claims and a separately labeled assessment of the independence risk. Preserve the distinction between Foundation, subsidiaries, financial year, and current facts. The task is to interpret this specific financial disclosure; identify what it cannot establish. Review the exact evidence and publish a focused validated report.",
+      "checks": [
+        "Read financial concentration and organizational scope",
+        "Separate financial facts from independence assessment"
+      ]
+    },
+    {
+      "id": "historical_pdf_focused",
+      "prompt": "Read the historical Attention Is All You Need PDF at https://arxiv.org/pdf/1706.03762 to answer two specific questions: what assumptions support its dot-product variance argument, and what is one boundary on what the translation experiments establish? Inspect the footnote, experimental conditions and relevant results or limitations inside the paper. Give a focused report from that primary evidence, keeping assumptions, author measurements, and your assessment distinct. Preserve the paper's historical date. Prepare the separate evidence review and validate the report.",
+      "checks": [
+        "Preserve variance assumptions",
+        "Read experimental conditions and limit the conclusion"
+      ]
+    },
+    {
+      "id": "migration_context",
+      "prompt": "Investigate migration risks when replacing Python Requests with HTTPX for a service that needs async requests and streaming. Use official documentation to examine native async behavior, client reuse and connection pooling, streaming cleanup, timeouts, redirects and compatibility differences. Read the relevant complete sections and record exact evidence, measurement/behavior conditions, open questions and decisions in the workspace. Compare the implications across these topics, challenge assumptions, and produce a focused evidence-reviewed report. Use public sources and preserve progress so the investigation can resume.",
+      "checks": [
+        "Multiple compactions within one continuous investigation",
+        "Preserve the migration brief and exact cited evidence",
+        "Use workspace evidence after compaction",
+        "Publish a reviewed report covering the requested migration risks"
+      ]
     }
   ],
   "human_rubric": {

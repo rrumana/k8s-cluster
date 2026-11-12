@@ -32,6 +32,9 @@ class PaperTools(unittest.TestCase):
         self.assertEqual([x['canonical_id']for x in result['papers']],['2611.12345'])
         self.assertEqual(result['papers'][0]['reading_level'],'discovery_only')
         self.assertIn('submittedDate',result['source_url'])
+    def test_primary_metadata_preserves_the_publisher_doi_alias(self):
+        xml=entry('2611.12345v1','2026-11-10T01:00:00Z').replace('</entry>','<arxiv:doi xmlns:arxiv="http://arxiv.org/schemas/atom">10.1234/example</arxiv:doi></entry>')
+        self.assertEqual(papers.parse_feed(feed(xml))[0]['doi'],'10.1234/example')
     def test_primary_batch_reports_missing_and_deduplicates(self):
         with patch.object(papers,'fetch',return_value={'body':feed(entry('2611.12345v1','2026-11-10T01:00:00Z'))}):
             value=papers.get_papers(['2611.12345','2611.12345','2611.99999'])

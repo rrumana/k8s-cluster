@@ -158,6 +158,18 @@ class EvidenceWorkflow(unittest.TestCase):
         self.report.pop('publication_window')
         self.assertTrue(reports.validate_report(self.report)['valid'])
 
+    def test_known_doi_aliases_do_not_count_as_two_selected_works(self):
+        first=documents.get(self.doc['document_id'])
+        first['paper']={'canonical_id':'2611.12345','doi':'10.1234/example'}
+        html=COMPANY.replace('<main>','<meta name="citation_doi" content="https://doi.org/10.1234/EXAMPLE"><main>')
+        with patch.object(documents,'fetch',return_value={'url':'https://publisher.example/paper','body':html,'content_type':'text/html'}):
+            second=documents.open_document('https://publisher.example/paper')
+        section=next(s for s in second['sections'] if s['title']=='Limitations')
+        passage=documents.read_document(second['document_id'],section_id=section['section_id'])
+        self.report['claims'][0]['evidence'].append({'passage_id':passage['passage_id'],'quote':'The rate applies only to cached responses'})
+        self.report['selected_documents']=[self.doc['document_id'],second['document_id']]
+        with self.assertRaisesRegex(ValueError,'known DOI aliases'):reports.validate_report(self.report)
+
     def test_doi_identifier_cannot_select_an_arbitrary_endpoint(self):
         for doi in ['https://example.com','10.1234/test?credential=bad','../private']:
             with self.assertRaises(ValueError):documents.lookup_doi(doi)

@@ -50,7 +50,7 @@ class StructuredHTML(HTMLParser):
         attrs = dict(attrs)
         if tag == 'meta':
             key = attrs.get('property', attrs.get('name', ''))
-            if key in ('article:published_time', 'date', 'citation_publication_date', 'citation_title', 'citation_author'):
+            if key in ('article:published_time', 'date', 'citation_publication_date', 'citation_title', 'citation_author', 'citation_doi'):
                 self.metadata.setdefault(key, attrs.get('content', '')[:500])
         if self.skipped:
             if tag in SKIP:
@@ -165,7 +165,7 @@ def open_document(url, _paper=None):
     remember(document)
     if _paper:
         with _lock:
-            document['paper'] = {k: _paper[k] for k in ('paper_id','canonical_id','published','updated','source_url','title')}
+            document['paper'] = {k: _paper[k] for k in ('paper_id','canonical_id','published','updated','source_url','title','doi') if k in _paper}
     return describe(document)
 
 

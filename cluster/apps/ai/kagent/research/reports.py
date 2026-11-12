@@ -95,9 +95,20 @@ def validate_report(report):
     expected=report.get('expected_items')
     if not isinstance(selected,list) or any(s not in sources for s in selected) or len(set(selected))!=len(selected):
         raise ValueError('Selected documents must be unique and supported by cited passages')
-    canonical=[sources[s].get('paper',{}).get('canonical_id',sources[s]['source_url']) for s in selected]
-    if len(canonical)!=len(set(canonical)):
-        raise ValueError('Multiple versions of one work cannot count as separate selections')
+    known_aliases=set()
+    for s in selected:
+        doc=sources[s]
+        aliases={'url:'+doc['source_url']}
+        paper=doc.get('paper',{})
+        if paper.get('canonical_id'):
+            aliases.add('arxiv:'+paper['canonical_id'])
+        doi=paper.get('doi') or doc.get('metadata',{}).get('citation_doi','')
+        doi=re.sub(r'^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)','',doi.strip(),flags=re.IGNORECASE)
+        if re.fullmatch(r'10\.\d{4,9}/[^\s?#]{1,180}',doi):
+            aliases.add('doi:'+doi.casefold())
+        if known_aliases & aliases:
+            raise ValueError('Multiple versions or known DOI aliases of one work cannot count as separate selections')
+        known_aliases.update(aliases)
     window=report.get('publication_window')
     if window is not None:
         if not isinstance(window,dict) or set(window)!={'after','before'}:
@@ -147,13 +158,15 @@ def validate_report(report):
         raise ValueError('Every validated claim must appear in the report')
     if gaps:
         lines+=['','## Remaining evidence gaps','']+['- '+gap for gap in gaps]
-    lines+=['','## Sources and reading coverage','']
+    if sources:
+        lines+=['','## Sources and reading coverage','']
     coverage=[]
     for did in order:
         doc=sources[did];c=documents.interval_coverage(intervals[did],doc['total_chars'])
         coverage.append({'document_id':did,**c})
         lines+=['- ['+labels[did]+'] ['+(doc['title'] or doc['source_url']).replace('[','(').replace(']',')')+']('+doc['source_url']+'): '+str(c['returned_chars'])+'/'+str(c['total_chars'])+' characters in cited passages; source SHA-256 `'+doc['content_sha256']+'`.']
-    lines+=['','Coverage describes returned cited passages, not proof of comprehension. Source claims and this report\'s assessments have not been independently replicated. Structural validation checks references, quotations and counts; semantic review remains fallible.']
+    if sources:
+        lines+=['','Coverage records cited passages returned by the tools. Validation checks references, quotations and counts; claim support remains a model review.']
     markdown='\n'.join(lines)+'\n'
     return {'valid':True,'markdown':markdown,'report_sha256':documents.digest(markdown),'review_packet_id':review_fingerprint(report),'used_passage_ids':sorted(cited_passages),
             'claim_count':len(by_id),'source_count':len(sources),'selected_count':len(selected),'coverage':coverage,

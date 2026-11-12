@@ -136,6 +136,7 @@ def parse_feed(body):
         result.append({'paper_id': identifier, 'canonical_id': re.sub(r'v\d+$', '', identifier),
                        'title': ' '.join(entry.findtext(ATOM + 'title', '').split()),
                        'published': entry.findtext(ATOM + 'published', ''), 'updated': entry.findtext(ATOM + 'updated', ''),
+                       'doi': entry.findtext('{http://arxiv.org/schemas/atom}doi', '').strip(),
                        'authors': [a.findtext(ATOM + 'name', '') for a in entry.findall(ATOM + 'author')][:200],
                        'categories': [a.attrib.get('term') for a in entry.findall(ATOM + 'category')],
                        'abstract': entry.findtext(ATOM + 'summary', '').strip()[:16000],
