@@ -36,8 +36,28 @@ kubeProxy:
   enabled: false
 
 kubeEtcd:
-  enabled: false
+  enabled: true
 
+  endpoints:
+  - 192.168.1.16
+  - 192.168.1.17
+  - 192.168.1.18
+  service:
+    port: 12381
+    targetPort: 12381
+  serviceMonitor:
+    authorization:
+      type: Bearer
+      credentials:
+        name: kube-prometheus-stack-prometheus-token
+        key: token
+    tlsConfig:
+      insecureSkipVerify: false
+      ca:
+        configMap:
+          name: kube-root-ca.crt
+          key: ca.crt
+    scheme: https
 kubelet:
   serviceMonitor:
     resource: true
@@ -60,11 +80,51 @@ prometheus-node-exporter:
     limits:
       memory: 256Mi
 kubeControllerManager:
-  enabled: false
+  enabled: true
 
+  endpoints:
+  - 192.168.1.16
+  - 192.168.1.17
+  - 192.168.1.18
+  service:
+    port: 10257
+    targetPort: 10257
+  serviceMonitor:
+    authorization:
+      type: Bearer
+      credentials:
+        name: kube-prometheus-stack-prometheus-token
+        key: token
+    tlsConfig:
+      insecureSkipVerify: false
+      ca:
+        configMap:
+          name: kube-root-ca.crt
+          key: ca.crt
+    https: true
 kubeScheduler:
-  enabled: false
+  enabled: true
 
+  endpoints:
+  - 192.168.1.16
+  - 192.168.1.17
+  - 192.168.1.18
+  service:
+    port: 10259
+    targetPort: 10259
+  serviceMonitor:
+    authorization:
+      type: Bearer
+      credentials:
+        name: kube-prometheus-stack-prometheus-token
+        key: token
+    tlsConfig:
+      insecureSkipVerify: false
+      ca:
+        configMap:
+          name: kube-root-ca.crt
+          key: ca.crt
+    https: true
 alertmanager:
   alertmanagerSpec:
     useExistingSecret: true

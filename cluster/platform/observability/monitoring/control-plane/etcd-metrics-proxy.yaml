@@ -1,0 +1,105 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: etcd-metrics-proxy
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: etcd-metrics-proxy-auth-delegator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
+subjects:
+  - kind: ServiceAccount
+    name: etcd-metrics-proxy
+    namespace: monitoring
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: etcd-metrics-proxy
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: etcd-metrics-proxy
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: etcd-metrics-proxy
+      annotations:
+        linkerd.io/inject: disabled
+    spec:
+      serviceAccountName: etcd-metrics-proxy
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      imagePullSecrets:
+        - name: harbor-pull-creds
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        # Read the root-owned serving leaf key without exposing a CA/admin key.
+        runAsGroup: 0
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: proxy
+          image: harbor.rcrumana.xyz/mirror/brancz/kube-rbac-proxy:v0.23.1@sha256:c280684dd23793fb2f287d1f4efc84b7800b3e01205d770b98694827bfe514cb
+          args:
+            - --secure-listen-address=0.0.0.0:12381
+            - --proxy-endpoints-port=12382
+            - --upstream=http://127.0.0.1:2381
+            - --allow-paths=/metrics
+            - --tls-cert-file=/serving-tls/tls.crt
+            - --tls-private-key-file=/serving-tls/tls.key
+          ports:
+            - name: metrics
+              containerPort: 12381
+            - name: health
+              containerPort: 12382
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              scheme: HTTPS
+              port: health
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              scheme: HTTPS
+              port: health
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: serving-tls
+              mountPath: /serving-tls
+              readOnly: true
+      volumes:
+        - name: serving-tls
+          hostPath:
+            path: /var/lib/kubernetes/metrics-tls
+            type: Directory

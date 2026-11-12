@@ -4,6 +4,7 @@ kind: Kustomization
 namespace: monitoring
 
 resources:
+  - control-plane
   - capacity-and-batch-alerts.yaml
   - alertmanager-externalsecret.yaml
   - alertmanager-smtp-egress.yaml
