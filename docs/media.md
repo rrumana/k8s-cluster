@@ -49,6 +49,14 @@ than the torrent payload route. Administrative UI routes are omitted for
 readability. Seerr's PostgreSQL target is separately declared in
 [arr-postgres-config](../cluster/apps/media/arr/postgres-configmap.yaml).
 
+Mobile API clients use `https://sonarr.rcrumana.xyz`,
+`https://radarr.rcrumana.xyz` or `https://lidarr.rcrumana.xyz` with the respective
+application's API key from **Settings → General → Security**. Only `/api` and its
+subpaths bypass Authentik; Sonarr/Radarr use `/api/v3` and Lidarr uses `/api/v1`.
+Supply the key using `X-Api-Key` or the client's API-key field. These private
+routes require LAN or Headscale access, including on mobile. Browser interfaces
+retain their Authentik login. See [security and access](security-access.md).
+
 ## Shared library and paths
 
 `media-library-bulk` retains the 7-TiB library on the `cephfs` filesystem's

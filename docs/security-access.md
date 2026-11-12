@@ -45,10 +45,14 @@ verify exposure from an actual external connection.
 Membership in `platform-admins` alone does not admit another account to the six
 everyday-admin panels. Preserve the stable identity mapping when changing names.
 ARR delegates browser authentication to forward auth but retains native API keys
-and internal integrations. Do not create an unauthenticated browser `/api` bypass.
-Restore and verify ARR native authentication **before** removing its proxy gate.
-qBittorrent retains native authentication. Protect direct workload listeners as
-well as the browser routes.
+and internal integrations. Sonarr, Radarr and Lidarr have separate private `/api`
+Prefix routes without forward auth; their native API-key authentication remains
+required. These routes reuse the browser hostname and TLS certificate and retain
+the RFC1918/Headscale source allowlist. Browser routes still require the everyday
+`admin` identity. Verify that missing and invalid keys return `401` and valid keys
+succeed whenever changing this boundary. Restore and verify ARR native browser
+authentication **before** removing its browser proxy gate. qBittorrent retains
+native authentication. Protect direct workload listeners as well as browser routes.
 
 Identity blueprint changes must reconcile and load successfully before changing
 dependent routes. Verify the imported blueprint hash, outpost providers and actual

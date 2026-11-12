@@ -23,11 +23,14 @@ resources:
   - jellyseerr.yaml
   - immich.yaml
   - lidarr.yaml
+  - lidarr-api.yaml
   - plex.yaml
   - prowlarr.yaml
   - qbit.yaml
   - radarr.yaml
+  - radarr-api.yaml
   - sonarr.yaml
+  - sonarr-api.yaml
   - unifi.yaml
   - uptime-kuma.yaml
   - uptime-kuma-auth.yaml

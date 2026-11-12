@@ -144,6 +144,39 @@ class AdminForwardAuthContracts(unittest.TestCase):
                 )
                 self.assertEqual(ingress["spec"]["tls"], [{"hosts": [host], "secretName": tls_secret}])
 
+    def test_native_api_routes_are_private_and_only_bypass_auth_for_api_paths(self):
+        for name in ("sonarr", "radarr", "lidarr"):
+            namespace, host, tls_secret = ADMIN_INGRESSES[name]
+            with self.subTest(application=name):
+                ingress = named(self.documents, "Ingress", f"{name}-api", namespace)
+                annotations = ingress["metadata"]["annotations"]
+                self.assertEqual(ingress["metadata"]["labels"]["security.rcrumana.xyz/exposure"], "private")
+                self.assertEqual(ingress["spec"]["ingressClassName"], "haproxy-restricted")
+                self.assertEqual(annotations["haproxy-ingress.github.io/allowlist-source-range"], PRIVATE_ALLOWLIST)
+                self.assertEqual(annotations["haproxy-ingress.github.io/ssl-redirect"], "true")
+                self.assertFalse(any(key.startswith("haproxy-ingress.github.io/auth-")
+                                     for key in annotations))
+                self.assertNotIn("cert-manager.io/cluster-issuer", annotations)
+                self.assertEqual(ingress["spec"]["tls"], [{"hosts": [host], "secretName": tls_secret}])
+                self.assertEqual(ingress["spec"]["rules"], [{
+                    "host": host,
+                    "http": {"paths": [{
+                        "path": "/api",
+                        "pathType": "Prefix",
+                        "backend": {"service": {"name": name, "port": {"number": 80}}},
+                    }]},
+                }])
+
+        documents = render("cluster/apps/media/arr")
+        deployment = named(documents, "Deployment", "arr-stack", "media")
+        containers = deployment["spec"]["template"]["spec"]["containers"]
+        for name in ("sonarr", "radarr", "lidarr"):
+            with self.subTest(native_auth=name):
+                container = next(container for container in containers if container["name"] == name)
+                env = {entry["name"]: entry.get("value") for entry in container["env"]}
+                self.assertEqual(env[f"{name.upper()}__AUTH__METHOD"], "External")
+                self.assertEqual(env[f"{name.upper()}__AUTH__REQUIRED"], "Enabled")
+
     def test_callbacks_match_protected_hosts_and_do_not_recurse(self):
         for name, (namespace, host, tls_secret) in ADMIN_INGRESSES.items():
             with self.subTest(callback=name):
