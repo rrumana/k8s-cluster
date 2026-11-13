@@ -25,13 +25,17 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       initContainers:
         - name: private-key-permissions
-          image: harbor.rcrumana.xyz/proxy-dockerhub/pomerium/pomerium:v0.34.1@sha256:386ba3b0b83b43146e3524f7579f02106ac36016aae06cd8af20af4880035a2f
-          command: [/busybox/sh, -ec]
+          image: harbor.rcrumana.xyz/proxy-dockerhub/library/python:3.14.8-alpine@sha256:f6a589d43c42b9e7f7dc67a12d37132491f362859a5d750607710cc56da3bc72
+          command: [python3, -c]
           args:
             - |
-              umask 077
-              /busybox/cp /credentials/sshUserCAKey /credentials/sshHostKey /ssh-keys/
-              /busybox/chmod 600 /ssh-keys/*
+              import os
+              from pathlib import Path
+              os.umask(0o077)
+              for key in ('sshUserCAKey', 'sshHostKey'):
+                  target = Path('/ssh-keys') / key
+                  target.write_bytes((Path('/credentials') / key).read_bytes())
+                  target.chmod(0o600)
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

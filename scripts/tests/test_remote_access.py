@@ -45,7 +45,7 @@ class RemoteAccessContracts(unittest.TestCase):
         deployment = named(documents, "Deployment", "pomerium")
         pod = deployment["spec"]["template"]["spec"]
         self.assertFalse(pod["automountServiceAccountToken"])
-        self.assertEqual(pod["containers"][0]["image"], pod["initContainers"][0]["image"])
+        self.assertIn("target.chmod(0o600)", pod["initContainers"][0]["args"][0])
 
     def test_vault_login_never_reuses_or_overwrites_work_credentials(self):
         source = ROOT / "scripts/remote-access/homelab-vault"
