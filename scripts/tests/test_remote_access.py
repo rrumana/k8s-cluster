@@ -1,0 +1,76 @@
+"""Security boundaries for the owner gateway and isolated client credentials."""
+
+import contextlib
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import yaml
+
+from scripts.tests.test_admin_forward_auth import ROOT, ADMIN_UUID, User, blueprint_entries, evaluate, render, named
+
+
+class RemoteAccessContracts(unittest.TestCase):
+    def test_owner_claim_cannot_be_obtained_by_another_or_inactive_account(self):
+        _, entries = blueprint_entries()
+        mapping = next(x for x in entries if x.get("id") == "homelab-owner-scope")
+        expression = mapping["attrs"]["expression"]
+        self.assertEqual(evaluate(expression, User(uuid=ADMIN_UUID)), {"homelab_owner_uuid": ADMIN_UUID})
+        for user in (User(), User(uuid=ADMIN_UUID, is_active=False), User(uuid=ADMIN_UUID, is_authenticated=False), User(uuid=ADMIN_UUID, type="service_account")):
+            self.assertEqual(evaluate(expression, user), {})
+
+    def test_routes_and_api_impersonation_are_owner_only(self):
+        documents = render("cluster/apps/identity/remote-access")
+        role = named(documents, "ClusterRole", "homelab-pomerium-impersonation")
+        self.assertEqual(role["rules"], [{"apiGroups": [""], "resources": ["users"], "resourceNames": ["ryan.rumana+admin@gmail.com"], "verbs": ["impersonate"]}])
+        config = yaml.safe_load((ROOT / "cluster/apps/identity/remote-access/config.yaml").read_text())
+        self.assertNotIn("groups", config["idp_scopes"])
+        for route in config["routes"]:
+            clauses = route["policy"][0]["allow"]["and"]
+            self.assertIn({"claim/homelab_owner_uuid": {"has": ADMIN_UUID}}, clauses)
+            self.assertNotIn("allow_public_unauthenticated_access", route)
+            self.assertNotIn("tls_skip_verify", route)
+            if route["from"].startswith("ssh:"):
+                self.assertIn({"ssh_username": {"is": "rcrumana"}}, clauses)
+        ingress = named(documents, "Ingress", "remote-admin")
+        self.assertEqual(ingress["metadata"]["annotations"]["haproxy-ingress.github.io/ssl-passthrough"], "true")
+        deployment = named(documents, "Deployment", "pomerium")
+        pod = deployment["spec"]["template"]["spec"]
+        self.assertFalse(pod["automountServiceAccountToken"])
+        self.assertEqual(pod["containers"][0]["image"], pod["initContainers"][0]["image"])
+
+    def test_vault_login_never_reuses_or_overwrites_work_credentials(self):
+        source = ROOT / "scripts/remote-access/homelab-vault"
+        loader = importlib.machinery.SourceFileLoader("homelab_vault", str(source))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            work_cache = home / ".vault-token"
+            work_cache.write_text("test-work-token")
+            response = subprocess.CompletedProcess([], 0, json.dumps({"auth": {"client_token": "test-homelab-token"}}).encode())
+            with patch.object(module.Path, "home", return_value=home), patch.object(module.sys, "argv", ["homelab-vault", "login"]), patch.dict(os.environ, {"VAULT_TOKEN": "test-work-token", "VAULT_SKIP_VERIFY": "true", "VAULT_CACERT": "/work/ca.crt"}), patch.object(module.subprocess, "run", return_value=response) as run, contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(module.main(), 0)
+                command = run.call_args.args[0]
+                self.assertIn("-no-store", command)
+                self.assertEqual(run.call_args.kwargs["env"]["VAULT_TOKEN"], "homelab-no-session")
+                self.assertNotIn("VAULT_SKIP_VERIFY", run.call_args.kwargs["env"])
+                self.assertNotIn("VAULT_CACERT", run.call_args.kwargs["env"])
+            self.assertEqual(work_cache.read_text(), "test-work-token")
+            self.assertNotIn("test-homelab-token", output.getvalue())
+            cache = home / ".local/state/rcrumana/vault/token"
+            self.assertEqual(cache.read_text(), "test-homelab-token")
+            self.assertEqual(stat.S_IMODE(cache.stat().st_mode), 0o600)
+
+
+if __name__ == "__main__":
+    unittest.main()

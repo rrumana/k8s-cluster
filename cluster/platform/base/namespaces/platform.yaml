@@ -64,6 +64,15 @@ metadata:
 apiVersion: v1
 kind: Namespace
 metadata:
+  name: remote-access
+  annotations:
+    linkerd.io/inject: disabled
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
   name: harbor
   annotations:
     linkerd.io/inject: disabled

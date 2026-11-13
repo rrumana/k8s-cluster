@@ -1,0 +1,100 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pomerium
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: pomerium}
+  template:
+    metadata:
+      labels: {app: pomerium}
+      annotations:
+        linkerd.io/inject: disabled
+        identity.rcrumana.xyz/credentials-revision: "2026-11-12-initial"
+    spec:
+      serviceAccountName: pomerium
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: private-key-permissions
+          image: harbor.rcrumana.xyz/proxy-dockerhub/pomerium/pomerium:v0.34.1@sha256:386ba3b0b83b43146e3524f7579f02106ac36016aae06cd8af20af4880035a2f
+          command: [/busybox/sh, -ec]
+          args:
+            - |
+              umask 077
+              /busybox/cp /credentials/sshUserCAKey /credentials/sshHostKey /ssh-keys/
+              /busybox/chmod 600 /ssh-keys/*
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 32Mi}
+          volumeMounts:
+            - {name: credentials, mountPath: /credentials, readOnly: true}
+            - {name: ssh-keys, mountPath: /ssh-keys}
+      containers:
+        - name: pomerium
+          image: harbor.rcrumana.xyz/proxy-dockerhub/pomerium/pomerium:v0.34.1@sha256:386ba3b0b83b43146e3524f7579f02106ac36016aae06cd8af20af4880035a2f
+          args: [--config, /config/config.yaml]
+          ports:
+            - {name: https, containerPort: 8443}
+          env:
+            - {name: XDG_CACHE_HOME, value: /tmp/cache}
+            - {name: XDG_DATA_HOME, value: /data}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "2", memory: 1Gi}
+          startupProbe:
+            httpGet: {scheme: HTTPS, port: https, path: /ping}
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: {scheme: HTTPS, port: https, path: /healthz}
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: {scheme: HTTPS, port: https, path: /ping}
+            periodSeconds: 30
+            timeoutSeconds: 3
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: credentials, mountPath: /credentials, readOnly: true}
+            - {name: ssh-keys, mountPath: /ssh-keys, readOnly: true}
+            - {name: tls, mountPath: /tls, readOnly: true}
+            - {name: kubernetes, mountPath: /kubernetes, readOnly: true}
+            - {name: sessions, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap: {name: pomerium-config}
+        - name: credentials
+          secret: {secretName: pomerium, defaultMode: 0440}
+        - name: ssh-keys
+          emptyDir: {medium: Memory}
+        - name: tls
+          secret: {secretName: remote-access-tls, defaultMode: 0440}
+        - name: kubernetes
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
+        - name: sessions
+          persistentVolumeClaim: {claimName: pomerium-sessions}
+        - name: tmp
+          emptyDir: {}

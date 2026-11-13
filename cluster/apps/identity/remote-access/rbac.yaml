@@ -1,0 +1,35 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: homelab-pomerium-impersonation
+rules:
+  - apiGroups: [""]
+    resources: [users]
+    resourceNames: [ryan.rumana+admin@gmail.com]
+    verbs: [impersonate]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: homelab-pomerium-impersonation
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-pomerium-impersonation
+subjects:
+  - kind: ServiceAccount
+    name: pomerium
+    namespace: remote-access
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: homelab-oidc-owner
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - kind: User
+    name: ryan.rumana+admin@gmail.com
+    apiGroup: rbac.authorization.k8s.io

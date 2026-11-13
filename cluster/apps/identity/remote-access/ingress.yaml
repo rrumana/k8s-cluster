@@ -1,0 +1,38 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: remote-admin
+  labels:
+    security.rcrumana.xyz/exposure: public
+    security.rcrumana.xyz/public-approved: "true"
+    security.rcrumana.xyz/public-edge: direct
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    # CONNECT and Kubernetes streaming retain end-to-end TLS to Pomerium.
+    haproxy-ingress.github.io/ssl-passthrough: "true"
+    haproxy-ingress.github.io/timeout-tunnel: 8h
+    haproxy-ingress.github.io/timeout-server: 8h
+spec:
+  ingressClassName: haproxy
+  tls:
+    - hosts: [access.rcrumana.xyz, kube.rcrumana.xyz, ssh.rcrumana.xyz]
+      secretName: remote-access-tls
+  rules:
+    - host: access.rcrumana.xyz
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: pomerium, port: {number: 443}}}
+    - host: kube.rcrumana.xyz
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: pomerium, port: {number: 443}}}
+    - host: ssh.rcrumana.xyz
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: pomerium, port: {number: 443}}}

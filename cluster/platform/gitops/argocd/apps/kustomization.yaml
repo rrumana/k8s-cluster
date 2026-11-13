@@ -78,6 +78,7 @@ resources:
   - plex-app.yaml
   - headscale-app.yaml
   - authentik-app.yaml
+  - remote-access-app.yaml
   - harbor-app.yaml
   - renovate-app.yaml
   - unifi-os-server-app.yaml

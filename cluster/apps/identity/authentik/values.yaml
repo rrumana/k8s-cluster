@@ -207,7 +207,7 @@ worker:
   # through GitOps after updating blueprints so startup discovery reads the
   # current files; keep the serving tier running.
   podAnnotations:
-    identity.rcrumana.xyz/blueprints-revision: "2026-11-12-vault-and-browser-sessions"
+    identity.rcrumana.xyz/blueprints-revision: "2026-11-12-remote-administration"
   serviceAccountName: authentik
   automountServiceAccountToken: false
 

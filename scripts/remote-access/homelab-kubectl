@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""Run kubectl with the separate homelab SSO context."""
+
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+binary = shutil.which("kubectl")
+if not binary and Path("/usr/local/bin/kubectl").is_file():
+    binary = "/usr/local/bin/kubectl"
+if not binary:
+    sys.exit("Install kubectl first")
+environment = dict(os.environ, KUBECONFIG=str(Path.home() / ".kube/homelab-sso.json"))
+sys.exit(subprocess.run([binary] + sys.argv[1:], env=environment).returncode)

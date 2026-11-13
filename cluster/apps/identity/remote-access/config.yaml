@@ -1,0 +1,57 @@
+# Authentik remains the identity authority. Pomerium supplies CLI transports.
+service: all
+address: :8443
+authenticate_service_url: https://access.rcrumana.xyz
+idp_provider: oidc
+idp_provider_url: https://auth.rcrumana.xyz/application/o/pomerium/
+idp_client_id: pomerium
+idp_client_secret_file: /credentials/idpClientSecret
+# Deliberately omit groups: Kubernetes impersonation is pinned to one user.
+idp_scopes: [openid, profile, email, homelab-admin]
+shared_secret_file: /credentials/sharedSecret
+cookie_secret_file: /credentials/cookieSecret
+cookie_name: __Host-homelab_pomerium
+cookie_expire: 8h
+cookie_http_only: true
+certificate_file: /tls/tls.crt
+certificate_key_file: /tls/tls.key
+log_level: info
+proxy_log_level: warn
+databroker_storage_type: file
+databroker_storage_connection_string: /data/databroker
+ssh_address: 127.0.0.1:2222
+ssh_user_ca_key_file: /ssh-keys/sshUserCAKey
+ssh_host_key_files: [/ssh-keys/sshHostKey]
+routes:
+  - from: https://kube.rcrumana.xyz
+    to: https://kubernetes.default.svc
+    tls_custom_ca_file: /kubernetes/ca.crt
+    kubernetes_service_account_token_file: /kubernetes/token
+    allow_websockets: true
+    allow_spdy: true
+    timeout: 8h
+    idle_timeout: 1h
+    policy:
+      - allow:
+          and:
+            - email: {is: ryan.rumana+admin@gmail.com}
+            - claim/homelab_owner_uuid: {has: c582b58e-fc7d-446e-9a18-7c75d97c8801}
+  # Carry the SSH gateway over existing HTTPS, including on networks that
+  # block outbound SSH. The inner SSH route also enforces user and host scope.
+  - from: tcp+https://ssh.rcrumana.xyz:22
+    to: tcp://127.0.0.1:2222
+    timeout: 8h
+    idle_timeout: 1h
+    policy:
+      - allow:
+          and:
+            - email: {is: ryan.rumana+admin@gmail.com}
+            - claim/homelab_owner_uuid: {has: c582b58e-fc7d-446e-9a18-7c75d97c8801}
+  - from: ssh://eva-4
+    to: ssh://192.168.1.21:22
+    policy:
+      - allow:
+          and:
+            - email: {is: ryan.rumana+admin@gmail.com}
+            - claim/homelab_owner_uuid: {has: c582b58e-fc7d-446e-9a18-7c75d97c8801}
+            - ssh_username: {is: rcrumana}

@@ -135,9 +135,60 @@ Browser access and programmatic access have separate authentication contracts.
 Use Authentik for human entry points while retaining secure native credentials
 for APIs and service integrations. Vaultwarden deliberately keeps its independent
 master-password/MFA flow. Jellyfin retains its existing SSO and Quick Connect;
-Seerr and TV/mobile clients keep that ecosystem's login flow. S3, internal
-dashboards, host SSH, Kubernetes access and Headscale retirement are separate
-changes rather than prerequisites for public browser administration.
+Seerr and TV/mobile clients keep that ecosystem's login flow. S3 stays private.
+
+## Remote administration and Git clients
+
+`remote-access` runs Pomerium Core with Authentik as its only identity provider.
+The Authentik application pins the owner's immutable UUID. Every route also
+requires that UUID claim and the owner email; client accounts cannot enter it.
+HAProxy passes TLS through for `access`, `kube` and `ssh.rcrumana.xyz`, so
+Kubernetes streaming and SSH CONNECT use HTTPS without another WAN port forward.
+The gateway verifies the Kubernetes API's CA. Its rotating service-account token
+can impersonate only the named owner user, with no group impersonation rights.
+Existing API credentials and the default local Kubernetes context remain usable.
+
+The SSH pilot targets Eva 4 as `rcrumana` only. Pomerium's native SSH listener is
+loopback-only, reached through the authenticated HTTPS tunnel. It issues upstream
+SSH certificates from the CA stored in Vault. The NixOS module in
+`nixos-machines/modules/common/remote-access.nix` requires a principals file;
+only `rcrumana` has one, so the CA cannot authenticate other host accounts.
+The client pins the gateway host key. Keep Headscale and LAN recovery while the
+pilot is verified; this single gateway depends on Kubernetes, storage and Authentik.
+Sessions and SSH client bindings use persistent file storage. Key rotation requires
+rolling the gateway after ESO refreshes its Secret and updating host/client public
+keys where applicable. Seed keys with `scripts/seed-remote-access-secrets.py`;
+the script preserves existing keys and exports only public keys to source.
+
+Install portable macOS ARM64 or Linux AMD64 clients from the checkout:
+
+```sh
+python3 scripts/remote-access/install.py --configure-git
+python3 scripts/remote-access/configure.py # add --configure-shell on macOS
+```
+
+The installer verifies pinned release hashes. macOS gets only the two homelab
+wrapper commands added to its shell PATH; native work tools retain their order.
+On Linux, add `~/.local/share/rcrumana/access/commands` to the shell's declarative
+PATH. The resulting commands are:
+
+```sh
+homelab-vault login
+homelab-vault kv list -mount=kv apps
+homelab-kubectl get nodes
+ssh homelab-eva-4
+git clone https://git.rcrumana.xyz/OWNER/REPOSITORY.git
+```
+
+Vault uses the owner OIDC role and a separate 0600 token cache; `logout` revokes
+that session. It does not read or overwrite `~/.vault-token` or inherit work Vault
+addresses and TLS settings. Kubernetes uses `~/.kube/homelab-sso.json`; no default
+context switch is needed. Both CLI flows open the browser when authentication is
+required. Gitea HTTPS uses its built-in public PKCE client through
+`git-credential-oauth`. Only this Git host's helper chain changes. On macOS run
+the first Git command in the local Terminal and approve Keychain access if asked;
+an SSH session may not be permitted to show Keychain dialogs. Linux uses Git's
+in-memory credential cache. Repository permissions still come from Gitea.
 
 ## Secrets and control-plane protection
 
