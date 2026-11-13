@@ -21,14 +21,6 @@ spec:
             matchLabels: {k8s-app: kube-dns}
       ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
     - to:
-        - ipBlock: {cidr: 192.168.1.16/32}
-        - ipBlock: {cidr: 192.168.1.17/32}
-        - ipBlock: {cidr: 192.168.1.18/32}
-      ports: [{protocol: TCP, port: 6443}]
-    - to:
-        - ipBlock: {cidr: 192.168.1.21/32}
-      ports: [{protocol: TCP, port: 22}]
-    - to:
         - namespaceSelector:
             matchLabels: {kubernetes.io/metadata.name: ingress-haproxy}
       ports: [{protocol: TCP, port: 443}]
@@ -38,3 +30,20 @@ spec:
             cidr: 0.0.0.0/0
             except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8]
       ports: [{protocol: TCP, port: 443}]
+---
+# Cilium classifies control-plane and node addresses with reserved identities;
+# Kubernetes ipBlock rules alone do not match these cluster-internal endpoints.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: pomerium-node-egress
+spec:
+  endpointSelector:
+    matchLabels: {app: pomerium}
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports: [{port: "6443", protocol: TCP}]
+    - toEntities: [remote-node, host]
+      toPorts:
+        - ports: [{port: "22", protocol: TCP}]
