@@ -17,6 +17,16 @@ import (
 )
 
 func TestResearchSeparateCritic(t *testing.T) {
+	t.Run("Given a passing review, when its result reaches the writer, assert that the next step is publication and the status is complete", func(t *testing.T) {
+		ctx := newResearchTestContext()
+		packet := strings.Repeat("b", 64)
+		ctx.state[researchCriticKey+packet] = `{"verdict":"pass","findings":[]}`
+		result, err := researchCriticCallback(llmagent.Config{})(ctx, researchTestTool("prepare_research_review"), nil, map[string]any{"review_packet_id": packet, "claims_to_review": []any{}, "status": "structural preflight passed; semantic review pending"}, nil)
+		payload := researchPayload(result)
+		if err != nil || payload["next_action"] != "validate_research_report" || !strings.Contains(fmt.Sprint(payload["status"]), "review passed") || strings.Contains(fmt.Sprint(payload["status"]), "pending") || ctx.state[researchApprovedKey] != nil {
+			t.Fatalf("passing review did not hand off to citation validation: %v %v", result, err)
+		}
+	})
 	t.Run("Given a rendered report, when a separate critic checks another passage, assert that it can reject the synthesis", func(t *testing.T) {
 		readCount := 0
 		read, err := functiontool.New(functiontool.Config{Name: "read_document"}, func(_ adkagent.Context, _ researchEvidenceInput) (map[string]any, error) {

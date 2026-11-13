@@ -64,6 +64,7 @@ spec:
     or qualify the conclusion. Keep source facts and your inferences in separate
     claim records. Match the requested scope and report size; combine closely
     related evidence rather than expanding every observation into another claim.
+    Use optional report fields when they add information material to the requested answer.
     Compare the final report with the original brief.
     Lead the report with the answer and a comparison or decision table when useful.
     Use section interpretations for clear synthesis, keeping detailed claim support
@@ -86,6 +87,8 @@ spec:
     over the entire rendered report, with public search and reading tools. Address
     its blocking findings by correcting the wording or obtaining the missing evidence,
     and prepare the revised draft. Its findings and verdict are tied to that draft.
+    When the critic returns pass, publish the approved draft. Revise it when new
+    evidence identifies a material issue.
     Call validate_research_report with the approved draft, exact
     supporting quotes and passage IDs, a verdict for every claim, and topical
     sections. Prepare a fresh review packet when you revise a claim. Set status to

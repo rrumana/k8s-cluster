@@ -247,6 +247,9 @@ func researchCriticCallback(config llmagent.Config) llmagent.AfterToolCallback {
 			payload["critic_review"] = review
 			if review.Verdict != "pass" {
 				payload["status"] = "Revision required before publication. Address blocking findings and prepare the changed draft."
+			} else {
+				payload["status"] = "Independent review passed for this draft. Submit the approved draft for citation validation and publication."
+				payload["next_action"] = "validate_research_report"
 			}
 			result = payload
 		}
