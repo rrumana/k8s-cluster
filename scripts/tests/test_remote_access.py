@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -48,12 +49,50 @@ class RemoteAccessContracts(unittest.TestCase):
                 self.assertIn("Impersonate-Group", route["remove_request_headers"])
             if route["from"].startswith("ssh:"):
                 self.assertIn({"ssh_username": {"is": "rcrumana"}}, clauses)
+        nodes = json.loads((ROOT / "scripts/remote-access/nodes.json").read_text())
+        self.assertEqual(set(nodes), {"eva-1", "eva-2", "eva-3", "eva-4", "spark-1", "spark-2"})
+        self.assertEqual(
+            {r["from"]: r["to"] for r in config["routes"] if r["from"].startswith("ssh:")},
+            {"ssh://" + node: "ssh://" + address + ":22" for node, address in nodes.items()},
+        )
         ingress = named(documents, "Ingress", "remote-admin")
         self.assertEqual(ingress["metadata"]["annotations"]["haproxy-ingress.github.io/ssl-passthrough"], "true")
         deployment = named(documents, "Deployment", "pomerium")
         pod = deployment["spec"]["template"]["spec"]
         self.assertFalse(pod["automountServiceAccountToken"])
         self.assertIn("target.chmod(0o600)", pod["initContainers"][0]["args"][0])
+
+    def test_client_enrollment_adds_all_node_aliases_and_preserves_work_profiles(self):
+        spec = importlib.util.spec_from_file_location("configure_access", ROOT / "scripts/remote-access/configure.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        nodes = json.loads((ROOT / "scripts/remote-access/nodes.json").read_text())
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            prefix = home / ".local/share/rcrumana/access/bin"
+            prefix.mkdir(parents=True)
+            (prefix / "pomerium-cli").touch()
+            (home / ".ssh").mkdir()
+            identity = home / ".ssh/homelab-sso"
+            identity.write_text("existing-client-binding")
+            work_ssh = "Host work\n    HostName work.example\n"
+            (home / ".ssh/config").write_text(work_ssh)
+            (home / ".kube").mkdir()
+            work_kube = '{"current-context":"work"}\n'
+            (home / ".kube/config").write_text(work_kube)
+            with patch.object(module.Path, "home", return_value=home), patch.object(sys, "argv", ["configure.py"]), contextlib.redirect_stdout(io.StringIO()):
+                module.main()
+                module.main()
+            self.assertEqual(identity.read_text(), "existing-client-binding")
+            self.assertEqual((home / ".kube/config").read_text(), work_kube)
+            self.assertEqual((home / ".ssh/config").read_text(), "Include ~/.config/rcrumana/ssh.conf\n" + work_ssh)
+            profile = home / ".config/rcrumana/ssh.conf"
+            for node in nodes:
+                options = subprocess.check_output(["ssh", "-G", "-F", str(profile), "homelab-" + node], text=True, stderr=subprocess.DEVNULL)
+                self.assertIn("user rcrumana@" + node + "\n", options)
+                self.assertIn("hostname ssh.rcrumana.xyz\n", options)
+                self.assertIn("stricthostkeychecking true\n", options)
+                self.assertIn("proxycommand " + str(prefix / "pomerium-cli") + " tcp --listen - %h:%p\n", options)
 
     def test_vault_login_never_reuses_or_overwrites_work_credentials(self):
         source = ROOT / "scripts/remote-access/homelab-vault"

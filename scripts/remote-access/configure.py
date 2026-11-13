@@ -50,21 +50,24 @@ def main():
     if not public_host.startswith("ssh-ed25519 "):
         raise RuntimeError("Unexpected gateway host key format")
     write_private(settings / "known_hosts", "homelab-sso-gateway " + public_host + "\n")
-    write_private(settings / "ssh.conf", "\n".join([
-        "Host homelab-eva-4",
-        "    HostName ssh.rcrumana.xyz",
-        "    Port 22",
-        "    User rcrumana@eva-4",
-        "    IdentityFile " + str(identity),
-        "    IdentitiesOnly yes",
-        "    HostKeyAlias homelab-sso-gateway",
-        "    StrictHostKeyChecking yes",
-        "    UserKnownHostsFile " + str(settings / "known_hosts"),
-        "    ProxyCommand " + str(plugin) + " tcp --listen - %h:%p",
-        "    ServerAliveInterval 30",
-        "    ServerAliveCountMax 3",
-        "Host *", "",
-    ]))
+    nodes = json.loads(Path(__file__).with_name("nodes.json").read_text())
+    hosts = []
+    for node in nodes:
+        hosts.extend([
+            "Host homelab-" + node,
+            "    HostName ssh.rcrumana.xyz",
+            "    Port 22",
+            "    User rcrumana@" + node,
+            "    IdentityFile " + str(identity),
+            "    IdentitiesOnly yes",
+            "    HostKeyAlias homelab-sso-gateway",
+            "    StrictHostKeyChecking yes",
+            "    UserKnownHostsFile " + str(settings / "known_hosts"),
+            "    ProxyCommand " + str(plugin) + " tcp --listen - %h:%p",
+            "    ServerAliveInterval 30",
+            "    ServerAliveCountMax 3",
+        ])
+    write_private(settings / "ssh.conf", "\n".join(hosts + ["Host *", ""]))
     ssh_config = home / ".ssh/config"
     include = "Include ~/.config/rcrumana/ssh.conf\n"
     content = ssh_config.read_text() if ssh_config.exists() else ""
@@ -96,7 +99,7 @@ def main():
         write_private(settings / "access.zsh", 'export PATH="$HOME/.local/share/rcrumana/access/commands:$PATH"\n')
         if source.strip() not in content.splitlines():
             write_private(shell_config, content.rstrip() + "\n" + source)
-    print("Configured homelab-kubectl, homelab-vault and ssh homelab-eva-4")
+    print("Configured homelab-kubectl, homelab-vault and SSH: " + ", ".join("homelab-" + node for node in nodes))
     print("Existing Kubernetes context, native Vault cache and other SSH hosts are unchanged.")
 
 

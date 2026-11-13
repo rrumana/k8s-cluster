@@ -151,15 +151,19 @@ membership groups must not become Kubernetes RBAC identities, including groups
 returned through the IdP's profile mapping.
 Existing API credentials and the default local Kubernetes context remain usable.
 
-The SSH pilot targets Eva 4 as `rcrumana` only. Pomerium's native SSH listener is
+SSH covers Eva 1–4 and Spark 1–2 as `rcrumana` only. Pomerium's native SSH listener is
 loopback-only, reached through the authenticated HTTPS tunnel. It issues upstream
 SSH certificates from the CA stored in Vault. The NixOS module in
 `nixos-machines/modules/common/remote-access.nix` requires a principals file;
 only `rcrumana` has one, so the CA cannot authenticate other host accounts.
 Nix materializes the principals file under `/run/homelab-ssh/principals` with
 root ownership; OpenSSH's StrictModes rejects a symlink into the Nix store.
-The client pins the gateway host key. Keep Headscale and LAN recovery while the
-pilot is verified; this single gateway depends on Kubernetes, storage and Authentik.
+The Ubuntu Sparks receive the same public CA through the `node-ssh-identity`
+Argo application. Its sequential, node-pinned hooks write only `/etc/ssh`, validate
+configuration before reloading SSH and preserve existing native authentication.
+Only the `rcrumana` account has an authorized principals file on each node.
+The client pins the gateway host key. Keep Headscale and LAN recovery;
+this single gateway depends on Kubernetes, storage and Authentik.
 The provider requests `offline_access` and grants refresh tokens for the eight-hour
 session window; short-lived IdP access tokens can renew without another login.
 Sessions and SSH client bindings use persistent file storage. Key rotation requires
@@ -184,6 +188,7 @@ homelab-vault login
 homelab-vault kv list -mount=kv apps
 homelab-kubectl get nodes
 ssh homelab-eva-4
+ssh homelab-spark-1
 git clone https://git.rcrumana.xyz/OWNER/REPOSITORY.git
 ```
 
@@ -196,6 +201,15 @@ required. Gitea HTTPS uses its built-in public PKCE client through
 the first Git command in the local Terminal and approve Keychain access if asked;
 an SSH session may not be permitted to show Keychain dialogs. Linux uses Git's
 in-memory credential cache. Repository permissions still come from Gitea.
+
+The SSH aliases are `homelab-eva-1` through `homelab-eva-4`, plus
+`homelab-spark-1` and `homelab-spark-2`. The inventory in
+`scripts/remote-access/nodes.json` supplies client aliases; contract checks compare
+it with the gateway's explicit upstream routes. Re-run `configure.py` after
+adding nodes; it preserves the existing SSH binding key and work profiles.
+Owner SSH routes must not admit client identities. Client Gitea SSH enrollment
+is a separate rollout: a protected TCP tunnel can retain Gitea's registered keys;
+native SSH certificates additionally need Gitea account/principal mapping.
 
 ## Secrets and control-plane protection
 
