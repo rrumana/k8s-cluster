@@ -115,17 +115,17 @@ index 283e70c..4a2eaee 100644
 +++ b/go/core/internal/service/session/quiescence.go
 @@ -9,9 +9,12 @@ import (
  	"sigs.k8s.io/controller-runtime/pkg/manager"
- 
+
  	"github.com/kagent-dev/kagent/go/core/internal/database"
 +	"github.com/kagent-dev/kagent/go/core/pkg/env"
  	"github.com/kagent-dev/kagent/go/pkg/logging"
  )
- 
+
 +var crashReconciliation = env.RegisterBoolVar("KAGENT_CRASH_RECONCILIATION", false, "Restore confirmed crashed conversations without replaying interrupted requests.", env.ComponentController)
 +
  var _ manager.Runnable = (*ActorWorkflow)(nil)
  var _ manager.LeaderElectionRunnable = (*ActorWorkflow)(nil)
- 
+
 @@ -33,6 +36,9 @@ func (w *ActorWorkflow) wakeQuiescence() {
  // Workers drain claims with bounded concurrency; task reads never wait for them.
  func (w *ActorWorkflow) Start(ctx context.Context) error {
@@ -142,7 +142,7 @@ index 14e3c61..2733d9a 100644
 +++ b/go/core/internal/service/session/workflow.go
 @@ -15,6 +15,7 @@ import (
  )
- 
+
  type workflowStore interface {
 +	ListSessions(context.Context, database.SessionQuery) ([]*apiv1.Session, error)
  	GetSessionGeneration(context.Context, string) (*database.SessionGeneration, error)
@@ -158,7 +158,7 @@ index f74108d..1251949 100644
    rename(id: string, name: string): Promise<AgentInstance>;
 +  /** Restore a crashed conversation's saved state without replaying its turn. */
 +  revert(id: string): Promise<AgentInstance>;
- 
+
    /**
     * Forks a conversation into a new one that starts from its current state.
 @@ -379,6 +381,7 @@ export function createApiClient(): KagentApiClient {
@@ -204,9 +204,156 @@ index 77c8238..25150a0 100644
    };
    "agentInstances.get": { input: AgentInstanceRef; output: AgentInstance };
 +  "agentInstances.revert": { input: AgentInstanceRef; output: AgentInstance };
- 
+
    "agentInstances.create": {
      input: {
+diff --git a/ui/src/components/chat/ChatMessageItem.tsx b/ui/src/components/chat/ChatMessageItem.tsx
+index 8e9a0f2..e91c37b 100644
+--- a/ui/src/components/chat/ChatMessageItem.tsx
++++ b/ui/src/components/chat/ChatMessageItem.tsx
+@@ -1,4 +1,4 @@
+-import type { ComponentType } from "react";
++import { memo, type ComponentType } from "react";
+ import { Button, Tooltip, Typography } from "antd";
+ import { Bell } from "lucide-react";
+ import { useTheme } from "@emotion/react";
+@@ -25,7 +25,7 @@ const { Text } = Typography;
+  * A saved boundary is not drawn here: it falls *between* messages, so the transcript
+  * draws `CheckpointDivider` after the turn it was taken at.
+  */
+-export function ChatMessageItem({
++export const ChatMessageItem = memo(function ChatMessageItem({
+   message,
+   sessionId,
+   isCheckpointed = false,
+@@ -143,7 +143,7 @@ export function ChatMessageItem({
+       </div>
+     </article>
+   );
+-}
++});
+
+ /** The prose bubble: the user's words verbatim, the agent's reply as markdown. */
+ function TextPart({ part, role }: ChatPartRendererProps<"text">) {
+diff --git a/ui/src/components/chat/ChatTranscript.tsx b/ui/src/components/chat/ChatTranscript.tsx
+index 0ac7640..071037f 100644
+--- a/ui/src/components/chat/ChatTranscript.tsx
++++ b/ui/src/components/chat/ChatTranscript.tsx
+@@ -104,11 +104,27 @@ export function ChatTranscript({
+   sessionId?: string;
+ }) {
+   const theme = useTheme();
++  // Keep a bounded page of activity mounted. History stays in the conversation
++  // and can be navigated while a long-running turn continues streaming.
++  const [historyAnchor, setHistoryAnchor] = useState<{ session: string | undefined; id: string } | null>(null);
++  const pageSize = 80;
++  const anchorIndex = historyAnchor && historyAnchor.session === sessionId
++    ? chat.messages.findIndex((message) => message.id === historyAnchor.id)
++    : -1;
++  const historyEnd = anchorIndex >= 0 ? anchorIndex + 1 : chat.messages.length;
++  const historyStart = Math.max(0, historyEnd - pageSize);
++  const visibleMessages = useMemo(
++    () => chat.messages.slice(historyStart, historyEnd),
++    [chat.messages, historyStart, historyEnd],
++  );
++  const showThrough = (end: number) => {
++    setHistoryAnchor(end >= chat.messages.length ? null : { session: sessionId, id: chat.messages[end - 1].id });
++  };
+   /* A boundary falls after the last message of the turn it was taken at, so the
+      messages are grouped by turn before they are drawn and the line goes between. */
+   const groups = useMemo(
+-    () => groupByCheckpoint(chat.messages, checkpointByMessage ?? EMPTY_CHECKPOINTS),
+-    [chat.messages, checkpointByMessage],
++    () => groupByCheckpoint(visibleMessages, checkpointByMessage ?? EMPTY_CHECKPOINTS),
++    [visibleMessages, checkpointByMessage],
+   );
+   const lastMessageByTask = useMemo(() => {
+     const last = new Map<string, string>();
+@@ -344,6 +360,18 @@ export function ChatTranscript({
+         minHeight: "100%",
+       }}
+     >
++      {chat.messages.length > pageSize ? (
++        <nav aria-label="Conversation history" css={{ display: "flex", gap: theme.space(2), flexWrap: "wrap" }}>
++          <Button disabled={historyStart === 0} onClick={() => showThrough(Math.max(pageSize, historyStart))}>Earlier activity</Button>
++          <Button disabled={historyEnd === chat.messages.length} onClick={() => showThrough(Math.min(chat.messages.length, historyEnd + pageSize))}>Later activity</Button>
++          <Button disabled={historyEnd === chat.messages.length} onClick={() => {
++            setHistoryAnchor(null);
++            pinnedRef.current = true;
++            setAtBottom(true);
++            requestAnimationFrame(() => { const box = scrollRef.current; if (box) box.scrollTop = box.scrollHeight; });
++          }}>Latest activity</Button>
++        </nav>
++      ) : null}
+       {chat.messages.length === 0 ? (
+         <Empty
+           data-testid="chat-empty"
+@@ -519,6 +547,7 @@ export function ChatTranscript({
+                  * animation lands a fraction short, it stays. The listener still has
+                  * the last word: scroll away again and it comes straight back.
+                  */
++                setHistoryAnchor(null);
+                 returningRef.current = true;
+                 pinnedRef.current = true;
+                 setAtBottom(true);
+diff --git a/ui/src/components/chat/ChatTranscript.window.test.tsx b/ui/src/components/chat/ChatTranscript.window.test.tsx
+new file mode 100644
+index 0000000..d22a2ec
+--- /dev/null
++++ b/ui/src/components/chat/ChatTranscript.window.test.tsx
+@@ -0,0 +1,52 @@
++import { ThemeProvider } from "@emotion/react";
++import { fireEvent, render, screen } from "@testing-library/react";
++import { describe, expect, it } from "vitest";
++import type { ChatController, ChatMessage } from "@/api";
++import { themeFor } from "@/theme/theme";
++import { ChatTranscript } from "./ChatTranscript";
++
++function conversation(count: number): ChatController {
++  const messages: ChatMessage[] = Array.from({ length: count }, (_, index) => ({
++    id: `activity-${index}`,
++    role: "agent",
++    createdAt: "2026-11-13T00:00:00Z",
++    parts: [{ kind: "data", dataKind: "tool_result", data: {
++      name: "read_document", response: { output: `SOURCE-${index} ` + "large source ".repeat(1000) },
++    } }],
++  }));
++  return { messages, turnPhase: "working" } as ChatController;
++}
++
++function transcript(chat: ChatController, sessionId = "long-research") {
++  return <ThemeProvider theme={themeFor("dark")}><ChatTranscript chat={chat} sessionId={sessionId} /></ThemeProvider>;
++}
++
++describe("long research transcripts", () => {
++  it("mounts a bounded page and keeps source payloads lazy while the task streams", () => {
++    const chat = conversation(1500);
++    const view = render(transcript(chat));
++    expect(screen.getAllByTestId("chat-message")).toHaveLength(80);
++    expect(screen.queryByTestId("chat-tool-payload")).not.toBeInTheDocument();
++    expect(screen.getByTestId("chat-transcript").textContent).not.toContain("SOURCE-");
++    fireEvent.click(screen.getByRole("button", { name: "Earlier activity" }));
++    expect(screen.getAllByTestId("chat-message")[0]).toHaveAttribute("data-message-id", "activity-1340");
++    view.rerender(transcript(conversation(1501)));
++    expect(screen.getAllByTestId("chat-message")[0]).toHaveAttribute("data-message-id", "activity-1340");
++    fireEvent.click(screen.getByRole("button", { name: "Latest activity" }));
++    expect(screen.getAllByTestId("chat-message").at(-1)).toHaveAttribute("data-message-id", "activity-1500");
++    fireEvent.click(screen.getAllByRole("button", { name: "Show details" }).at(-1)!);
++    expect(screen.getByTestId("chat-tool-payload")).toHaveTextContent("SOURCE-1500");
++    expect(screen.getAllByTestId("chat-message")).toHaveLength(80);
++  });
++
++  it("navigates to the first activity and resets to the latest page for another conversation", () => {
++    const chat = conversation(161);
++    const view = render(transcript(chat));
++    fireEvent.click(screen.getByRole("button", { name: "Earlier activity" }));
++    fireEvent.click(screen.getByRole("button", { name: "Earlier activity" }));
++    expect(screen.getAllByTestId("chat-message")[0]).toHaveAttribute("data-message-id", "activity-0");
++    expect(screen.getByRole("button", { name: "Earlier activity" })).toBeDisabled();
++    view.rerender(transcript(chat, "another-conversation"));
++    expect(screen.getAllByTestId("chat-message").at(-1)).toHaveAttribute("data-message-id", "activity-160");
++  });
++});
 diff --git a/ui/src/components/chat/MarkdownMessage.test.tsx b/ui/src/components/chat/MarkdownMessage.test.tsx
 new file mode 100644
 index 0000000..0b922e6
@@ -251,7 +398,7 @@ index 9752c10..feb66a4 100644
  import remarkBreaks from "remark-breaks";
 @@ -22,14 +23,6 @@ import { MermaidDiagram } from "./MermaidDiagram";
  const REMARK_PLUGINS = [remarkGfm, remarkBreaks];
- 
+
  const COMPONENTS: Components = {
 -  a(props) {
 -    const { node, ...anchorProps } = props;
@@ -308,13 +455,94 @@ index 9752c10..feb66a4 100644
      </div>
    );
  }
+diff --git a/ui/src/components/chat/ToolCallCard.test.tsx b/ui/src/components/chat/ToolCallCard.test.tsx
+index 8177610..4bb8b63 100644
+--- a/ui/src/components/chat/ToolCallCard.test.tsx
++++ b/ui/src/components/chat/ToolCallCard.test.tsx
+@@ -1,5 +1,5 @@
+ import { ThemeProvider } from "@emotion/react";
+-import { render, screen } from "@testing-library/react";
++import { fireEvent, render, screen } from "@testing-library/react";
+ import { describe, expect, it } from "vitest";
+ import { themeFor } from "@/theme/theme";
+ import { ToolCallCard } from "./ToolCallCard";
+@@ -21,6 +21,8 @@ describe("ToolCallCard", () => {
+       </ThemeProvider>,
+     );
+
++    expect(screen.queryByTestId("chat-tool-payload")).toBeNull();
++    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+     expect(screen.getByText(/"namespace": "default"/)).toBeTruthy();
+     expect(screen.getByText(/"kind": "Pod"/)).toBeTruthy();
+   });
+@@ -42,6 +44,7 @@ describe("ToolCallCard", () => {
+     );
+
+     expect(screen.getByText("not run")).toBeTruthy();
++    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+     expect(screen.getByText("Permission was denied, so this tool was not run.")).toBeTruthy();
+     expect(screen.queryByText("failed")).toBeNull();
+     expect(screen.queryByText(/call is rejected/)).toBeNull();
+diff --git a/ui/src/components/chat/ToolCallCard.tsx b/ui/src/components/chat/ToolCallCard.tsx
+index 69f0242..eb81aa8 100644
+--- a/ui/src/components/chat/ToolCallCard.tsx
++++ b/ui/src/components/chat/ToolCallCard.tsx
+@@ -1,3 +1,4 @@
++import { useState } from "react";
+ import { Tag, Typography } from "antd";
+ import { useTheme } from "@emotion/react";
+ import { ChevronRight, Wrench } from "lucide-react";
+@@ -19,7 +20,10 @@ export function ToolCallCard({ part }: { part: ChatDataPart }) {
+   const isCall = part.dataKind === "tool_call";
+   const wasNotRun = part.dataKind === "tool_not_run";
+   const name = typeof part.data.name === "string" ? part.data.name : "tool";
+-  const { body, failed } = describe(part);
++  const [expanded, setExpanded] = useState(false);
++  const response = part.data.response;
++  const failed = !isCall && !wasNotRun && Boolean(response && typeof response === "object" &&
++    ((response as Record<string, unknown>).isError === true || (response as Record<string, unknown>).error !== undefined));
+
+   return (
+     <div
+@@ -48,6 +52,23 @@ export function ToolCallCard({ part }: { part: ChatDataPart }) {
+           {failed ? "failed" : isCall ? "called" : wasNotRun ? "not run" : "result"}
+         </Tag>
+       </div>
++      <button
++        type="button"
++        aria-expanded={expanded}
++        onClick={() => setExpanded(!expanded)}
++        css={{ justifySelf: "start", color: theme.color.textMuted, background: "none", border: 0, padding: 0, cursor: "pointer" }}
++      >
++        {expanded ? "Hide details" : "Show details"}
++      </button>
++      {expanded ? <ToolPayload part={part} /> : null}
++    </div>
++  );
++}
++
++function ToolPayload({ part }: { part: ChatDataPart }) {
++  const theme = useTheme();
++  const { body } = describe(part);
++  return (
+       <pre
+         data-testid="chat-tool-payload"
+         css={{
+@@ -73,7 +94,6 @@ export function ToolCallCard({ part }: { part: ChatDataPart }) {
+       >
+         {body}
+       </pre>
+-    </div>
+   );
+ }
+
 diff --git a/ui/src/components/chat/lifecycleReading.test.ts b/ui/src/components/chat/lifecycleReading.test.ts
 index 34bcb12..9d83698 100644
 --- a/ui/src/components/chat/lifecycleReading.test.ts
 +++ b/ui/src/components/chat/lifecycleReading.test.ts
 @@ -30,6 +30,11 @@ function instance(overrides: Partial<AgentInstance> = {}): AgentInstance {
  }
- 
+
  describe("lifecycleReading", () => {
 +  it("shows confirmed worker recovery ahead of a stale working task", () => {
 +    const reading = lifecycleReading(instance({state:"failed", operation:"revert", failure:{reason:"RuntimeCrashed"}}), "working");
@@ -331,7 +559,7 @@ index 35f835f..b046a16 100644
 @@ -60,6 +60,21 @@ export function lifecycleReading(
      };
    }
- 
+
 +  if (instance.operation === "revert" || instance.failure?.reason === "RuntimeCrashed") {
 +    return {
 +      summary: "Recovering the saved conversation",
@@ -353,7 +581,7 @@ index 35f835f..b046a16 100644
 @@ -130,14 +145,6 @@ export function lifecycleReading(
      };
    }
- 
+
 -  if (instance.state === "failed") {
 -    return {
 -      summary: "Failed",
@@ -374,7 +602,7 @@ index 2d0cefe..437671d 100644
      name: "Renamed by the fixture suite",
    },
 +  "agentInstances.revert": { id: "6f1c9d20-1b7a-4a1e-9a3f-2c0d8e5b1a44" },
- 
+
    // Forking reads the source and writes a new row, so it races nothing above.
    "agentInstances.fork": {
 diff --git a/ui/src/mocks/transport.ts b/ui/src/mocks/transport.ts
@@ -384,7 +612,7 @@ index a944067..09e84c9 100644
 @@ -838,6 +838,11 @@ on(SessionService.method.getSession, (input, call) => ({
    ),
  }));
- 
+
 +on(SessionService.method.revertSession, (input, call) => {
 +  const instance = instanceFor(requireInstanceId(input.sessionId), call);
 +  return { session: agentInstanceMessage(instance) };
@@ -416,7 +644,7 @@ index e224149..dcb38f0 100644
 +      setRecovering(false);
 +    }
 +  }
- 
+
    /*
     * Watching the instance while it is doing something.
 @@ -626,6 +641,11 @@ export function AgentChatPage() {

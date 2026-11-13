@@ -102,7 +102,7 @@ ui:
   image:
     registry: harbor.rcrumana.xyz
     repository: apps-private/kagent-ui
-    tag: review-anchors-20261112@sha256:e07d9d29b8680e14f0817beb9cf903e14ae8b4c176037d208bff5c14af8105f5
+    tag: longrun-20261113@sha256:dc75ab863d7a21b350ff9f9a8bea755201a49608c91261a890ed04ab387cb483
   externalUrl: https://agents.rcrumana.xyz
   route:
     enabled: false
