@@ -147,8 +147,8 @@ Kubernetes streaming and SSH CONNECT use HTTPS without another WAN port forward.
 The gateway verifies the Kubernetes API's CA. Its rotating service-account token
 can impersonate only the named owner user, with no group impersonation rights.
 The route strips `Impersonate-Group` after identity injection: application
-membership groups must not become Kubernetes RBAC identities, even if an IdP
-returns them outside the requested scopes.
+membership groups must not become Kubernetes RBAC identities, including groups
+returned through the IdP's profile mapping.
 Existing API credentials and the default local Kubernetes context remain usable.
 
 The SSH pilot targets Eva 4 as `rcrumana` only. Pomerium's native SSH listener is
@@ -160,9 +160,9 @@ Nix materializes the principals file under `/run/homelab-ssh/principals` with
 root ownership; OpenSSH's StrictModes rejects a symlink into the Nix store.
 The client pins the gateway host key. Keep Headscale and LAN recovery while the
 pilot is verified; this single gateway depends on Kubernetes, storage and Authentik.
-Sessions and SSH client bindings use persistent file storage. Key rotation requires
 The provider requests `offline_access` and grants refresh tokens for the eight-hour
 session window; short-lived IdP access tokens can renew without another login.
+Sessions and SSH client bindings use persistent file storage. Key rotation requires
 rolling the gateway after ESO refreshes its Secret and updating host/client public
 keys where applicable. Seed keys with `scripts/seed-remote-access-secrets.py`;
 the script preserves existing keys and exports only public keys to source.

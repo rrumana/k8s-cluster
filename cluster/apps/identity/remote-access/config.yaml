@@ -6,7 +6,7 @@ idp_provider: oidc
 idp_provider_url: https://auth.rcrumana.xyz/application/o/pomerium/
 idp_client_id: pomerium
 idp_client_secret_file: /credentials/idpClientSecret
-# Deliberately omit groups: Kubernetes impersonation is pinned to one user.
+# The API route strips app membership groups and impersonates only the owner.
 idp_scopes: [openid, profile, email, offline_access, homelab-admin]
 shared_secret_file: /credentials/sharedSecret
 cookie_secret_file: /credentials/cookieSecret
