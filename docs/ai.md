@@ -105,7 +105,10 @@ OAuth2 Proxy validates tokens; NetworkPolicy and an exact RPC allowlist protect
 the backend. Keep the controller behind that boundary. Agents reach the model
 through the authenticated `kagent-model` proxy. Agent memory uses the local
 768-dimensional BGE service; it is independent of OpenWebUI retrieval settings.
-Memory retention and its janitor are declared in `kagent/memory-policy/`.
+Memory retention and its janitor are declared in `kagent/memory-policy/`. The
+installed database policy is retained there as `policy.sql` for future migrations;
+the expiry CronJob calls its purge function. Historical migration and
+qualification Jobs are retired.
 
 Research tools bound public fetches, cache size and provider concurrency, reject
 private-network destinations, and return source coverage and structured failures.
@@ -120,10 +123,13 @@ The OpenWebUI VolSync source is explicitly paused; it is not a working backup.
 
 ## Research continuation
 
-The `researcher-candidate` Agent uses the dedicated deep-research Harness; the
-main researcher retains its prior Harness until promotion. New candidate chats
-use the current runtime revision. Existing conversations retain their pinned
-revision and their own durable native state and workspace snapshots.
+The `researcher-candidate` Agent is the public researcher and uses the dedicated
+deep-research Harness. Its existing identity is retained so conversations stay
+attached. The earlier `researcher` Agent and its duplicate template are retired.
+The assistant hands public research to the same deep-research template and uses
+the review-enabled Harness, so that handoff has the same publication safeguards.
+New chats use the current runtime revision. Existing conversations retain their
+pinned revision and their own durable native state and workspace snapshots.
 
 The runtime archives returned source passages and maintains a protected reading
 ledger under `research/`. Publication requires citation validation and approval
@@ -238,3 +244,12 @@ kubectl -n ai exec -i deployment/openwebui -c openwebui -- python - \
 
 That check uses synthetic model/tool responses and does not save chats or invoke
 real tools. Its output is transient test evidence.
+
+Kagent maintenance retains the runtime and control-plane build wrappers, current
+regression tests, and cross-domain evaluation briefs. Retired installation and
+qualification Jobs are available in Git history rather than active manifests.
+The [sandbox asset mirror](../scripts/ai/kagent/mirror-sandbox-assets.py) remains
+for restoring the pinned worker archives to the retained snapshot bucket; it
+checks existing checksums before uploading. Database bootstrap SQL and the
+[offline PKI generator](../scripts/ai/kagent/generate-pki.py) remain recovery
+inputs; credential values belong in Vault.

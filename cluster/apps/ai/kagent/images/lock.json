@@ -99,11 +99,5 @@
     "dimensions": 768,
     "pooling": "cls",
     "egress": "none; model files supplied by immutable init image"
-  },
-  "migration_cli": {
-    "version": "1.0.0",
-    "image": "harbor.rcrumana.xyz/apps-private/kagent-migration-cli@sha256:a5dcb1655e19ac61430434c44e0f6e2464b6c3943de196cae18f63e675dc52b5",
-    "source": "cli.nix",
-    "active": "one-time Job retired"
   }
 }
