@@ -202,7 +202,7 @@ func researchAfterToolInWorkspace(ctx adkagent.Context, t tool.Tool, args, resul
 	packet, _ := payload["review_packet_id"].(string)
 	if researchCriticEnabled.Get() {
 		var review researchCriticResult
-		if json.Unmarshal([]byte(researchState(ctx, researchCriticKey+packet)), &review) != nil || review.Verdict != "pass" {
+		if json.Unmarshal([]byte(researchState(ctx, researchCriticCacheKey(ctx, packet))), &review) != nil || review.Verdict != "pass" {
 			return map[string]any{"isError": true, "error": "The separate research critic must approve this exact draft before publication. Address its findings and prepare the revised draft."}, nil
 		}
 	}
@@ -276,21 +276,8 @@ func researchBeforeModel(ctx adkagent.Context, req *adkmodel.LLMRequest) (*adkmo
 }
 
 func researchBeforeModelInWorkspace(ctx adkagent.Context, req *adkmodel.LLMRequest, workspace string) (*adkmodel.LLMResponse, error) {
-	if researchState(ctx, "research:brief") == "" {
-		for _, content := range req.Contents {
-			if content.Role == "user" {
-				var brief strings.Builder
-				for _, part := range content.Parts {
-					brief.WriteString(part.Text)
-				}
-				if brief.Len() > 0 {
-					if err := ctx.State().Set("research:brief", researchBoundedText(brief.String(), 16000)); err != nil {
-						return nil, err
-					}
-					break
-				}
-			}
-		}
+	if err := researchRecordBrief(ctx, workspace); err != nil {
+		return nil, err
 	}
 	if err := saveResearchLedger(ctx, workspace); err != nil {
 		return nil, err

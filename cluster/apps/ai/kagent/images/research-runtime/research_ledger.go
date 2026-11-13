@@ -257,13 +257,13 @@ func researchProtectedWrite(workspace, path string) bool {
 		return false
 	}
 	rel = filepath.ToSlash(rel)
-	if rel == "research/reading-ledger.json" || rel == "research/latest-draft.json" || strings.HasPrefix(rel, "research/evidence/") {
+	if rel == "research/brief.json" || rel == "research/reading-ledger.json" || rel == "research/latest-draft.json" || strings.HasPrefix(rel, "research/evidence/") {
 		return true
 	}
 	if filepath.ToSlash(filepath.Dir(rel)) == "research" {
 		base := filepath.Base(rel)
 		for _, suffix := range []string{".md", ".json"} {
-			if strings.HasSuffix(base, suffix) && researchHexID(strings.TrimSuffix(base, suffix), "report-") {
+			if strings.HasSuffix(base, suffix) && (researchHexID(strings.TrimSuffix(base, suffix), "report-") || researchHexID(strings.TrimSuffix(base, suffix), "review-")) {
 				return true
 			}
 		}

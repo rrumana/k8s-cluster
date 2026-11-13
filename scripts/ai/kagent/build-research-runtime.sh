@@ -13,5 +13,16 @@ git -C "$build_root/kagent" apply "$repo_root/cluster/apps/ai/kagent/images/rese
 cp "$repo_root"/cluster/apps/ai/kagent/images/research-runtime/*.go "$build_root/kagent/go/adk/pkg/agent/"
 cp "$repo_root"/cluster/apps/ai/kagent/images/research-runtime/models/*.go "$build_root/kagent/go/adk/pkg/models/"
 cd "$build_root/kagent/go"
+# Keep the dependency overlay private to this build. Never modify the shared
+# module cache; the upstream module version and checksum remain pinned in go.sum.
+GOTOOLCHAIN=go1.27.3 go mod download google.golang.org/adk/v2
+adk_source="$(GOTOOLCHAIN=go1.27.3 go list -m -f '{{.Dir}}' google.golang.org/adk/v2)"
+cp -R "$adk_source" "$build_root/adk"
+chmod -R u+w "$build_root/adk"
+(
+  cd "$build_root/adk"
+  git apply "$repo_root/cluster/apps/ai/kagent/images/research-runtime/adk-compaction.patch"
+)
+GOTOOLCHAIN=go1.27.3 go mod edit -replace google.golang.org/adk/v2=../../adk
 GOTOOLCHAIN=go1.27.3 go test ./adk/pkg/agent ./adk/pkg/models -run 'TestResearch|TestCompaction' -count=1
 CGO_ENABLED=0 GOTOOLCHAIN=go1.27.3 go build -trimpath -o "$build_root/research-runtime" ./adk/cmd

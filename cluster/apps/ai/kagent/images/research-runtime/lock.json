@@ -3,28 +3,31 @@
   "commit": "a08cde76ad6482dd758a4220b14213d79185ac30",
   "go": "1.27.3",
   "build_script": "scripts/ai/kagent/build-research-runtime.sh",
-  "binary_sha256": "d979d88a45b7cb4337ce5bdefa656d2144e2c247ab8a9ff2703a186f0e31aa71",
-  "runtime_image": "harbor.rcrumana.xyz/apps-private/kagent-research-runtime@sha256:a2a70517ef768da5ad34fa64e75d9c383feaac2ad7558d4d193d3b1e65accc8b",
+  "binary_sha256": "18a6de1a95aa48ba337a006555c37b9a760ad5033d0285efe1319f76b3df93fc",
+  "runtime_image": "harbor.rcrumana.xyz/apps-private/kagent-research-runtime@sha256:25a75ec51a028c939a79246d62aba30bd432695309bce3d23d5a4db77f0c675c",
   "parser_image": "harbor.rcrumana.xyz/apps-private/kagent-document-parser@sha256:0558542ef3fda598b6ec0310d20b36001d1fa99dde7274aac3ded46609145af6",
   "parser_license": "GPL-2.0-or-later (Poppler)",
   "runtime_local_files": {
+    "adk-compaction.patch": "45c67a7cbd51a40a3781873a72160438d860e5b0395e5fc8fa024cfed03f9715",
     "hook.patch": "2f8691d19eacbae493f4c7c4076b95e26a4410a658c7292167820862eceb328d",
     "models/reasoning_content.go": "d358cc55f624b24664f10baecde2bc9bbc4836d2825e848181f6ea3bee786223",
     "models/reasoning_content_test.go": "1c10cf2779ed730353b5571a35939939d31a8c20ac6d00ec4852abc65415fe40",
     "models/request_limits_test.go": "31d5f234b14cd98950f88dae6d57d9de4793b438669b8ad34b9915a2936d1f2f",
     "models/stream_recovery_test.go": "5b64d5b997a23d5cea6e7e84d4e31dc9076a132167c6b61e7313a678db62e723",
+    "research_brief.go": "49ea9be9e755771c2f21526c6b75710b92e0141fa454ee4413d47c3fbb2c065d",
+    "research_brief_test.go": "c7b8c48773d430f5751fde8e18ba6237810443fd81e22ed907f4ad1424484511",
     "research_compaction_test.go": "e34fa1a20a3740b2449ce0899e0ddb20b44cc318b3408cc8f77dd4b8a0b3f1e5",
-    "research_critic.go": "b29d72824b4da0489e2550b496f8507f6e8a9bb3cab254b807f05eb3da92c3b5",
-    "research_critic_compaction_test.go": "29793bf04ef43d011ec90dda8918ee51a4f7d0b95b2c5fcd0a0f6349b2eb0ca4",
+    "research_critic.go": "011331f551b9926e368676098c83d6e45449dad2e6ea5a64d6aa0a24349f3569",
+    "research_critic_compaction_test.go": "682092c002b2ef9c95ef5b01eae4fd1c52fd9b48c6802c4251ba7dfab1218933",
     "research_critic_test.go": "f70ad44226e6547f1794c100b1f354cd06cce1c6a5d5407e996917f2b6e3b087",
     "research_environment.go": "6ef46c8c21438acb7d2535b11f4352ea7e05d8a57d8edc915d7558325ed5c638",
-    "research_gate.go": "8ccf3456ed3b58d370ed95845827c5f61adcd28a25268f76701138e6fc75b3f0",
-    "research_gate_test.go": "177290d8e0c885ad439d565f412c6a164f75b775a77ffde04a01c098183f219a",
-    "research_ledger.go": "f5da9f698291783977570cac94aabd1edb2c17b17c61061b820aaa62dcb247f0",
+    "research_gate.go": "e95c6b46c77dd8e933d6809799be67a5560a82a4bd1189255548d6d387326101",
+    "research_gate_test.go": "eda0f0f2d24e55bd18726e7df7606019dbd491578bbdfab1cab5bd27a04da837",
+    "research_ledger.go": "2236a4cb4a4a4f2875bdde131b0960f612a68c875fe07e88c1594dc8eb6db1c6",
     "research_ledger_test.go": "528b6a339baa92d1935694c11ad9cda0de9e6e6715f41b982fc70a092e60bda4",
     "research_recovery_test.go": "599ad3df267f9383d548a447a49b5a0d316b993eb36138fe0c92527de32a8a7e",
-    "research_summary.go": "546c462ed9a1e13dfc8a25293e3a12819860f264ba3375fc1f6b851ed78a2501",
-    "research_summary_test.go": "3b37c37021dd3545ef10f0d2e1e49e837d7f32e829d9e1331d728fe90931dbee",
+    "research_summary.go": "aed4c78b46783d566ecac755c31e917726532c8287872564742d548c15275158",
+    "research_summary_test.go": "2a0e8af08ee9605784bfc89ccf7f0cb67707e4d348750a3368d13d3d9fc01b3a",
     "stream-recovery.patch": "0648abd0ae96ca8fd030df92b8129a274b5de8c7e3660c43d65f36db36d2c165"
   },
   "nixpkgs_nar_hash": "sha256-Wojg9lIH/hDH91iDVH2/EPw8oDSpxjxhXONbU1yf4Zg=",
@@ -33,5 +36,12 @@
   "build_recipe_sha256": {
     "document-parser.nix": "0d8466b0a71249f8c218c7f8f6ebfa4fe6ab4272c7798a419b78db499174affe",
     "research-runtime.nix": "4370af4f19ed51f863996654a1def626095f9d631391c67f8128b9422a8f1c45"
+  },
+  "adk_compaction_overlay": {
+    "module": "google.golang.org/adk/v2",
+    "version": "v2.6.0",
+    "upstream_sum": "h1:ZgMfKWzzB1H3qQ/6JV3pGkm7rcfNZFRMkgvOLBtmJTk=",
+    "patch": "adk-compaction.patch",
+    "scope": "Private build copy; shared module cache untouched"
   }
 }

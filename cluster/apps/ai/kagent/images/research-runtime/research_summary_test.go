@@ -35,3 +35,17 @@ func (researchFailingSummary) SummarizeEvents(_ context.Context, events []*sessi
 	}
 	return compaction.SummarizeResult{}, fmt.Errorf("fixture summary timeout")
 }
+
+func TestResearchSummaryRetainsWorkspaceFindings(t *testing.T) {
+	t.Run("Given native file reads and completed notes, when context is summarized, assert that their substantive results survive", func(t *testing.T) {
+		text := "passage metadata " + strings.Repeat("middle ", 1000) + "DECISIVE_SAVED_FINDING"
+		events := []*session.Event{{LLMResponse: adkmodel.LLMResponse{Content: &genai.Content{Role: "user", Parts: []*genai.Part{{FunctionResponse: &genai.FunctionResponse{Name: "read_file", Response: map[string]any{"result": text}}}}}}}}
+		note := researchSummaryJournal(events)
+		if !strings.Contains(note, "DECISIVE_SAVED_FINDING") || !strings.Contains(note, "passage metadata") || len(note) > 60000 {
+			t.Fatal("workspace findings were omitted or unbounded")
+		}
+		if events[0].Content.Parts[0].FunctionResponse.Response["result"] != text {
+			t.Fatal("durable evidence changed")
+		}
+	})
+}

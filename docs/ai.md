@@ -132,12 +132,15 @@ New chats use the current runtime revision. Existing conversations retain their
 pinned revision and their own durable native state and workspace snapshots.
 
 The runtime archives returned source passages and maintains a protected reading
-ledger under `research/`. Publication requires citation validation and approval
+ledger under `research/`. The ordered owner instructions, including later
+corrections, are retained in native state and mirrored at `research/brief.json`.
+Both the original question and subsequent instructions reach the critic, and
+review approvals are bound to that instruction history as well as the draft. Publication requires citation validation and approval
 of the exact draft by a critic running in a separate context. The critic can
 search and read public sources and checks the entire rendered report, including
 its conclusions and qualifications. Blocking findings require revision; a
 matching quotation alone is insufficient. Review verdicts and their token/tool
-usage are saved under `research/review-<draft hash>.json`, including incomplete
+usage are saved under `research/review-<draft-and-brief hash>.json`, including incomplete
 attempts. Review has a one-hour execution allowance; an interrupted or unfinished
 review keeps publication blocked and can be retried from the saved draft. A published report is
 delivered from its saved artifact. Its evidence and reading appendices can be
@@ -167,7 +170,12 @@ Compatible thinking responses retain `reasoning_content` in ADK thought parts
 and replay it with assistant messages across tool calls, separately from answer
 text. Writer and critic contexts compact at their token threshold while retaining
 recent tool reasoning; the critic's complete opening report packet stays in
-context. The critic uses a bounded tool-result journal for older history.
+context. The critic uses a bounded tool-result journal for older history. Shared source
+passages are represented once in its packet, with claim-to-passage references;
+the complete report and the source context around every selected quote remain
+available. A local patch to the pinned ADK allows compaction after substantial
+new context growth even when the protected opening packet remains above the
+target. Failed attempts retain the ADK backoff.
 Provider failures during research produce an explicit pause with continuation
 instructions. Incomplete streamed tool calls are discarded before execution.
 After the backend is healthy, send `Continue` in the same conversation: recover
@@ -190,7 +198,17 @@ a 2 GiB logical bound and is replaceable; the private workspace receipts remain
 authoritative. Very old evicted references may still need reopening and a
 version check. Compaction summarizes a bounded continuation journal; if the
 optional summary model fails, that journal still compacts the history. The
-original events, evidence and protected latest draft remain available.
+original events, evidence and protected latest draft remain available. Native
+workspace-read results retain their identifying headers and substantive tails
+in the continuation journal. Progress notes should record conclusions and next
+unanswered questions after evidence batches.
+
+The admin UI mounts a bounded page of transcript activity, with earlier/later
+navigation and a return to the latest activity. Tool payloads are rendered only
+when expanded. This changes presentation; saved history and model context are
+retained. Existing conversations keep their runtime revision, so a new runtime
+is used by new conversations while shared research-tool and UI updates also
+benefit existing ones.
 
 Control-plane and UI repairs are carried as a patch against pinned upstream
 source in `kagent/images/control-plane/`. Rebuild and test that patch alongside

@@ -40,7 +40,8 @@ Use the public reading and search tools to resolve consequential doubts. The pac
 includes the original brief and a ledger of retrieved documents. Follow missing
 conditions and conflicting evidence instead of relying on the writer's selections.
 Review general company, product and operational research just as carefully as papers.
-Use the original brief to judge the writer's scope and completeness. Your deliverable
+The ordered user_messages contain the original request and subsequent owner instructions.
+Use later messages to refine or supersede earlier inputs when judging scope and completeness. Your deliverable
 is the review verdict and findings. Check reading-history claims against the supplied
 protected ledger of passages actually received by the writer.
 Require material corrections for unsupported or misleading conclusions, omitted
@@ -213,11 +214,17 @@ func researchCriticCallback(config llmagent.Config) llmagent.AfterToolCallback {
 				return nil, err
 			}
 			payload = researchPayload(enriched)
-			payload["original_brief"] = researchState(ctx, "research:brief")
+			payload, err = researchCriticPacket(ctx, payload)
+			if err != nil {
+				return nil, err
+			}
+			cacheKey := researchCriticCacheKey(ctx, packetID)
+			reviewName := "review-" + strings.TrimPrefix(cacheKey, researchCriticKey) + ".json"
+			payload["review_context_id"] = strings.TrimPrefix(cacheKey, researchCriticKey)
 			// The author never supplies the critic's verdict. A matching draft may
 			// reuse its private, durable result after a serving interruption.
 			var review researchCriticResult
-			cached := researchState(ctx, researchCriticKey+packetID)
+			cached := researchState(ctx, cacheKey)
 			if cached == "" {
 				started := time.Now()
 				var reviewErr error
@@ -234,13 +241,13 @@ func researchCriticCallback(config llmagent.Config) llmagent.AfterToolCallback {
 				if err := os.MkdirAll(directory, 0700); err != nil {
 					return nil, err
 				}
-				if err := writeResearchArtifact(filepath.Join(directory, "review-"+packetID+".json"), encoded); err != nil {
+				if err := writeResearchArtifact(filepath.Join(directory, reviewName), encoded); err != nil {
 					return nil, err
 				}
 				if reviewErr != nil {
-					return map[string]any{"isError": true, "error": "The separate research review did not complete; the draft remains unpublished. Retry this review from saved evidence.", "detail": reviewErr.Error(), "critic_review": review, "review_path": "research/review-" + packetID + ".json"}, nil
+					return map[string]any{"isError": true, "error": "The separate research review did not complete; the draft remains unpublished. Retry this review from saved evidence.", "detail": reviewErr.Error(), "critic_review": review, "review_path": "research/" + reviewName}, nil
 				}
-				if err := ctx.State().Set(researchCriticKey+packetID, string(encoded)); err != nil {
+				if err := ctx.State().Set(cacheKey, string(encoded)); err != nil {
 					return nil, err
 				}
 			} else if err := json.Unmarshal([]byte(cached), &review); err != nil {
@@ -264,4 +271,15 @@ func researchCriticCallback(config llmagent.Config) llmagent.AfterToolCallback {
 		}
 		return researchAfterTool(ctx, called, args, result, toolErr)
 	}
+}
+
+func researchCriticPacket(ctx adkagent.Context, payload map[string]any) (map[string]any, error) {
+	messages, err := researchBriefMessages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	packet := maps.Clone(payload)
+	packet["original_brief"] = researchState(ctx, "research:brief")
+	packet["user_messages"] = messages
+	return packet, nil
 }
