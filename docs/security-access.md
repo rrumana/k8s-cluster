@@ -146,6 +146,9 @@ HAProxy passes TLS through for `access`, `kube` and `ssh.rcrumana.xyz`, so
 Kubernetes streaming and SSH CONNECT use HTTPS without another WAN port forward.
 The gateway verifies the Kubernetes API's CA. Its rotating service-account token
 can impersonate only the named owner user, with no group impersonation rights.
+The route strips `Impersonate-Group` after identity injection: application
+membership groups must not become Kubernetes RBAC identities, even if an IdP
+returns them outside the requested scopes.
 Existing API credentials and the default local Kubernetes context remain usable.
 
 The SSH pilot targets Eva 4 as `rcrumana` only. Pomerium's native SSH listener is
@@ -153,6 +156,8 @@ loopback-only, reached through the authenticated HTTPS tunnel. It issues upstrea
 SSH certificates from the CA stored in Vault. The NixOS module in
 `nixos-machines/modules/common/remote-access.nix` requires a principals file;
 only `rcrumana` has one, so the CA cannot authenticate other host accounts.
+Nix materializes the principals file under `/run/homelab-ssh/principals` with
+root ownership; OpenSSH's StrictModes rejects a symlink into the Nix store.
 The client pins the gateway host key. Keep Headscale and LAN recovery while the
 pilot is verified; this single gateway depends on Kubernetes, storage and Authentik.
 Sessions and SSH client bindings use persistent file storage. Key rotation requires

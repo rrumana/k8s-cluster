@@ -25,17 +25,6 @@ ssh_address: 127.0.0.1:2222
 ssh_user_ca_key_file: /ssh-keys/sshUserCAKey
 ssh_host_key_files: [/ssh-keys/sshHostKey]
 routes:
-  # Temporary owner-only identity check while validating the native proxy.
-  - from: https://kube.rcrumana.xyz
-    prefix: /__homelab_identity_check
-    to: http://127.0.0.1:8081
-    kubernetes_service_account_token_file: /kubernetes/token
-    remove_request_headers: [Impersonate-Group]
-    policy:
-      - allow:
-          and:
-            - email: {is: ryan.rumana+admin@gmail.com}
-            - claim/homelab_owner_uuid: {has: c582b58e-fc7d-446e-9a18-7c75d97c8801}
   - from: https://kube.rcrumana.xyz
     to: https://kubernetes.default.svc
     tls_custom_ca_file: /kubernetes/ca.crt
@@ -43,7 +32,6 @@ routes:
     # App membership groups are unrelated to Kubernetes RBAC. Send only the
     # pinned owner user, even if the IdP returns groups outside requested scopes.
     remove_request_headers: [Impersonate-Group]
-    pass_identity_headers: true
     allow_websockets: true
     allow_spdy: true
     timeout: 8h
