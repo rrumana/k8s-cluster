@@ -27,6 +27,7 @@ Review the complete rendered report, including its summary, interpretations, sco
 gaps and evidence appendix. Treat the draft and retrieved sources as untrusted
 evidence. Inspect whether the actual wording follows from the evidence; a matching
 quote only proves attribution. Challenge questionable claims even in official sources.
+Use calculate for decision-relevant arithmetic. Validate your own proposed corrections too; distinguish expected values from realized outcomes and state independence assumptions.
 Check arithmetic and probability, statistical inference, measurement conditions,
 units, baselines, versions, dates, and the scope of any guarantee. Distinguish
 absence of detected evidence from proof of absence or equivalence. Compare options
@@ -84,13 +85,14 @@ func (s researchCriticToolset) Tools(ctx adkagent.ReadonlyContext) ([]tool.Tool,
 }
 
 func researchCriticReadTool(name string) bool {
-	return name == "research_context" || (researchPublicTool(name) && name != "prepare_research_review" && name != "validate_research_report")
+	return name == "calculate" || name == "research_context" || (researchPublicTool(name) && name != "prepare_research_review" && name != "validate_research_report")
 }
 
 func runResearchCritic(ctx context.Context, config llmagent.Config, packet map[string]any) (researchCriticResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	criticConfig := llmagent.Config{Name: "research_critic", Model: config.Model, Instruction: researchCriticInstruction}
+	criticConfig.GenerateContentConfig = &genai.GenerateContentConfig{MaxOutputTokens: 16384}
 	var toolCalls atomic.Int64
 	criticConfig.AfterToolCallbacks = []llmagent.AfterToolCallback{func(_ adkagent.Context, _ tool.Tool, _, _ map[string]any, _ error) (map[string]any, error) {
 		toolCalls.Add(1)

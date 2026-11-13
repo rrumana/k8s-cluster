@@ -1,8 +1,22 @@
 diff --git a/go/adk/pkg/models/openai_adk.go b/go/adk/pkg/models/openai_adk.go
-index ed26210..9d9ce12 100644
+index ed26210..3739b02 100644
 --- a/go/adk/pkg/models/openai_adk.go
 +++ b/go/adk/pkg/models/openai_adk.go
-@@ -443,6 +443,13 @@ func runStreaming(ctx context.Context, m *OpenAIModel, params openai.ChatComplet
+@@ -170,6 +170,13 @@ func generateContentChatCompletions(
+ 		}, params.Messages...)
+ 	}
+ 	applyOpenAIConfig(&params, m.Config)
++	if req.Config != nil && req.Config.MaxOutputTokens > 0 {
++		if m.Config != nil && m.Config.MaxCompletionTokens != nil {
++			params.MaxCompletionTokens = openai.Int(int64(req.Config.MaxOutputTokens))
++		} else {
++			params.MaxTokens = openai.Int(int64(req.Config.MaxOutputTokens))
++		}
++	}
+ 	if schema, err := structuredOutputSchema(req.Config); err != nil {
+ 		yield(nil, err)
+ 		return
+@@ -443,6 +450,13 @@ func runStreaming(ctx context.Context, m *OpenAIModel, params openai.ChatComplet
  		_ = yield(&model.LLMResponse{ErrorCode: "STREAM_ERROR", ErrorMessage: err.Error()}, nil)
  		return
  	}
@@ -16,7 +30,7 @@ index ed26210..9d9ce12 100644
  
  	// Final response: build parts in index order
  	nToolCalls := len(toolCallsAcc)
-@@ -461,7 +468,10 @@ func runStreaming(ctx context.Context, m *OpenAIModel, params openai.ChatComplet
+@@ -461,7 +475,10 @@ func runStreaming(ctx context.Context, m *OpenAIModel, params openai.ChatComplet
  		argsStr, _ := tc["arguments"].(string)
  		var args map[string]any
  		if argsStr != "" {

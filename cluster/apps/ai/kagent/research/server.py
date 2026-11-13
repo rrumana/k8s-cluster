@@ -10,6 +10,7 @@ from public_fetch import read_public_url, validate_url, MAX_BYTES, FetchError
 import papers
 import documents
 import reports
+import calculator
 
 METRICS = Counter()
 DURATIONS = defaultdict(float)
@@ -30,6 +31,7 @@ def schema(properties, required):
 
 
 TOOLS = [
+    {"name":"calculate","description":"Evaluate finite scalar arithmetic locally: + - * / ** %, parentheses, pi/e, abs/min/max/sqrt/log/log10/exp. Use for decision-relevant probabilities, ratios, costs and comparisons; assumptions and units still require review.","inputSchema":schema({"expression":{"type":"string","minLength":1,"maxLength":512}},["expression"])},
     {"name": "research_context", "description": "Get the current date and reader capabilities. Select ml_papers context when recent scholarly ML work is the topic.", "inputSchema": schema({"topic_kind":{"type":"string","enum":["general","ml_papers"],"description":"Default general; ml_papers adds the recent-publication window"}}, [])},
     {"name": "search_papers", "description": "Discover scholarly papers through primary arXiv metadata, filtered by ORIGINAL publication date. Defaults to the past six calendar months. Use topic/category queries and pagination to build a diverse candidate pool. Compact discovery is the default; request full abstracts only for promising candidates.", "inputSchema": schema({"query": {"type": "string", "maxLength": 256}, "published_after": {"type": "string", "description": "YYYY-MM-DD; default six months ago"}, "published_before": {"type": "string", "description": "YYYY-MM-DD; default today"}, "limit": {"type": "integer", "minimum": 1, "maximum": 20}, "start": {"type": "integer", "minimum": 0, "maximum": 1000}, "sort_by": {"type": "string", "enum": ["relevance", "submittedDate"], "description": "Use relevance for topical surveys; submittedDate for newest papers"}, "view": {"type": "string", "enum": ["compact", "abstracts"]}}, ["query"])},
     {"name": "get_papers", "description": "Fetch primary abstracts, authors, original/revision dates and canonical IDs for up to20 arXiv IDs in one batch. Deduplicates versions and reports missing IDs. Use this to verify candidates found in blogs or community lists.", "inputSchema": schema({"paper_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 20}}, ["paper_ids"])},
@@ -94,6 +96,8 @@ def call(name, args):
     s = tool["inputSchema"]
     if set(args) - set(s["properties"]) or set(s["required"]) - set(args):
         raise ValueError("Unexpected or missing arguments")
+    if name == 'calculate':
+        return calculator.calculate(**args)
     if name == "read_public_url":
         url = args["url"]
         _, host, _ = validate_url(url)

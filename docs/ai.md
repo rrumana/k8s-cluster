@@ -134,6 +134,13 @@ matching quotation alone is insufficient. Review verdicts and their token/tool
 usage are saved under `research/review-<draft hash>.json`. A published report is
 delivered from its saved artifact. Its evidence and reading appendices can be
 expanded in the admin UI.
+
+Public research also has a local finite-arithmetic tool for probabilities,
+ratios and cost calculations. It evaluates a restricted numerical expression,
+with no Python execution or external I/O. The writer and critic must still
+check units, statistical assumptions and proposed corrections. The OpenAI
+runtime adapter honors the critic's per-request output setting independently
+of the writer model's default.
 Provider failures during research produce an explicit pause with continuation
 instructions. Incomplete streamed tool calls are discarded before execution.
 After the backend is healthy, send `Continue` in the same conversation: recover
