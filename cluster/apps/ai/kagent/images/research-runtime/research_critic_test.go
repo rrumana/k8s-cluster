@@ -27,8 +27,9 @@ func TestResearchSeparateCritic(t *testing.T) {
 			t.Fatal(err)
 		}
 		model := &researchCriticFixture{}
-		result, err := runResearchCritic(t.Context(), llmagent.Config{Model: model, Tools: []tool.Tool{read}}, map[string]any{"rendered_report": "Overgeneralized synthesis", "original_brief": "Compare real serving conditions"})
-		if err != nil || result.Verdict != "revise" || readCount != 1 || !model.sawReport || !model.sawCounterevidence || model.outputLimit != 16384 {
+		packet := map[string]any{"rendered_report": "Overgeneralized synthesis", "original_brief": "Compare real serving conditions", "review_instructions": "WRITER_WORKFLOW_ONLY: publish the report", "reading_review_instructions": "WRITER_WORKFLOW_ONLY: consult workspace files", "status": "WRITER_WORKFLOW_ONLY: preflight"}
+		result, err := runResearchCritic(t.Context(), llmagent.Config{Model: model, Tools: []tool.Tool{read}}, packet)
+		if err != nil || result.Verdict != "revise" || readCount != 1 || !model.sawReport || !model.sawCounterevidence || model.sawWriterWorkflow || model.outputLimit != 16384 || packet["status"] != "WRITER_WORKFLOW_ONLY: preflight" {
 			t.Fatalf("separate review did not inspect the report and counterevidence: %+v %v reads=%d", result, err, readCount)
 		}
 	})
@@ -73,6 +74,7 @@ type researchCriticFixture struct {
 	calls              int
 	sawReport          bool
 	sawCounterevidence bool
+	sawWriterWorkflow  bool
 	outputLimit        int32
 	failAfterRead      bool
 }
@@ -87,6 +89,7 @@ func (m *researchCriticFixture) GenerateContent(_ context.Context, req *adkmodel
 		for _, content := range req.Contents {
 			for _, part := range content.Parts {
 				m.sawReport = m.sawReport || strings.Contains(part.Text, "Overgeneralized synthesis")
+				m.sawWriterWorkflow = m.sawWriterWorkflow || strings.Contains(part.Text, "WRITER_WORKFLOW_ONLY")
 				m.sawCounterevidence = m.sawCounterevidence || (part.FunctionResponse != nil && strings.Contains(fmt.Sprint(part.FunctionResponse.Response), "contradicts"))
 			}
 		}

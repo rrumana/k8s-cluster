@@ -136,6 +136,8 @@ attempts. Review has a one-hour execution allowance; an interrupted or unfinishe
 review keeps publication blocked and can be retried from the saved draft. A published report is
 delivered from its saved artifact. Its evidence and reading appendices can be
 expanded in the admin UI.
+The critic uses the brief as acceptance criteria and receives its own review
+instructions. Its progress logs include tool names and per-generation token counts.
 The latest submitted draft is saved automatically at `research/latest-draft.json`,
 including submissions rejected for invalid arguments. It can be read to repair
 the call or resume review from the existing draft.

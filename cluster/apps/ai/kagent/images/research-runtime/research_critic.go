@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	adkagent "google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
+	adkmodel "google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/runner"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/tool"
@@ -37,6 +39,9 @@ Use the public reading and search tools to resolve consequential doubts. The pac
 includes the original brief and a ledger of retrieved documents. Follow missing
 conditions and conflicting evidence instead of relying on the writer's selections.
 Review general company, product and operational research just as carefully as papers.
+Use the original brief to judge the writer's scope and completeness. Your deliverable
+is the review verdict and findings. Check reading-history claims against the supplied
+protected ledger of passages actually received by the writer.
 Require material corrections for unsupported or misleading conclusions, omitted
 scope-changing conditions, unresolved contradictions or incomplete cited support.
 Do not demand irrelevant facts, exhaustive source reading, or stylistic preferences.
@@ -99,8 +104,16 @@ func runResearchCritic(ctx context.Context, config llmagent.Config, packet map[s
 	}()
 	criticConfig := llmagent.Config{Name: "research_critic", Model: config.Model, Instruction: researchCriticInstruction}
 	criticConfig.GenerateContentConfig = &genai.GenerateContentConfig{MaxOutputTokens: 16384}
-	criticConfig.AfterToolCallbacks = []llmagent.AfterToolCallback{func(_ adkagent.Context, _ tool.Tool, _, _ map[string]any, _ error) (map[string]any, error) {
+	criticConfig.AfterToolCallbacks = []llmagent.AfterToolCallback{func(ctx adkagent.Context, called tool.Tool, _, result map[string]any, err error) (map[string]any, error) {
 		toolCalls.Add(1)
+		logging.FromContext(ctx).InfoContext(ctx, "research critic tool", "tool", called.Name(), "failed", err != nil || result["isError"] == true)
+		return nil, nil
+	}}
+	criticConfig.AfterModelCallbacks = []llmagent.AfterModelCallback{func(ctx adkagent.Context, response *adkmodel.LLMResponse, _ error) (*adkmodel.LLMResponse, error) {
+		if response != nil && !response.Partial && response.UsageMetadata != nil {
+			usage := response.UsageMetadata
+			logging.FromContext(ctx).InfoContext(ctx, "research critic generation", "prompt_tokens", usage.PromptTokenCount, "output_tokens", usage.CandidatesTokenCount, "finish_reason", response.FinishReason)
+		}
 		return nil, nil
 	}}
 	if config.GenerateContentConfig != nil {
@@ -129,7 +142,11 @@ func runResearchCritic(ctx context.Context, config llmagent.Config, packet map[s
 	if err != nil {
 		return researchCriticResult{}, err
 	}
-	encoded, err := json.Marshal(packet)
+	reviewPacket := maps.Clone(packet)
+	delete(reviewPacket, "review_instructions")
+	delete(reviewPacket, "reading_review_instructions")
+	delete(reviewPacket, "status")
+	encoded, err := json.Marshal(reviewPacket)
 	if err != nil {
 		return researchCriticResult{}, err
 	}
