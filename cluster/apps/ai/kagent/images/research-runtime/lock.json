@@ -12,7 +12,7 @@
     "models/stream_recovery_test.go": "5b64d5b997a23d5cea6e7e84d4e31dc9076a132167c6b61e7313a678db62e723",
     "research_compaction_test.go": "e34fa1a20a3740b2449ce0899e0ddb20b44cc318b3408cc8f77dd4b8a0b3f1e5",
     "research_critic.go": "d391804b129a8f8ec956e76a190871cf23f6764f382f5ef2c0bd67d139423e6c",
-    "research_critic_test.go": "7f15a649ad6b335d18873cbe3a0b85a16dbf5f4dd0fac705c0bfbddbc95ba6b0",
+    "research_critic_test.go": "bcb5216d66bfd7a51679b36c2a2a058d1fdbd3b6e303f1bdbb71b260ea86182a",
     "research_environment.go": "6ef46c8c21438acb7d2535b11f4352ea7e05d8a57d8edc915d7558325ed5c638",
     "research_gate.go": "8ccf3456ed3b58d370ed95845827c5f61adcd28a25268f76701138e6fc75b3f0",
     "research_gate_test.go": "177290d8e0c885ad439d565f412c6a164f75b775a77ffde04a01c098183f219a",

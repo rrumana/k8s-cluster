@@ -39,7 +39,7 @@ func TestResearchSeparateCritic(t *testing.T) {
 		for _, stored := range []string{"", `{"verdict":"revise","findings":[]}`} {
 			ctx.state[researchCriticKey+packet] = stored
 			result, err := researchTestAfterTool(t, ctx, researchTestTool("validate_research_report"), nil, map[string]any{"valid": true, "review_packet_id": packet}, nil)
-			if err != nil || result["isError"] != true || ctx.state[researchApprovedKey] != nil {
+			if err != nil || result["isError"] != true || !strings.Contains(fmt.Sprint(result["error"]), "separate research critic") || ctx.state[researchApprovedKey] != nil {
 				t.Fatalf("critic rejection did not block publication: %v %v", result, err)
 			}
 		}
