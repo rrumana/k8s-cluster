@@ -209,10 +209,10 @@ index 77c8238..25150a0 100644
      input: {
 diff --git a/ui/src/components/chat/MarkdownMessage.test.tsx b/ui/src/components/chat/MarkdownMessage.test.tsx
 new file mode 100644
-index 0000000..1a40e29
+index 0000000..0b922e6
 --- /dev/null
 +++ b/ui/src/components/chat/MarkdownMessage.test.tsx
-@@ -0,0 +1,18 @@
+@@ -0,0 +1,26 @@
 +import { render, screen } from "@testing-library/react";
 +import { ThemeProvider } from "@emotion/react";
 +import { describe, expect, it } from "vitest";
@@ -226,52 +226,79 @@ index 0000000..1a40e29
 +    </ThemeProvider>);
 +    expect(screen.getByText("Evidence and qualifications").tagName).toBe("SUMMARY");
 +    expect(container.querySelector("details")).not.toHaveAttribute("open");
-+    expect(container.querySelector("#claim-c1")).toHaveTextContent("Evidence c1");
++    const link = screen.getByRole("link", { name: "c1" });
++    expect(document.getElementById(link.getAttribute("href")!.slice(1))).toHaveTextContent("Evidence c1");
 +    expect(screen.getByRole("link", { name: "c1" })).not.toHaveAttribute("target");
 +    expect(container.querySelector("img")).toBeNull();
 +  });
++  it("keeps citation targets distinct across report versions", () => {
++    const report = "[claim](#claim-c1)\n\n### Evidence c1";
++    render(<ThemeProvider theme={themeFor("dark")}><MarkdownMessage>{report}</MarkdownMessage><MarkdownMessage>{report}</MarkdownMessage></ThemeProvider>);
++    const links = screen.getAllByRole("link", { name: "claim" });
++    expect(links[0].getAttribute("href")).not.toBe(links[1].getAttribute("href"));
++    for (const link of links) expect(document.getElementById(link.getAttribute("href")!.slice(1))).toHaveTextContent("Evidence c1");
++  });
 +});
 diff --git a/ui/src/components/chat/MarkdownMessage.tsx b/ui/src/components/chat/MarkdownMessage.tsx
-index 9752c10..6fccabe 100644
+index 9752c10..feb66a4 100644
 --- a/ui/src/components/chat/MarkdownMessage.tsx
 +++ b/ui/src/components/chat/MarkdownMessage.tsx
-@@ -22,13 +22,20 @@ import { MermaidDiagram } from "./MermaidDiagram";
+@@ -1,4 +1,5 @@
+ import ReactMarkdown from "react-markdown";
++import { useId } from "react";
+ import type { Components } from "react-markdown";
+ import remarkGfm from "remark-gfm";
+ import remarkBreaks from "remark-breaks";
+@@ -22,14 +23,6 @@ import { MermaidDiagram } from "./MermaidDiagram";
  const REMARK_PLUGINS = [remarkGfm, remarkBreaks];
  
  const COMPONENTS: Components = {
-+  h3(props) {
-+    const { node, children, ...headingProps } = props;
-+    void node;
-+    const text = Array.isArray(children) ? children.join("") : String(children);
-+    const claim = /^Evidence ([a-zA-Z0-9_-]+)$/.exec(text);
-+    return <h3 {...headingProps} id={claim ? `claim-${claim[1]}` : undefined}>{children}</h3>;
-+  },
-   a(props) {
-     const { node, ...anchorProps } = props;
-     // `node` is react-markdown's AST handle, not a DOM attribute — keep it off the
-     // anchor. Links open away from the app, and `noopener` cuts `window.opener` so
-     // the opened page cannot navigate this one.
-     void node;
+-  a(props) {
+-    const { node, ...anchorProps } = props;
+-    // `node` is react-markdown's AST handle, not a DOM attribute — keep it off the
+-    // anchor. Links open away from the app, and `noopener` cuts `window.opener` so
+-    // the opened page cannot navigate this one.
+-    void node;
 -    return <a {...anchorProps} target="_blank" rel="noopener noreferrer" />;
-+    return <a {...anchorProps} target={anchorProps.href?.startsWith("#") ? undefined : "_blank"} rel="noopener noreferrer" />;
-   },
+-  },
    pre(props) {
      const { node, children } = props;
-@@ -65,11 +72,20 @@ const COMPONENTS: Components = {
+     // A fenced block whose only child is a `code` tagged `language-mermaid` is a
+@@ -65,11 +58,40 @@ const COMPONENTS: Components = {
   */
  export function MarkdownMessage({ children }: { children: string }) {
    const theme = useTheme();
++  const reportId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
++  // A conversation can retain several report versions with the same claim IDs.
++  // Keep a citation's target inside the message that contains that citation.
++  const components: Components = {
++    ...COMPONENTS,
++    h3(props) {
++      const { node, children: heading, ...headingProps } = props;
++      void node;
++      const text = Array.isArray(heading) ? heading.join("") : String(heading);
++      const claim = /^Evidence ([a-zA-Z0-9_-]+)$/.exec(text);
++      return <h3 {...headingProps} id={claim ? `${reportId}-claim-${claim[1]}` : undefined}>{heading}</h3>;
++    },
++    a(props) {
++      const { node, ...anchorProps } = props;
++      void node;
++      const href = anchorProps.href?.startsWith("#claim-")
++        ? `#${reportId}-${anchorProps.href.slice(1)}` : anchorProps.href;
++      return <a {...anchorProps} href={href} target={href?.startsWith("#") ? undefined : "_blank"} rel="noopener noreferrer" />;
++    },
++  };
 +  // Recognize only the renderer's two exact appendix wrappers. Their contents
 +  // still pass through ReactMarkdown; arbitrary source HTML remains inert text.
 +  const appendix = /\n<details>\n<summary>(Evidence and qualifications|Sources and reading coverage|Session reading inventory)<\/summary>\n([\s\S]*?)\n<\/details>/g;
 +  const parts: React.ReactNode[] = [];
 +  let offset = 0;
 +  for (const match of children.matchAll(appendix)) {
-+    parts.push(<ReactMarkdown key={`text-${offset}`} remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>{children.slice(offset, match.index)}</ReactMarkdown>);
-+    parts.push(<details key={`appendix-${match.index}`}><summary>{match[1]}</summary><ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>{match[2]}</ReactMarkdown></details>);
++    parts.push(<ReactMarkdown key={`text-${offset}`} remarkPlugins={REMARK_PLUGINS} components={components}>{children.slice(offset, match.index)}</ReactMarkdown>);
++    parts.push(<details key={`appendix-${match.index}`}><summary>{match[1]}</summary><ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components}>{match[2]}</ReactMarkdown></details>);
 +    offset = match.index! + match[0].length;
 +  }
-+  parts.push(<ReactMarkdown key={`tail-${offset}`} remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>{children.slice(offset)}</ReactMarkdown>);
++  parts.push(<ReactMarkdown key={`tail-${offset}`} remarkPlugins={REMARK_PLUGINS} components={components}>{children.slice(offset)}</ReactMarkdown>);
    return (
      <div css={markdownStyles(theme)}>
 -      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>
