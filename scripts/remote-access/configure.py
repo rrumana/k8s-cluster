@@ -30,7 +30,7 @@ def main():
         "apiVersion": "v1", "kind": "Config",
         "clusters": [{"name": "homelab-sso", "cluster": {"server": "https://kube.rcrumana.xyz"}}],
         "users": [{"name": "homelab-sso", "user": {"exec": {
-            "apiVersion": "client.authentication.k8s.io/v1beta1", "command": str(plugin),
+            "apiVersion": "client.authentication.k8s.io/v1", "command": str(plugin),
             "args": ["k8s", "exec-credential", "https://kube.rcrumana.xyz"],
             "interactiveMode": "IfAvailable", "provideClusterInfo": True,
         }}}],
