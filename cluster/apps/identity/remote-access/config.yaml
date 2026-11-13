@@ -7,7 +7,7 @@ idp_provider_url: https://auth.rcrumana.xyz/application/o/pomerium/
 idp_client_id: pomerium
 idp_client_secret_file: /credentials/idpClientSecret
 # Deliberately omit groups: Kubernetes impersonation is pinned to one user.
-idp_scopes: [openid, profile, email, homelab-admin]
+idp_scopes: [openid, profile, email, offline_access, homelab-admin]
 shared_secret_file: /credentials/sharedSecret
 cookie_secret_file: /credentials/cookieSecret
 # Pomerium derives a PKCE cookie scoped to /oauth2/callback from this name.

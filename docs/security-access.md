@@ -161,6 +161,8 @@ root ownership; OpenSSH's StrictModes rejects a symlink into the Nix store.
 The client pins the gateway host key. Keep Headscale and LAN recovery while the
 pilot is verified; this single gateway depends on Kubernetes, storage and Authentik.
 Sessions and SSH client bindings use persistent file storage. Key rotation requires
+The provider requests `offline_access` and grants refresh tokens for the eight-hour
+session window; short-lived IdP access tokens can renew without another login.
 rolling the gateway after ESO refreshes its Secret and updating host/client public
 keys where applicable. Seed keys with `scripts/seed-remote-access-secrets.py`;
 the script preserves existing keys and exports only public keys to source.

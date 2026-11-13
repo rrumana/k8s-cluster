@@ -33,6 +33,10 @@ class RemoteAccessContracts(unittest.TestCase):
         self.assertEqual(role["rules"], [{"apiGroups": [""], "resources": ["users"], "resourceNames": ["ryan.rumana+admin@gmail.com"], "verbs": ["impersonate"]}])
         config = yaml.safe_load((ROOT / "cluster/apps/identity/remote-access/config.yaml").read_text())
         self.assertNotIn("groups", config["idp_scopes"])
+        self.assertIn("offline_access", config["idp_scopes"])
+        _, entries = blueprint_entries()
+        provider = next(x for x in entries if x.get("id") == "pomerium-provider")
+        self.assertIn("scope-offline_access", repr(provider["attrs"]["property_mappings"]))
         # The derived PKCE cookie has Path=/oauth2/callback, so __Host- is invalid.
         self.assertTrue(config["cookie_name"].startswith("__Secure-"))
         for route in config["routes"]:
