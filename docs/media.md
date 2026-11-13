@@ -216,6 +216,15 @@ trees and `encoding.xml.pre-eva`, and marks the import complete only after all
 copies succeed. Later starts preserve the shared copies. The existing database
 stays on its original exclusive claim.
 
+Jellyfin sets `DOTNET_USE_POLLING_FILE_WATCHER=1` for .NET configuration-file
+providers. Their default recursive `/config` watchers otherwise include the
+shared metadata mount and pin thousands of CephFS directory capabilities even
+while idle, causing `MDS_CLIENT_RECALL`. Polling retains configuration reloads;
+Jellyfin's separate native media-library watchers remain enabled. Preserve this
+setting in the production and isolated validation servers. Verify watcher counts,
+client capability release and MDS health when changing these mounts or upgrading
+the runtime; increasing MDS cache memory does not release watched inodes.
+
 Qualification helpers live under [scripts/media/eva](../scripts/media/eva).
 The private `jellyfin-eva-validation` Deployment is scaled to zero; it uses a
 disposable database and has no ingress. Do not enable it alongside the live

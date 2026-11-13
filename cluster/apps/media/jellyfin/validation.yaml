@@ -47,6 +47,7 @@ spec:
             - {name: FFMPEG_PATH, value: /opt/eva/bin/ffmpeg}
             - {name: RFFMPEG_CONFIG, value: /transport/rffmpeg.yml}
             - {name: TMPDIR, value: /cache/tmp}
+            - {name: DOTNET_USE_POLLING_FILE_WATCHER, value: "1"}
           ports: [{name: http, containerPort: 8096}]
           resources:
             requests: {cpu: 250m, memory: 1Gi}

@@ -116,6 +116,10 @@ spec:
             - {name: FFMPEG_PATH, value: /opt/eva/bin/ffmpeg}
             - {name: RFFMPEG_CONFIG, value: /transport/rffmpeg.yml}
             - {name: TMPDIR, value: /cache/tmp}
+            # PhysicalFileProvider otherwise recursively watches /config,
+            # including shared metadata, pinning CephFS directory capabilities.
+            # Poll configuration files; native media-library watchers stay active.
+            - {name: DOTNET_USE_POLLING_FILE_WATCHER, value: "1"}
           ports:
             - name: http
               containerPort: 8096
