@@ -135,7 +135,11 @@ The runtime archives returned source passages and maintains a protected reading
 ledger under `research/`. The ordered owner instructions, including later
 corrections, are retained in native state and mirrored at `research/brief.json`.
 Both the original question and subsequent instructions reach the critic, and
-review approvals are bound to that instruction history as well as the draft. Publication requires citation validation and approval
+review approvals are bound to that instruction history as well as the draft.
+A runner plugin commits the ordered instructions before model execution. On a
+new invocation it reconciles actual user events, so a correction survives even
+if its canceled generation never committed model-callback state. This path is
+verified against the actual actor-local SQLite service. Model-generated compaction records are excluded from that history. Publication requires citation validation and approval
 of the exact draft by a critic running in a separate context. The critic can
 search and read public sources and checks the entire rendered report, including
 its conclusions and qualifications. Blocking findings require revision; a

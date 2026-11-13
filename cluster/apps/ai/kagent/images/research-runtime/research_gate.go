@@ -276,7 +276,7 @@ func researchBeforeModel(ctx adkagent.Context, req *adkmodel.LLMRequest) (*adkmo
 }
 
 func researchBeforeModelInWorkspace(ctx adkagent.Context, req *adkmodel.LLMRequest, workspace string) (*adkmodel.LLMResponse, error) {
-	if err := researchRecordBrief(ctx, workspace); err != nil {
+	if err := researchProjectBrief(ctx, workspace); err != nil {
 		return nil, err
 	}
 	if err := saveResearchLedger(ctx, workspace); err != nil {

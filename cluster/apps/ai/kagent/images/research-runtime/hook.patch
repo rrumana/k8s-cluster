@@ -24,7 +24,7 @@ index 0ed842c..fb12d6c 100644
 +		summarizer = observeResearchCompaction(summarizer)
 +	}
  	cfg.Summarizer = summarizer
- 
+
  	log.InfoContext(ctx, "context compaction enabled",
 @@ -122,11 +125,15 @@ func compactionSummarizer(ctx context.Context, settings *configv1.ADKCompression
  	if err != nil {
@@ -43,3 +43,56 @@ index 0ed842c..fb12d6c 100644
  	})
  	if err != nil {
  		return nil, fmt.Errorf("invalid context compaction summarizer: %w", err)
+diff --git a/go/adk/pkg/runner/adapter.go b/go/adk/pkg/runner/adapter.go
+index 6dc8d33..b32bd44 100644
+--- a/go/adk/pkg/runner/adapter.go
++++ b/go/adk/pkg/runner/adapter.go
+@@ -82,6 +82,14 @@ func CreateRunnerConfig(
+ 	}
+
+ 	var adkPlugins []*adkplugin.Plugin
++	briefPlugin, err := agent.ResearchBriefPlugin(adkSessionService)
++	if err != nil {
++		return runner.Config{}, fmt.Errorf("failed to create research instruction plugin: %w", err)
++	}
++	if briefPlugin != nil {
++		adkPlugins = append(adkPlugins, briefPlugin)
++	}
++
+ 	if stsPlugin != nil {
+ 		p, err := stsPlugin.ADKPlugin()
+ 		if err != nil {
+diff --git a/go/adk/pkg/runner/research_brief_plugin_test.go b/go/adk/pkg/runner/research_brief_plugin_test.go
+new file mode 100644
+index 0000000..b078ab0
+--- /dev/null
++++ b/go/adk/pkg/runner/research_brief_plugin_test.go
+@@ -0,0 +1,28 @@
++package runner
++
++import (
++	"testing"
++
++	"google.golang.org/adk/v2/session"
++
++	configv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/config/v1"
++)
++
++func TestResearchBriefPluginWiring(t *testing.T) {
++	t.Run("Given a research runtime, when its runner is built, assert that owner instructions are captured before a model can be canceled", func(t *testing.T) {
++		t.Setenv("KAGENT_RESEARCH_REPORT_GATE", "true")
++		cfg, err := CreateRunnerConfig(t.Context(), &configv1.ADKConfig{Agent: &configv1.ADKAgentConfig{Description: "Research fixture", Instruction: "Assess public sources", Model: &configv1.ADKModelConfig{Model: "fixture", Provider: &configv1.ADKModelConfig_Openai{Openai: &configv1.ADKOpenAI{BaseUrl: "http://127.0.0.1:1/v1"}}}}}, session.InMemoryService(), "research-fixture", nil, nil)
++		if err != nil {
++			t.Fatal(err)
++		}
++		found := false
++		for _, p := range cfg.PluginConfig.Plugins {
++			if p.Name() == "research_owner_instructions" && p.BeforeRunCallback() != nil {
++				found = true
++			}
++		}
++		if !found {
++			t.Fatal("native runner did not install durable owner-instruction capture")
++		}
++	})
++}

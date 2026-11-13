@@ -24,5 +24,5 @@ chmod -R u+w "$build_root/adk"
   git apply "$repo_root/cluster/apps/ai/kagent/images/research-runtime/adk-compaction.patch"
 )
 GOTOOLCHAIN=go1.27.3 go mod edit -replace google.golang.org/adk/v2=../../adk
-GOTOOLCHAIN=go1.27.3 go test ./adk/pkg/agent ./adk/pkg/models -run 'TestResearch|TestCompaction' -count=1
+GOTOOLCHAIN=go1.27.3 go test ./adk/pkg/agent ./adk/pkg/runner ./adk/pkg/models -run 'TestResearch|TestCompaction' -count=1
 CGO_ENABLED=0 GOTOOLCHAIN=go1.27.3 go build -trimpath -o "$build_root/research-runtime" ./adk/cmd

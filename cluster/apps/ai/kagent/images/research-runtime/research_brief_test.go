@@ -13,6 +13,7 @@ import (
 	adkagent "google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
 	adkmodel "google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/plugin"
 	"google.golang.org/adk/v2/runner"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
@@ -35,17 +36,21 @@ func TestResearchBriefRetainsClarifications(t *testing.T) {
 			t.Fatal(err)
 		}
 		workspace := t.TempDir()
+		briefPlugin, err := researchBriefPlugin(sessions)
+		if err != nil {
+			t.Fatal(err)
+		}
 		original := []string{"Compare public storage products", "Prefer a custom solution", "Correct the typical load to 500 W; 1200 W is peak"}
 		var previousKey string
 		for _, message := range original {
 			agent, err := llmagent.New(llmagent.Config{Name: "writer", Model: briefReplyModel{}, BeforeModelCallbacks: []llmagent.BeforeModelCallback{func(ctx adkagent.Context, req *adkmodel.LLMRequest) (*adkmodel.LLMResponse, error) {
-				return nil, researchRecordBrief(ctx, workspace)
+				return nil, researchProjectBrief(ctx, workspace)
 			}}})
 			if err != nil {
 				t.Fatal(err)
 			}
 			// Rebuilding the runner models resumption from the durable session store.
-			r, err := runner.New(runner.Config{AppName: "brief-test", Agent: agent, SessionService: sessions})
+			r, err := runner.New(runner.Config{AppName: "brief-test", Agent: agent, SessionService: sessions, PluginConfig: runner.PluginConfig{Plugins: []*plugin.Plugin{briefPlugin}}})
 			if err != nil {
 				t.Fatal(err)
 			}
