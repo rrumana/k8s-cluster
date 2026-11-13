@@ -142,6 +142,9 @@ A passing review hands the approved draft to citation validation and publication
 the writer revises it when new evidence identifies a material issue.
 The full review retains advisory notes for audit; only blocking findings are fed
 back as correction requests, so optional polish does not restart a passed review.
+Cited sources are automatically included in the reading inventory. Explicitly
+selecting those same sources preserves review identity; adding uncited sources
+requires a new review.
 The latest submitted draft is saved automatically at `research/latest-draft.json`,
 including submissions rejected for invalid arguments. It can be read to repair
 the call or resume review from the existing draft.

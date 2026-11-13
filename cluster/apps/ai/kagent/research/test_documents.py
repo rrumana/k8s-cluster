@@ -83,6 +83,23 @@ class EvidenceWorkflow(unittest.TestCase):
         self.report['claims'][0]['caveat']=''
         self.assertEqual(plain,reports.review_fingerprint(self.report))
 
+    def test_explicitly_selecting_an_already_cited_document_preserves_approval_identity(self):
+        prepared=reports.prepare_research_review(self.report)
+        publication=copy.deepcopy(self.report)
+        publication['reading_documents']=[self.doc['document_id']]
+        result=reports.validate_report(publication)
+        self.assertEqual(prepared['review_packet_id'],result['review_packet_id'])
+        self.assertEqual(prepared['rendered_report'],result['markdown'])
+        self.assertEqual(reports.review_fingerprint(publication),result['review_packet_id'])
+
+    def test_adding_an_uncited_document_to_the_inventory_requires_a_new_review(self):
+        prepared=reports.prepare_research_review(self.report)
+        with patch.object(documents,'fetch',return_value={'url':'https://example.com/additional','body':COMPANY,'content_type':'text/html'}):
+            additional=documents.open_document('https://example.com/additional')
+        publication=copy.deepcopy(self.report)
+        publication['reading_documents']=[additional['document_id']]
+        self.assertNotEqual(prepared['review_packet_id'],reports.validate_report(publication)['review_packet_id'])
+
     def test_general_product_report_has_primary_citation_and_exact_coverage(self):
         result=reports.validate_report(self.report)
         self.assertIn('(https://example.com/product)',result['markdown'])

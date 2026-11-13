@@ -194,19 +194,26 @@ def validate_report(report):
     if sources:
         lines+=['','Coverage records cited passages returned by the tools. Validation checks references, quotations and counts; claim support remains a model review.','','</details>']
     markdown='\n'.join(lines)+'\n'
-    return {'valid':True,'markdown':markdown,'report_sha256':documents.digest(markdown),'review_packet_id':review_fingerprint(report),'used_passage_ids':sorted(cited_passages),
+    return {'valid':True,'markdown':markdown,'report_sha256':documents.digest(markdown),'review_packet_id':review_fingerprint(report,sources),'used_passage_ids':sorted(cited_passages),
             'evidence_records':resolved_evidence,'claim_count':len(by_id),'source_count':len(sources),'selected_count':len(selected),'coverage':coverage,
             'validation':'structural checks passed; semantic review is model-supplied, not an independent verifier'}
 
 
-def review_fingerprint(report):
+def review_fingerprint(report,cited_documents=None):
     def normalized(value):
         if isinstance(value,dict):
             return {k:normalized(v) for k,v in value.items() if v not in (None,'',[],{})}
         if isinstance(value,list):
             return [normalized(v) for v in value]
         return value
-    return documents.digest(json.dumps(normalized({k:v for k,v in report.items() if k!='review'}),sort_keys=True,separators=(',',':'),ensure_ascii=False))
+    if cited_documents is None:
+        cited_documents={documents.passage(ref['passage_id'])[0]['document_id']
+                         for claim in report.get('claims',[]) for ref in claim.get('evidence',[])}
+    canonical={k:v for k,v in report.items() if k!='review'}
+    # The native reading inventory always includes cited documents. Explicitly
+    # selecting the same documents does not change what the critic reviewed.
+    canonical['reading_documents']=sorted(set(report.get('reading_documents',[]))|set(cited_documents))
+    return documents.digest(json.dumps(normalized(canonical),sort_keys=True,separators=(',',':'),ensure_ascii=False))
 
 
 def prepare_research_review(report):
