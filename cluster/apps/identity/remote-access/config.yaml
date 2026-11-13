@@ -29,6 +29,7 @@ routes:
     to: https://kubernetes.default.svc
     tls_custom_ca_file: /kubernetes/ca.crt
     kubernetes_service_account_token_file: /kubernetes/token
+    pass_identity_headers: true
     allow_websockets: true
     allow_spdy: true
     timeout: 8h
