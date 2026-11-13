@@ -66,7 +66,7 @@ class EvidenceWorkflow(unittest.TestCase):
         draft=copy.deepcopy(self.report);draft.pop('review')
         packet=reports.prepare_research_review(draft)
         self.assertEqual(packet['review_packet_id'],reports.validate_report(self.report)['review_packet_id'])
-        self.assertIn('uncached requests',packet['claims_to_review'][0]['evidence'][0]['surrounding_source_text'])
+        self.assertIn('uncached requests',packet['passages_to_review'][packet['claims_to_review'][0]['evidence'][0]['passage_id']]['surrounding_source_text'])
         revised=copy.deepcopy(self.report);revised['claims'][0]['statement']='A changed claim'
         self.assertNotEqual(packet['review_packet_id'],reports.validate_report(revised)['review_packet_id'])
 
@@ -118,6 +118,25 @@ class EvidenceWorkflow(unittest.TestCase):
         publication=copy.deepcopy(self.report)
         publication['reading_documents']=[additional['document_id']]
         self.assertNotEqual(prepared['review_packet_id'],reports.validate_report(publication)['review_packet_id'])
+
+    def test_review_packet_deduplicates_passages_without_changing_the_report(self):
+        draft=copy.deepcopy(self.report)
+        first=draft['claims'][0]
+        draft['claims']=[dict(first,id='C'+str(i)) for i in range(20)]
+        draft['sections'][0]['claim_ids']=[c['id'] for c in draft['claims']]
+        draft['review']=[{'claim_id':c['id'],'verdict':'supported','reason':'Verified source wording'} for c in draft['claims']]
+        prepared=reports.prepare_research_review(draft)
+        checked=reports.validate_report(draft)
+        self.assertEqual(prepared['rendered_report'],checked['markdown'])
+        self.assertEqual(prepared['review_packet_id'],checked['review_packet_id'])
+        self.assertEqual(len(prepared['claims_to_review']),20)
+        self.assertEqual(len(prepared['passages_to_review']),1)
+        for claim in prepared['claims_to_review']:
+            for ref in claim['evidence']:
+                context=prepared['passages_to_review'][ref['passage_id']]
+                self.assertIn(documents.compact(ref['quote']),context['surrounding_source_text'])
+                self.assertEqual(context['source_url'],'https://example.com/product')
+        self.assertNotIn('sections_to_review',prepared)
 
     def test_general_product_report_has_primary_citation_and_exact_coverage(self):
         result=reports.validate_report(self.report)

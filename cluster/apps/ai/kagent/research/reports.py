@@ -225,18 +225,34 @@ def prepare_research_review(report):
     draft={**report,'review':[{'claim_id':c.get('id'),'verdict':'supported','reason':'Structural preflight only; semantic review is pending.'} for c in report['claims'] if isinstance(c,dict)]}
     checked=validate_report(draft)
     packet=[]
+    passages={}
+    contexts={}
     for claim in report['claims']:
         evidence=[]
         records=[r for r in checked['evidence_records'] if r['claim_id']==claim['id']]
         for ref in records:
-            document,text,start,end=documents.passage(ref['passage_id'])
-            flattened=documents.compact(text);quoted=documents.compact(ref['quote'])
+            pid=ref['passage_id']
+            if pid not in passages:
+                document,text,start,end=documents.passage(pid)
+                passages[pid]={'source_url':document['source_url'], 'locator':{'start':start,'end':end},
+                               'content_sha256':document['content_sha256'],
+                               'extraction_quality':document.get('extraction','unspecified')}
+                contexts[pid]={'text':documents.compact(text),'ranges':[]}
+            flattened=contexts[pid]['text'];quoted=documents.compact(ref['quote'])
             position=flattened.find(quoted)
-            context=flattened[max(0,position-1200):position+len(quoted)+1200]
-            evidence.append({'passage_id':ref['passage_id'],'source_url':document['source_url'],'quote':ref['quote'],
-                             'surrounding_source_text':context,'review_excerpt_whitespace_normalized':True,
-                             'locator':{'start':start,'end':end},'content_sha256':document['content_sha256'],'extraction_quality':document.get('extraction','unspecified')})
+            contexts[pid]['ranges'].append((max(0,position-1200),min(len(flattened),position+len(quoted)+1200)))
+            evidence.append({'passage_id':pid,'quote':ref['quote']})
         packet.append({'claim_id':claim['id'],'statement':claim['statement'],'kind':claim['kind'],'caveat':claim.get('caveat',''),'evidence':evidence})
-    return {'review_packet_id':checked['review_packet_id'],'rendered_report':checked['markdown'],'scope':report['scope'],'sections_to_review':report['sections'],'gaps_to_review':report.get('gaps',[]),'claims_to_review':packet,
-            'review_instructions':'Review each statement against its exact evidence. Check comparators, units, assumptions, omissions, contradictions and source independence. Preserve the precise scope of proofs and measurements. Qualify or remove unsupported wording. Submit per-claim verdicts and reasons through validate_research_report; a changed draft needs a fresh review packet.',
+    for pid,context in contexts.items():
+        merged=[]
+        for start,end in sorted(context['ranges']):
+            if merged and start<=merged[-1][1]:
+                merged[-1]=(merged[-1][0],max(merged[-1][1],end))
+            else:
+                merged.append((start,end))
+        passages[pid]['surrounding_source_text']='\n[Separate source excerpt]\n'.join(context['text'][start:end] for start,end in merged)
+        passages[pid]['review_excerpt_whitespace_normalized']=True
+    return {'review_packet_id':checked['review_packet_id'],'rendered_report':checked['markdown'],'scope':report['scope'],
+            'claims_to_review':packet,'passages_to_review':passages,'gaps_to_review':report.get('gaps',[]),
+            'review_instructions':'Review the complete rendered report. Match each claim and its exact quotations to passages_to_review by passage_id; source context is stored once per passage. Check comparators, units, assumptions, omissions, contradictions and source independence. Preserve the precise scope of proofs and measurements. Qualify or remove unsupported wording. Submit per-claim verdicts and reasons through validate_research_report; a changed draft needs a fresh review packet.',
             'status':'structural preflight passed; semantic review pending'}
