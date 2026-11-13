@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"iter"
@@ -20,11 +21,27 @@ func TestResearchSeparateCritic(t *testing.T) {
 	t.Run("Given a passing review, when its result reaches the writer, assert that the next step is publication and the status is complete", func(t *testing.T) {
 		ctx := newResearchTestContext()
 		packet := strings.Repeat("b", 64)
-		ctx.state[researchCriticKey+packet] = `{"verdict":"pass","findings":[]}`
+		stored := `{"verdict":"pass","findings":[{"severity":"advisory","location":"format","issue":"OPTIONAL_POLISH","evidence":"unchanged facts","next_action":"optional wording tweak"}]}`
+		ctx.state[researchCriticKey+packet] = stored
 		result, err := researchCriticCallback(llmagent.Config{})(ctx, researchTestTool("prepare_research_review"), nil, map[string]any{"review_packet_id": packet, "claims_to_review": []any{}, "status": "structural preflight passed; semantic review pending"}, nil)
 		payload := researchPayload(result)
 		if err != nil || payload["next_action"] != "validate_research_report" || !strings.Contains(fmt.Sprint(payload["status"]), "review passed") || strings.Contains(fmt.Sprint(payload["status"]), "pending") || ctx.state[researchApprovedKey] != nil {
 			t.Fatalf("passing review did not hand off to citation validation: %v %v", result, err)
+		}
+		feedback, _ := json.Marshal(payload["critic_review"])
+		if strings.Contains(string(feedback), "OPTIONAL_POLISH") || ctx.state[researchCriticKey+packet] != stored {
+			t.Fatal("optional polish leaked into the handoff or the full audit record was changed")
+		}
+	})
+	t.Run("Given blocking and advisory findings, when revision is requested, assert that the writer receives the material correction", func(t *testing.T) {
+		ctx := newResearchTestContext()
+		packet := strings.Repeat("e", 64)
+		stored := `{"verdict":"revise","findings":[{"severity":"blocking","location":"conclusion","issue":"MATERIAL_CORRECTION","evidence":"contradiction","next_action":"qualify the claim"},{"severity":"advisory","location":"format","issue":"OPTIONAL_POLISH","evidence":"unchanged facts","next_action":"optional wording tweak"}]}`
+		ctx.state[researchCriticKey+packet] = stored
+		result, err := researchCriticCallback(llmagent.Config{})(ctx, researchTestTool("prepare_research_review"), nil, map[string]any{"review_packet_id": packet, "claims_to_review": []any{}}, nil)
+		feedback, _ := json.Marshal(researchPayload(result)["critic_review"])
+		if err != nil || !strings.Contains(string(feedback), "MATERIAL_CORRECTION") || strings.Contains(string(feedback), "OPTIONAL_POLISH") || ctx.state[researchCriticKey+packet] != stored {
+			t.Fatalf("revision feedback did not preserve the blocker and full audit record: %s %v", feedback, err)
 		}
 	})
 	t.Run("Given a rendered report, when a separate critic checks another passage, assert that it can reject the synthesis", func(t *testing.T) {

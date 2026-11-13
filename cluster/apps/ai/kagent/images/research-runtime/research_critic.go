@@ -244,7 +244,14 @@ func researchCriticCallback(config llmagent.Config) llmagent.AfterToolCallback {
 			} else if err := json.Unmarshal([]byte(cached), &review); err != nil {
 				return nil, err
 			}
-			payload["critic_review"] = review
+			writerReview := review
+			writerReview.Findings = []researchCriticFinding{}
+			for _, finding := range review.Findings {
+				if finding.Severity == "blocking" {
+					writerReview.Findings = append(writerReview.Findings, finding)
+				}
+			}
+			payload["critic_review"] = writerReview
 			if review.Verdict != "pass" {
 				payload["status"] = "Revision required before publication. Address blocking findings and prepare the changed draft."
 			} else {
