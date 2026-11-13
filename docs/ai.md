@@ -134,6 +134,9 @@ matching quotation alone is insufficient. Review verdicts and their token/tool
 usage are saved under `research/review-<draft hash>.json`. A published report is
 delivered from its saved artifact. Its evidence and reading appendices can be
 expanded in the admin UI.
+The latest submitted draft is saved automatically at `research/latest-draft.json`,
+including submissions rejected for invalid arguments. It can be read to repair
+the call or resume review from the existing draft.
 
 Public research also has a local finite-arithmetic tool for probabilities,
 ratios and cost calculations. It evaluates a restricted numerical expression,

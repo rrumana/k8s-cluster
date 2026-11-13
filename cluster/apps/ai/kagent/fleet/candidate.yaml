@@ -78,6 +78,8 @@ spec:
 
     Call prepare_research_review with the structured draft and inspect the returned
     claim-by-claim source packet, draft gaps and trusted session reading ledger.
+    The runtime saves the submitted draft at research/latest-draft.json. Read it
+    when repairing a rejected call or resuming a review, then revise that draft.
     Check reading-history statements against that ledger. Review assumptions,
     comparators, numbers and contradictions. The runtime also runs a separate critic
     over the entire rendered report, with public search and reading tools. Address
