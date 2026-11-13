@@ -464,10 +464,6 @@ data:
               password: "{{HOMEPAGE_VAR_OPNSENSE_SECRET}}"
               wan: "{{HOMEPAGE_VAR_OPNSENSE_WAN}}"
               fields: ["cpu", "wanUpload", "wanDownload"]
-        - Infrastructure Vault:
-            icon: vault.png
-            href: https://secrets.rcrumana.xyz
-            description: Infrastructure secrets administration
         - Authentik:
             icon: authentik.png
             href: https://auth.rcrumana.xyz/if/admin/

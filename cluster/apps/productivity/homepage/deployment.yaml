@@ -18,7 +18,7 @@ spec:
   template:
     metadata:
       annotations:
-        homepage.rcrumana.xyz/config-revision: "2026-11-12-kuma-status-api"
+        homepage.rcrumana.xyz/config-revision: "2026-11-12-remove-vault-card"
         linkerd.io/inject: enabled
       labels:
         app: homepage
