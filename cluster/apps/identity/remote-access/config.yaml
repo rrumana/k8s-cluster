@@ -30,6 +30,7 @@ routes:
     prefix: /__homelab_identity_check
     to: http://127.0.0.1:8081
     kubernetes_service_account_token_file: /kubernetes/token
+    remove_request_headers: [Impersonate-Group]
     policy:
       - allow:
           and:
@@ -39,6 +40,9 @@ routes:
     to: https://kubernetes.default.svc
     tls_custom_ca_file: /kubernetes/ca.crt
     kubernetes_service_account_token_file: /kubernetes/token
+    # App membership groups are unrelated to Kubernetes RBAC. Send only the
+    # pinned owner user, even if the IdP returns groups outside requested scopes.
+    remove_request_headers: [Impersonate-Group]
     pass_identity_headers: true
     allow_websockets: true
     allow_spdy: true

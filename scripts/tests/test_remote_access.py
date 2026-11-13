@@ -40,6 +40,8 @@ class RemoteAccessContracts(unittest.TestCase):
             self.assertIn({"claim/homelab_owner_uuid": {"has": ADMIN_UUID}}, clauses)
             self.assertNotIn("allow_public_unauthenticated_access", route)
             self.assertNotIn("tls_skip_verify", route)
+            if "kubernetes_service_account_token_file" in route:
+                self.assertIn("Impersonate-Group", route["remove_request_headers"])
             if route["from"].startswith("ssh:"):
                 self.assertIn({"ssh_username": {"is": "rcrumana"}}, clauses)
         ingress = named(documents, "Ingress", "remote-admin")
