@@ -155,6 +155,11 @@ with no Python execution or external I/O. The writer and critic must still
 check units, statistical assumptions and proposed corrections. The OpenAI
 runtime adapter honors the critic's per-request output setting independently
 of the writer model's default.
+Compatible thinking responses retain `reasoning_content` in ADK thought parts
+and replay it with assistant messages across tool calls, separately from answer
+text. Writer and critic contexts compact at their token threshold while retaining
+recent tool reasoning; the critic's complete opening report packet stays in
+context. The critic uses a bounded tool-result journal for older history.
 Provider failures during research produce an explicit pause with continuation
 instructions. Incomplete streamed tool calls are discarded before execution.
 After the backend is healthy, send `Continue` in the same conversation: recover

@@ -16,6 +16,7 @@ import (
 	adkmodel "google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/runner"
 	"google.golang.org/adk/v2/session"
+	"google.golang.org/adk/v2/session/compaction"
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/genai"
 
@@ -138,7 +139,8 @@ func runResearchCritic(ctx context.Context, config llmagent.Config, packet map[s
 	if err != nil {
 		return researchCriticResult{}, err
 	}
-	r, err := runner.New(runner.Config{AppName: "research-critic", Agent: critic, SessionService: sessions})
+	r, err := runner.New(runner.Config{AppName: "research-critic", Agent: critic, SessionService: sessions,
+		Compaction: &compaction.Config{TokenThreshold: 96000, EventRetentionSize: 2, Summarizer: researchCriticJournal{}}})
 	if err != nil {
 		return researchCriticResult{}, err
 	}
