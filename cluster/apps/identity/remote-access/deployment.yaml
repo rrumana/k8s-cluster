@@ -15,6 +15,7 @@ spec:
         identity.rcrumana.xyz/credentials-revision: "2026-11-12-initial"
     spec:
       serviceAccountName: pomerium
+      imagePullSecrets: [{name: harbor-pull-creds}]
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
