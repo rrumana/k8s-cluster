@@ -41,6 +41,7 @@ resources:
   - cert-manager-extras-app.yaml
   - vault-app-replicated-app.yaml
   - vault-identity-app.yaml
+  - node-ssh-identity-app.yaml
   - external-secrets-app.yaml
   - external-secrets-extras-app.yaml
   - egress-qos-app.yaml

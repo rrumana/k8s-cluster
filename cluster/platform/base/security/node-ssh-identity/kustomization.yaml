@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: security
+resources:
+  - spark-1
+  - spark-2
+  - serviceaccount.yaml
+  - networkpolicy.yaml
+configMapGenerator:
+  - name: node-ssh-identity
+    files: [reconcile.py, user-ca.pub]
+    options:
+      disableNameSuffixHash: true
+      annotations: {argocd.argoproj.io/sync-wave: "-10"}
