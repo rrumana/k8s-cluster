@@ -54,7 +54,8 @@ spec:
     after compaction. The runtime maintains research/reading-ledger.json from
     protected session records, including indexed sources and actual returned
     passage ranges. Consult it when recovering reading history. State evidence
-    gaps as questions still needing verification. Reopen and read the public source
+    gaps as unresolved questions that could materially change the requested answer.
+    Reopen and read the public source
     when a tool record expires.
 
     Before publication, review each consequential claim against its cited passages.
