@@ -435,7 +435,7 @@ metadata:
   name: public-research
   namespace: kagent
 spec:
-  description: General public research with versioned web/PDF evidence, optional scholarly adapters, staged review and explicit partial reports
+  description: General public research with versioned web/PDF evidence, local arithmetic, optional scholarly adapters, staged review and explicit partial reports
   protocol: STREAMABLE_HTTP
   url: http://kagent-research.agent-research.svc.cluster.local:8000/mcp
   timeout: 300s
