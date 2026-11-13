@@ -145,6 +145,8 @@ back as correction requests, so optional polish does not restart a passed review
 Cited sources are automatically included in the reading inventory. Explicitly
 selecting those same sources preserves review identity; adding uncited sources
 requires a new review.
+Identity also uses resolved quotations, so equivalent quote references and outer
+quote whitespace preserve approval while changed quoted content requires review.
 The latest submitted draft is saved automatically at `research/latest-draft.json`,
 including submissions rejected for invalid arguments. It can be read to repair
 the call or resume review from the existing draft.

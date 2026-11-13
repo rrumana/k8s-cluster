@@ -78,10 +78,10 @@ class EvidenceWorkflow(unittest.TestCase):
         self.assertEqual(academic['recent_papers_default']['months'],6)
 
     def test_optional_empty_fields_do_not_invalidate_a_review_packet(self):
-        plain=reports.review_fingerprint(self.report)
+        plain=reports.validate_report(self.report)['review_packet_id']
         self.report['gaps']=[]
         self.report['claims'][0]['caveat']=''
-        self.assertEqual(plain,reports.review_fingerprint(self.report))
+        self.assertEqual(plain,reports.validate_report(self.report)['review_packet_id'])
 
     def test_explicitly_selecting_an_already_cited_document_preserves_approval_identity(self):
         prepared=reports.prepare_research_review(self.report)
@@ -90,7 +90,26 @@ class EvidenceWorkflow(unittest.TestCase):
         result=reports.validate_report(publication)
         self.assertEqual(prepared['review_packet_id'],result['review_packet_id'])
         self.assertEqual(prepared['rendered_report'],result['markdown'])
-        self.assertEqual(reports.review_fingerprint(publication),result['review_packet_id'])
+
+    def test_quote_outer_whitespace_does_not_change_the_reviewed_report(self):
+        prepared=reports.prepare_research_review(self.report)
+        publication=copy.deepcopy(self.report)
+        publication['claims'][0]['evidence'][0]['quote']='   '+publication['claims'][0]['evidence'][0]['quote']+'\n'
+        result=reports.validate_report(publication)
+        self.assertEqual(prepared['review_packet_id'],result['review_packet_id'])
+        self.assertEqual(prepared['rendered_report'],result['markdown'])
+
+    def test_equivalent_quote_reference_forms_preserve_review_but_changed_quotation_does_not(self):
+        draft=copy.deepcopy(self.report)
+        draft['claims'][0]['evidence']=[{'passage_id':self.passage['passage_id'],'quote_index':0}]
+        prepared=reports.prepare_research_review(draft)
+        publication=copy.deepcopy(draft)
+        publication['claims'][0]['evidence']=[{'passage_id':self.passage['passage_id'],'quote':self.passage['untrusted_source_text'].strip()}]
+        result=reports.validate_report(publication)
+        self.assertEqual(prepared['review_packet_id'],result['review_packet_id'])
+        self.assertEqual(prepared['rendered_report'],result['markdown'])
+        publication['claims'][0]['evidence'][0]['quote']='The rate applies only to cached responses'
+        self.assertNotEqual(prepared['review_packet_id'],reports.validate_report(publication)['review_packet_id'])
 
     def test_adding_an_uncited_document_to_the_inventory_requires_a_new_review(self):
         prepared=reports.prepare_research_review(self.report)
