@@ -10,7 +10,9 @@ idp_client_secret_file: /credentials/idpClientSecret
 idp_scopes: [openid, profile, email, homelab-admin]
 shared_secret_file: /credentials/sharedSecret
 cookie_secret_file: /credentials/cookieSecret
-cookie_name: __Host-homelab_pomerium
+# Pomerium derives a PKCE cookie scoped to /oauth2/callback from this name.
+# __Host- would make browsers reject it because that prefix requires Path=/.
+cookie_name: __Secure-homelab_pomerium
 cookie_expire: 8h
 cookie_http_only: true
 certificate_file: /tls/tls.crt

@@ -33,6 +33,8 @@ class RemoteAccessContracts(unittest.TestCase):
         self.assertEqual(role["rules"], [{"apiGroups": [""], "resources": ["users"], "resourceNames": ["ryan.rumana+admin@gmail.com"], "verbs": ["impersonate"]}])
         config = yaml.safe_load((ROOT / "cluster/apps/identity/remote-access/config.yaml").read_text())
         self.assertNotIn("groups", config["idp_scopes"])
+        # The derived PKCE cookie has Path=/oauth2/callback, so __Host- is invalid.
+        self.assertTrue(config["cookie_name"].startswith("__Secure-"))
         for route in config["routes"]:
             clauses = route["policy"][0]["allow"]["and"]
             self.assertIn({"claim/homelab_owner_uuid": {"has": ADMIN_UUID}}, clauses)
