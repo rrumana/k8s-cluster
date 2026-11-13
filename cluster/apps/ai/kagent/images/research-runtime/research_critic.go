@@ -61,6 +61,7 @@ type researchCriticResult struct {
 	InputTokens  int64                   `json:"input_tokens,omitempty"`
 	OutputTokens int64                   `json:"output_tokens,omitempty"`
 	ToolCalls    int                     `json:"tool_calls,omitempty"`
+	Failure      string                  `json:"failure,omitempty"`
 }
 
 // Toolsets can carry runtime authentication. Reuse them while exposing only
@@ -88,12 +89,16 @@ func researchCriticReadTool(name string) bool {
 	return name == "calculate" || name == "research_context" || (researchPublicTool(name) && name != "prepare_research_review" && name != "validate_research_report")
 }
 
-func runResearchCritic(ctx context.Context, config llmagent.Config, packet map[string]any) (researchCriticResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+func runResearchCritic(ctx context.Context, config llmagent.Config, packet map[string]any) (result researchCriticResult, resultErr error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Hour)
 	defer cancel()
+	var inputTokens, outputTokens int64
+	var toolCalls atomic.Int64
+	defer func() {
+		result.InputTokens, result.OutputTokens, result.ToolCalls = inputTokens, outputTokens, int(toolCalls.Load())
+	}()
 	criticConfig := llmagent.Config{Name: "research_critic", Model: config.Model, Instruction: researchCriticInstruction}
 	criticConfig.GenerateContentConfig = &genai.GenerateContentConfig{MaxOutputTokens: 16384}
-	var toolCalls atomic.Int64
 	criticConfig.AfterToolCallbacks = []llmagent.AfterToolCallback{func(_ adkagent.Context, _ tool.Tool, _, _ map[string]any, _ error) (map[string]any, error) {
 		toolCalls.Add(1)
 		return nil, nil
@@ -129,17 +134,16 @@ func runResearchCritic(ctx context.Context, config llmagent.Config, packet map[s
 		return researchCriticResult{}, err
 	}
 	var final string
-	var inputTokens, outputTokens int64
 	for event, err := range r.Run(ctx, "critic", created.Session.ID(), genai.NewContentFromText(string(encoded), genai.RoleUser), adkagent.RunConfig{}) {
 		if err != nil {
 			return researchCriticResult{}, fmt.Errorf("review research report: %w", err)
 		}
-		if event.ErrorCode != "" || event.FinishReason == genai.FinishReasonMaxTokens {
-			return researchCriticResult{}, fmt.Errorf("research critic did not finish its review")
-		}
 		if usage := event.UsageMetadata; usage != nil {
 			inputTokens += int64(usage.PromptTokenCount)
 			outputTokens += int64(usage.CandidatesTokenCount)
+		}
+		if event.ErrorCode != "" || event.FinishReason == genai.FinishReasonMaxTokens {
+			return researchCriticResult{}, fmt.Errorf("research critic did not finish its review")
 		}
 		if event.Content != nil && !event.Partial {
 			var text strings.Builder
@@ -153,9 +157,7 @@ func runResearchCritic(ctx context.Context, config llmagent.Config, packet map[s
 			}
 		}
 	}
-	result, err := parseResearchCritic(final)
-	result.InputTokens, result.OutputTokens, result.ToolCalls = inputTokens, outputTokens, int(toolCalls.Load())
-	return result, err
+	return parseResearchCritic(final)
 }
 
 func parseResearchCritic(text string) (researchCriticResult, error) {
@@ -199,12 +201,12 @@ func researchCriticCallback(config llmagent.Config) llmagent.AfterToolCallback {
 			cached := researchState(ctx, researchCriticKey+packetID)
 			if cached == "" {
 				started := time.Now()
-				var err error
-				review, err = runResearchCritic(ctx, config, payload)
-				logging.FromContext(ctx).InfoContext(ctx, "research critic", "duration_ms", time.Since(started).Milliseconds(), "failed", err != nil, "verdict", review.Verdict)
-				if err != nil {
-					return map[string]any{"isError": true, "error": "The separate research review did not complete; the draft remains unpublished. Retry this review from saved evidence.", "detail": err.Error()}, nil
+				var reviewErr error
+				review, reviewErr = runResearchCritic(ctx, config, payload)
+				if reviewErr != nil {
+					review.Verdict, review.Failure = "incomplete", reviewErr.Error()
 				}
+				logging.FromContext(ctx).InfoContext(ctx, "research critic", "duration_ms", time.Since(started).Milliseconds(), "failed", reviewErr != nil, "verdict", review.Verdict, "input_tokens", review.InputTokens, "output_tokens", review.OutputTokens, "tool_calls", review.ToolCalls)
 				encoded, err := json.Marshal(review)
 				if err != nil {
 					return nil, err
@@ -215,6 +217,9 @@ func researchCriticCallback(config llmagent.Config) llmagent.AfterToolCallback {
 				}
 				if err := writeResearchArtifact(filepath.Join(directory, "review-"+packetID+".json"), encoded); err != nil {
 					return nil, err
+				}
+				if reviewErr != nil {
+					return map[string]any{"isError": true, "error": "The separate research review did not complete; the draft remains unpublished. Retry this review from saved evidence.", "detail": reviewErr.Error(), "critic_review": review, "review_path": "research/review-" + packetID + ".json"}, nil
 				}
 				if err := ctx.State().Set(researchCriticKey+packetID, string(encoded)); err != nil {
 					return nil, err

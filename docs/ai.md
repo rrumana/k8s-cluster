@@ -131,7 +131,9 @@ of the exact draft by a critic running in a separate context. The critic can
 search and read public sources and checks the entire rendered report, including
 its conclusions and qualifications. Blocking findings require revision; a
 matching quotation alone is insufficient. Review verdicts and their token/tool
-usage are saved under `research/review-<draft hash>.json`. A published report is
+usage are saved under `research/review-<draft hash>.json`, including incomplete
+attempts. Review has a one-hour execution allowance; an interrupted or unfinished
+review keeps publication blocked and can be retried from the saved draft. A published report is
 delivered from its saved artifact. Its evidence and reading appendices can be
 expanded in the admin UI.
 The latest submitted draft is saved automatically at `research/latest-draft.json`,

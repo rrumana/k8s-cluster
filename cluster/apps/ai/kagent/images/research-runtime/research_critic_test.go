@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"strings"
@@ -29,6 +30,18 @@ func TestResearchSeparateCritic(t *testing.T) {
 		result, err := runResearchCritic(t.Context(), llmagent.Config{Model: model, Tools: []tool.Tool{read}}, map[string]any{"rendered_report": "Overgeneralized synthesis", "original_brief": "Compare real serving conditions"})
 		if err != nil || result.Verdict != "revise" || readCount != 1 || !model.sawReport || !model.sawCounterevidence || model.outputLimit != 16384 {
 			t.Fatalf("separate review did not inspect the report and counterevidence: %+v %v reads=%d", result, err, readCount)
+		}
+	})
+	t.Run("Given a review interrupted after reading evidence, when it fails, assert that completed token and tool usage remain available", func(t *testing.T) {
+		read, err := functiontool.New(functiontool.Config{Name: "read_document"}, func(_ adkagent.Context, _ researchEvidenceInput) (map[string]any, error) {
+			return map[string]any{"text": "source evidence"}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := runResearchCritic(t.Context(), llmagent.Config{Model: &researchCriticFixture{failAfterRead: true}, Tools: []tool.Tool{read}}, map[string]any{"rendered_report": "draft"})
+		if err == nil || result.InputTokens != 17 || result.OutputTokens != 3 || result.ToolCalls != 1 || result.Verdict == "pass" {
+			t.Fatalf("failed review lost usage or approved the draft: %+v %v", result, err)
 		}
 	})
 	t.Run("Given only the writer's approval, when publication is requested, assert that a critic approval of the exact draft is required", func(t *testing.T) {
@@ -61,6 +74,7 @@ type researchCriticFixture struct {
 	sawReport          bool
 	sawCounterevidence bool
 	outputLimit        int32
+	failAfterRead      bool
 }
 
 func (*researchCriticFixture) Name() string { return "critic-fixture" }
@@ -77,7 +91,11 @@ func (m *researchCriticFixture) GenerateContent(_ context.Context, req *adkmodel
 			}
 		}
 		if m.calls == 1 {
-			yield(&adkmodel.LLMResponse{Content: &genai.Content{Role: "model", Parts: []*genai.Part{{FunctionCall: &genai.FunctionCall{ID: "check", Name: "read_document", Args: map[string]any{"id": "fixture"}}}}}}, nil)
+			yield(&adkmodel.LLMResponse{Content: &genai.Content{Role: "model", Parts: []*genai.Part{{FunctionCall: &genai.FunctionCall{ID: "check", Name: "read_document", Args: map[string]any{"id": "fixture"}}}}}, UsageMetadata: &genai.GenerateContentResponseUsageMetadata{PromptTokenCount: 17, CandidatesTokenCount: 3}}, nil)
+			return
+		}
+		if m.failAfterRead {
+			yield(nil, errors.New("fixture serving interruption"))
 			return
 		}
 		yield(researchText(`{"verdict":"revise","findings":[{"severity":"blocking","location":"summary","issue":"Overgeneralizes the experiment","evidence":"The appendix contradicts it","next_action":"Narrow the conclusion"}]}`), nil)
