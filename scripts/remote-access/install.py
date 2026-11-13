@@ -11,7 +11,6 @@ import io
 import os
 from pathlib import Path
 import platform
-import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -60,7 +59,11 @@ def configure_git(binary):
     section = "credential.https://git.rcrumana.xyz."
     config = ["git", "config", "--global"]
     # An empty first helper resets the inherited chain for this host only.
-    helpers = ["", "osxkeychain" if platform.system() == "Darwin" else "cache --timeout=28800", str(binary)]
+    helpers = [""]
+    if platform.system() == "Darwin":
+        helpers.append("osxkeychain")
+    # Also supports headless sessions that cannot show a Keychain dialog.
+    helpers.extend(["cache --timeout=28800", str(binary)])
     subprocess.run(config + ["--unset-all", section + "helper"], check=False)
     for helper in helpers:
         subprocess.run(config + ["--add", section + "helper", helper], check=True)

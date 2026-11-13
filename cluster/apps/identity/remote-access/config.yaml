@@ -1,5 +1,5 @@
 # Authentik remains the identity authority. Pomerium supplies CLI transports.
-service: all
+services: all
 address: :8443
 authenticate_service_url: https://access.rcrumana.xyz
 idp_provider: oidc
