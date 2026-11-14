@@ -187,6 +187,14 @@ application database and rebuilt at server startup.
 
 SSH runs a forced FFmpeg/FFprobe command. `exec` removes the intermediate shell;
 parent-death signals and bounded termination prevent abandoned encoders.
+Embedded font extraction carries Jellyfin's working directory in a quoted,
+versioned request. The worker accepts it only beneath the shared attachments
+tree, rejects traversal and symlink escapes, and launches FFmpeg there without
+evaluating a shell. This preserves relative `-dump_attachment` filenames; an SSH
+session's default directory is read-only. Keep workers on the new image before
+updating the server that sends these requests; their earlier Argo wave enforces
+that order. Regression checks cover quoting, empty attachment filenames, path
+validation and extraction through the real wrapper on all four workers.
 Cancellation and forcibly killed-wrapper tests checked the actual worker
 processes as well as dispatch state. Native `p`, `u` and `q` commands preserve
 pause/resume throttling and graceful stop. An injected worker restart failed

@@ -134,7 +134,13 @@ index 5610a3e..cf3000f 100755
          # Try to connect to the host and run a very quick command to determine if it is workable
          if host["hostname"] not in ["localhost", "127.0.0.1"]:
              log.debug("Running SSH test")
-@@ -487,15 +546,16 @@ def run_remote_command(
+@@ -485 +544,5 @@ def run_remote_command(
+     rffmpeg_command.extend(map(shlex.quote, command_args))
++    # Jellyfin extracts embedded fonts using filenames relative to its output
++    # directory. SSH does not carry cwd; the forced worker validates this envelope.
++    if any(arg.startswith("-dump_attachment:") for arg in command_args):
++        rffmpeg_command[:0] = ["eva-attachment-cwd-v1", shlex.quote(os.getcwd())]
+@@ -487,15 +550,16 @@ def run_remote_command(
      log.info(f"Running command on host '{target_hostname}' ({target_servername})")
      log.debug(f"Remote command: {' '.join(rffmpeg_ssh_command + rffmpeg_command)}")
  
@@ -160,7 +166,7 @@ index 5610a3e..cf3000f 100755
  
      return run_command(
          rffmpeg_ssh_command + rffmpeg_command, stdin, stdout, stderr
-@@ -539,10 +599,10 @@ def setup_logging(config):
+@@ -539,10 +603,10 @@ def setup_logging(config):
  
  
  def hook_signals():
@@ -175,7 +181,7 @@ index 5610a3e..cf3000f 100755
  
  
  def run_ffmpeg(config, ffmpeg_args):
-@@ -555,25 +615,18 @@ def run_ffmpeg(config, ffmpeg_args):
+@@ -555,25 +619,18 @@ def run_ffmpeg(config, ffmpeg_args):
  
      log.info(f"Starting rffmpeg as {cmd_name} with args: {' '.join(ffmpeg_args)}")
  
@@ -210,7 +216,7 @@ index 5610a3e..cf3000f 100755
  
  
  def run_control(config):
-@@ -1032,7 +1085,7 @@ def run_control(config):
+@@ -1032,7 +1089,7 @@ def run_control(config):
  # Entrypoint
  if __name__ == "__main__":
      all_args = sys.argv

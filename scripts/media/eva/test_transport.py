@@ -7,6 +7,7 @@ import importlib.util
 import multiprocessing as mp
 import os
 from pathlib import Path
+import shlex
 import sqlite3
 import subprocess
 import signal
@@ -14,8 +15,12 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 SOURCE = os.environ['RFFMPEG_SOURCE']
+worker_spec = importlib.util.spec_from_file_location('eva_worker_test', Path(__file__).with_name('worker.py'))
+worker = importlib.util.module_from_spec(worker_spec)
+worker_spec.loader.exec_module(worker)
 
 
 def load():
@@ -130,6 +135,49 @@ m.run_command([sys.executable,'-c',"import os,time;open("+repr(sys.argv[2])+",'w
             if wrapper.poll() is None:
                 wrapper.kill()
                 wrapper.wait()
+
+
+class AttachmentDispatchTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / 'attachments'
+        self.root.mkdir()
+        root_patch = patch.object(worker, 'ATTACHMENTS', self.root)
+        root_patch.start()
+        self.addCleanup(root_patch.stop)
+        self.binary = '/usr/lib/jellyfin-ffmpeg/ffmpeg'
+        self.arguments = ['-dump_attachment:t', '', '-y', '-i', 'file:/tv/Episode with spaces.mkv', '-t', '0', '-f', 'null', 'null']
+
+    def test_real_dispatch_round_trip_preserves_directory_and_empty_attachment_name(self):
+        directory = self.root / "fonts with spaces; 'quoted' $(literal)"
+        directory.mkdir()
+        mod = load()
+        config = fixture_config(self.temp.name)
+        config['reserved'] = True
+        with patch.object(mod.os, 'getcwd', return_value=str(directory)):
+            result = mod.run_remote_command(config, 1, 'eva-0', 'eva-0', 'ffmpeg', self.arguments, mapped_cmd=self.binary)
+        ssh = mod.generate_ssh_command(config, 'eva-0')
+        command = ' '.join(result.args[len(ssh):])
+        args, cwd = worker.parse_command(command)
+        self.assertEqual(args, [self.binary] + self.arguments)
+        self.assertEqual(cwd, directory)
+
+    def test_rejects_unshared_traversed_symlinked_and_non_directory_targets(self):
+        (self.root / 'escape').symlink_to(self.root.parent, target_is_directory=True)
+        (self.root / 'file').touch()
+        invalid = ['/', '/config', 'relative', str(self.root / '../attachments'), str(self.root / 'escape'), str(self.root / 'file'), str(self.root / 'missing')]
+        for directory in invalid:
+            with self.subTest(directory=directory), self.assertRaises((ValueError, OSError)):
+                worker.parse_command(shlex.join([worker.CWD_PREFIX, directory, self.binary] + self.arguments))
+
+    def test_envelope_never_enables_shells_or_unrelated_commands(self):
+        for args in [['/bin/sh', '-c', 'true'], ['/usr/lib/jellyfin-ffmpeg/ffprobe', '-version'], [self.binary, '-version']]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                worker.parse_command(shlex.join([worker.CWD_PREFIX, str(self.root)] + args))
+        args, cwd = worker.parse_command(shlex.join([self.binary, '-hwaccels']))
+        self.assertEqual(args, [self.binary, '-hwaccels'])
+        self.assertIsNone(cwd)
 
 
 if __name__ == '__main__':
