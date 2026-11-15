@@ -22,7 +22,8 @@ if (!token) throw new Error('Could not create local test token');
         const page = await context.newPage();
         await page.addInitScript(({token, theme}) => { localStorage.token = token; localStorage.theme = theme; localStorage.sidebar = 'true'; }, { token, theme });
         const requests = [];
-        let mode = 'synthetic', schedulesEnabled = true;
+        let mode = 'synthetic', schedulesEnabled = true, fixtureTitle = null, titlePosts = 0, titleGenerations = 0;
+        await page.route('**/api/v1/tasks/title/completions', route => { titleGenerations++; return route.fulfill({status:200, contentType:'application/json', body:JSON.stringify({choices:[{message:{content:'{\"title\":\"Generated fixture\"}'}}]})}); });
         let schedules = [], delayNextSchedule = false, delayedPollStarted = false, activeScheduleReads = 0, maxScheduleReads = 0;
         let inbox = [{ id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', run_id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc', title:'Fixture update', status:'completed', test_only:true }];
         await page.route('**/api/agent-platform-bridge/**', async route => {
@@ -33,8 +34,10 @@ if (!token) throw new Error('Could not create local test token');
             if (mode === 'unavailable') return route.fulfill({ status: 503, body: '' });
             body = {research_mode:mode,schedules_enabled:schedulesEnabled,discord_enabled:false};
           }
-          if (method === 'GET' && path.endsWith('/runs')) body = [{id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',state:{status:'completed',revision:1,artifact_id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',request:{brief:'Fixture research'},instructions:['Fixture research']}}];
+          if (method === 'GET' && path.endsWith('/runs')) body = [{id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',title:fixtureTitle,state:{status:'completed',revision:1,artifact_id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',request:{brief:'Fixture research'},instructions:['Fixture research']}},{id:'ffffffff-ffff-4fff-8fff-ffffffffffff',title:'Long research',state:{status:'running',revision:1,artifact_id:null,request:{brief:'Long research '.repeat(80)},instructions:['Long research '.repeat(80)]}}];
           else if (method === 'GET' && path.endsWith('/artifacts/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee')) body = {content:{markdown:'# Example report\n\n[Source](https://example.com)\n\n<img src="https://example.invalid/tracker">\n\n```python\nprint(1)\n```'},test_only:false};
+          else if (method === 'POST' && path.endsWith('/title')) { titlePosts++; fixtureTitle = request.postDataJSON().title; body = {id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',title:fixtureTitle,state:{status:'completed',revision:1,artifact_id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',request:{brief:'Fixture research'},instructions:['Fixture research']}}; }
+          else if (method === 'GET' && path.endsWith('/progress')) body = {run_id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',revision:1,status:'completed',phase:'review',cycle:1,started_at:'2026-01-01T00:00:00Z',updated_at:'2026-01-01T00:01:00Z',counts:{planned:2,active:0,completed:2},tasks:[{label:'Check sources',status:'completed'}]};
           else if (method === 'GET' && path.endsWith('/events')) return route.fulfill({status:503,body:''});
           else if (method === 'GET' && path.endsWith('/schedules')) {
             activeScheduleReads++; maxScheduleReads = Math.max(maxScheduleReads, activeScheduleReads);
@@ -53,7 +56,27 @@ if (!token) throw new Error('Could not create local test token');
         await page.goto('http://127.0.0.1:5178/agent-platform?pane=research', {waitUntil:'domcontentloaded',timeout:45000});
         await page.getByRole('heading', {name:'Research', exact:true}).waitFor({timeout:45000});
         await page.locator('#brief').waitFor({timeout:30000});
+        await page.getByRole('button',{name:'Research sessions'}).click();
         await page.getByRole('button',{name:'Fixture research completed'}).click();
+        await page.getByText('2 of 2 tasks completed').waitFor();
+        assert.equal(await page.getByText('Fixture research',{exact:true}).count(), 1, 'brief should appear exactly once');
+        await page.waitForFunction(() => document.querySelector('[aria-label=\"Research progress\"]'));
+        await page.waitForTimeout(300);
+        assert.equal(titlePosts, 1, 'untitled session should persist one title');
+        await page.getByRole('button',{name:'Research sessions'}).click();
+        await page.getByRole('button',{name:fixtureTitle + ' completed'}).click();
+        await page.waitForTimeout(100);
+        assert.equal(titlePosts, 1, 'selecting a titled session should not regenerate its title');
+        assert(titleGenerations <= 1, 'native title generator called repeatedly');
+        if (process.env.RESEARCH_SCREENSHOT && theme === 'light' && !mobile) await page.screenshot({path:process.env.RESEARCH_SCREENSHOT});
+        await page.getByRole('button',{name:'Research sessions'}).click();
+        await page.getByRole('button',{name:'Long research running'}).click();
+        const expandBrief = page.getByRole('button',{name:'Show more'});
+        await expandBrief.waitFor();
+        await expandBrief.click();
+        assert.equal(await page.getByRole('button',{name:'Show less'}).getAttribute('aria-expanded'), 'true');
+        await page.getByRole('button',{name:'Research sessions'}).click();
+        await page.getByRole('button',{name:fixtureTitle + ' completed'}).click();
         const report = page.getByRole('region',{name:'Report'});
         await report.getByText('Unverified',{exact:true}).waitFor();
         await report.getByRole('heading',{name:'Example report'}).waitFor();
@@ -146,8 +169,10 @@ if (!token) throw new Error('Could not create local test token');
         assert(actions.length === 2 && actions.every(item => item.key), 'inbox actions lack idempotency');
         if (theme === 'dark' && !mobile) {
           await page.waitForTimeout(300);
-          const before = requests.filter(item => item.method === 'GET' && item.path.endsWith('/schedules')).length;
           await page.evaluate(() => Object.defineProperty(document, 'visibilityState', {configurable:true, get:()=>'hidden'}));
+          // Let any refresh started before hiding finish its dependent requests.
+          await page.waitForTimeout(2000);
+          const before = requests.filter(item => item.method === 'GET' && item.path.endsWith('/schedules')).length;
           await page.waitForTimeout(11000);
           const after = requests.filter(item => item.method === 'GET' && item.path.endsWith('/schedules')).length;
           assert.equal(after, before, 'hidden Assistant continued polling');

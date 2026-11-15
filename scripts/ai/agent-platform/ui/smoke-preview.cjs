@@ -41,7 +41,7 @@ if (!token) throw new Error('Could not acquire ephemeral smoke token');
     const runMarker = `Preview smoke ${randomUUID()}: Use exactly one short research task to explain why the sky appears blue, citing one official NASA source. Limit the report to 200 words.`;
     await page.locator('#brief').fill(runMarker);
     await page.getByRole('button', { name: 'Start research', exact: true }).click();
-    await page.getByRole('heading', { name: runMarker, exact: true }).waitFor({ timeout: 30000 });
+    await page.getByText(runMarker, { exact: true }).waitFor({ timeout: 30000 });
     const report = page.getByRole('region', { name: 'Report' });
     try {
       await report.waitFor({ state: 'visible', timeout: reportTimeout });

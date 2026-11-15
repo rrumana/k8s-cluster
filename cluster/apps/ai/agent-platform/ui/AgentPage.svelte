@@ -2,7 +2,10 @@
   import { onMount, onDestroy } from 'svelte';
   import { page } from '$app/stores';
   import { goto } from '$app/navigation';
-  import { mobile, showSidebar } from '$lib/stores';
+  import { mobile, showSidebar, models, settings, config } from '$lib/stores';
+  import { generateTitle } from '$lib/apis';
+  import { resolveDefaultModelIds } from '$lib/utils';
+  import MessageComposerShell from '$lib/components/common/MessageComposerShell.svelte';
   import SidebarIcon from '$lib/components/icons/Sidebar.svelte';
   import GlobeAlt from '$lib/components/icons/GlobeAlt.svelte';
   import Bell from '$lib/components/icons/Bell.svelte';
@@ -12,7 +15,8 @@
   import Plus from '$lib/components/icons/Plus.svelte';
   import Spinner from '$lib/components/common/Spinner.svelte';
   import Markdown from '$lib/components/chat/Messages/Markdown.svelte';
-  type Run = { id: string; state: { status: string; revision: number; artifact_id?: string | null; request: { brief: string }; instructions: string[] } };
+  type Run = { id: string; title: string | null; state: { status: string; revision: number; artifact_id?: string | null; request: { brief: string }; instructions: string[] } };
+  type Progress = { run_id: string; revision: number; status: string; phase: string | null; cycle: number | null; started_at: string; updated_at: string; counts: { planned: number; active: number; completed: number }; tasks: { label: string; status: string }[] };
   type Memory = { id: string; content: string; scope: string; confirmed: boolean; expires_at: string | null };
   type Schedule = { id: string; name: string; brief: string; interval_seconds: number; state: string; sync_state: string; last_error?: string | null; next_action_at?: string | null };
   type Capabilities = { research_mode: 'synthetic' | 'unverified'; schedules_enabled: boolean; discord_enabled: boolean };
@@ -28,6 +32,11 @@
   let artifact: { content: unknown; test_only: boolean } | null = null;
   let controller: AbortController | null = null;
   let streamMessage = '';
+  let progress: Progress | null = null, progressUnavailable = false, sessionsOpen = false;
+  let progressTask: Promise<void> | null = null;
+  let clockNow = Date.now();
+  let expandedMessages = new Set<number>();
+  const titleAttempts = new Set<string>();
   let busy = false;
   let mutationVersion = 0, refreshRequested = false, destroyed = false;
   let refreshTask: Promise<void> | null = null;
@@ -46,6 +55,18 @@
   function localTime(value: string): string {
     const time = new Date(value);
     return Number.isNaN(time.getTime()) ? value : time.toLocaleString();
+  }
+  function phaseLabel(phase: string): string {
+    const labels: Record<string, string> = { plan: 'Planning research', research: 'Investigating sources', draft: 'Writing report', review: 'Reviewing report', publish: 'Preparing report', cancel: 'Cancelling research' };
+    return labels[phase.toLowerCase()] ?? phase.replace(/_/g, ' ');
+  }
+  function toggleMessage(index: number) {
+    const next = new Set(expandedMessages); if (next.has(index)) next.delete(index); else next.add(index); expandedMessages = next;
+  }
+  function elapsed(start: string, end: number): string {
+    const seconds = Math.max(0, Math.floor((end - Date.parse(start)) / 1000));
+    if (!Number.isFinite(seconds)) return '';
+    return seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`;
   }
   function reportText(content: unknown): string {
     if (typeof content === 'string') return content;
@@ -86,6 +107,8 @@
           if (destroyed) return;
           if (version !== mutationVersion) { refreshRequested = true; continue; }
           runs = nextRuns; memories = nextMemories;
+          const refreshed = nextRuns.find((run: Run) => run.id === selected?.id);
+          if (refreshed && selected && refreshed.title !== selected.title) selected = { ...selected, title: refreshed.title };
           capabilities = capabilitiesResult.status === 'fulfilled' && (capabilitiesResult.value?.research_mode === 'synthetic' || capabilitiesResult.value?.research_mode === 'unverified') && typeof capabilitiesResult.value?.schedules_enabled === 'boolean' ? capabilitiesResult.value : null;
           schedulesAvailable = scheduleResult.status === 'fulfilled';
           inboxAvailable = inboxResult.status === 'fulfilled';
@@ -101,11 +124,58 @@
     })().finally(() => { refreshTask = null; if (refreshRequested && !destroyed) void refresh(); });
     return refreshTask;
   }
+  function runTitle(run: Run): string {
+    if (run.title) return run.title;
+    const words = run.state.request.brief.trim().replace(/\s+/g, ' ');
+    const characters = Array.from(words);
+    return characters.length > 56 ? characters.slice(0, 55).join('').trimEnd() + '…' : words || 'Untitled research';
+  }
+  async function titleRun(run: Run) {
+    if (run.title || titleAttempts.has(run.id)) return;
+    titleAttempts.add(run.id);
+    let title = runTitle(run);
+    const model = resolveDefaultModelIds($models, $settings?.models, $config?.default_models?.split(','))[0];
+    if (model && ($settings?.title?.auto ?? true)) {
+      try {
+        const generated = await Promise.race([
+          generateTitle(localStorage.token || '', model, [{ role: 'user', content: run.state.request.brief }]),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 15000))
+        ]);
+        if (typeof generated === 'string' && generated.trim()) title = Array.from(generated.trim().replace(/\s+/g, ' ')).slice(0, 80).join('');
+      } catch { /* Retain the short brief as a useful fallback. */ }
+    }
+    if (destroyed) return;
+    try {
+      mutationVersion += 1;
+      const updated: Run = await api(`/runs/${run.id}/title`, 'POST', { title });
+      runs = runs.map((item) => item.id === run.id ? { ...item, title: updated.title } : item);
+      if (selected?.id === run.id) selected = { ...selected, title: updated.title };
+    } catch { void refresh(); } // Another tab may have already set the title.
+  }
+  function refreshProgress(id: string): Promise<void> {
+    if (progressTask) return progressTask;
+    progressTask = (async () => {
+      try {
+        const next: Progress = await api(`/runs/${id}/progress`);
+        if (!destroyed && selected?.id === id) { progress = next; progressUnavailable = false; }
+      } catch { if (!destroyed && selected?.id === id) progressUnavailable = true; }
+    })().finally(() => { progressTask = null; if (!destroyed && selected && selected.id !== id) void refreshProgress(selected.id); });
+    return progressTask;
+  }
+  function newRun() {
+    controller?.abort(); selected = null; expandedMessages = new Set(); progress = null; artifact = null; streamMessage = ''; instruction = ''; sessionsOpen = false;
+  }
+  function composerKey(event: KeyboardEvent) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      if (selected ? canInstruct && instruction.trim() : researchAvailable && brief.trim()) void (selected ? command('instruct') : createRun());
+    }
+  }
   async function createRun() {
     if (busy || !researchAvailable) return; busy = true; mutationVersion += 1;
     try {
       selected = await api('/runs', 'POST', { kind: 'research', brief });
-      brief = ''; await refresh(); if (selected) void watch(selected.id);
+      brief = ''; await refresh(); if (selected) { void titleRun(selected); void refreshProgress(selected.id); void watch(selected.id); }
     } catch (e) { error = e instanceof Error ? e.message : 'Could not create run'; }
     finally { busy = false; }
   }
@@ -125,7 +195,7 @@
       if (selected?.id === run.id && selected?.state.artifact_id === run.state.artifact_id) artifact = result;
     } catch (e) { error = e instanceof Error ? e.message : 'Could not load report'; }
   }
-  async function selectRun(run: Run) { selected = run; await loadArtifact(run); void watch(run.id); }
+  async function selectRun(run: Run) { selected = run; expandedMessages = new Set(); progress = null; sessionsOpen = false; void titleRun(run); void refreshProgress(run.id); await loadArtifact(run); if (selected?.id === run.id) void watch(run.id); }
   function reconnectDelay(ms: number, signal: AbortSignal): Promise<void> {
     return new Promise((resolve, reject) => {
       if (signal.aborted) { reject(new Error('aborted')); return; }
@@ -158,7 +228,7 @@
               const eventId = event.split('\n').find(line => line.startsWith('id:'))?.slice(3).trim();
               if (event.split('\n').some(line => line.startsWith('data:'))) {
                 const updated = await api(`/runs/${id}`);
-                if (!current.signal.aborted && selected?.id === id) { selected = updated; await loadArtifact(updated); await refresh(); }
+                if (!current.signal.aborted && selected?.id === id) { selected = updated; await loadArtifact(updated); void refreshProgress(id); await refresh(); }
                 if (eventId && /^\d+$/.test(eventId)) cursor = eventId;
                 failures = 0;
               }
@@ -216,7 +286,11 @@
   }
   onMount(() => {
     refreshTimer = setInterval(() => {
-      if (access && pane === 'assistant' && document.visibilityState === 'visible' && !busy) void refresh();
+      clockNow = Date.now();
+      if (access && document.visibilityState === 'visible' && !busy) {
+        if (pane === 'assistant') void refresh();
+        else if (selected && !terminal) void refreshProgress(selected.id);
+      }
     }, 10000);
     void (async () => {
       try { await api('/access'); if (!destroyed) { access = true; await refresh(); } }
@@ -226,6 +300,7 @@
   });
   onDestroy(() => { destroyed = true; if (refreshTimer) clearInterval(refreshTimer); controller?.abort(); });
 </script>
+<svelte:window on:keydown={(event) => { if (event.key === 'Escape') sessionsOpen = false; }} />
 <svelte:head><title>{pane === 'research' ? 'Research' : 'Assistant'} · Agent platform</title></svelte:head>
 <div
   data-agent-shell
@@ -237,12 +312,29 @@
         <SidebarIcon className="size-4" />
       </button>
     {/if}
-    <span class="text-sm font-medium text-gray-700 dark:text-gray-200">{pane === 'research' ? 'Research' : 'Assistant'}</span>
+    <span class="max-w-[40vw] truncate text-sm font-medium text-gray-700 dark:text-gray-200">{pane === 'research' ? (selected?.title && selected.title !== selected.state.request.brief ? selected.title : 'Research') : 'Assistant'}</span>
+    {#if pane === 'research' && access}
+      <div class="relative ml-auto">
+        <button type="button" aria-expanded={sessionsOpen} aria-label="Research sessions" class="rounded-lg px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800" on:click={() => sessionsOpen = !sessionsOpen}>Sessions <span aria-hidden="true">⌄</span></button>
+        {#if sessionsOpen}
+          <div class="absolute right-0 top-full z-30 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-gray-100 bg-white p-2 shadow-lg dark:border-gray-700 dark:bg-gray-900" role="region" aria-label="Recent research sessions">
+            <p class="px-2 py-1.5 text-xs font-medium text-gray-500">Recent research</p>
+            <div class="max-h-72 overflow-y-auto">
+              {#if !runs.length}<p class="px-2 py-3 text-sm text-gray-400">No sessions yet.</p>{/if}
+              {#each runs as run (run.id)}
+                <button type="button" class="block w-full rounded-lg px-2 py-2 text-left hover:bg-gray-50 dark:hover:bg-gray-800" on:click={() => selectRun(run)}><span class="block truncate text-sm">{runTitle(run)}</span><span class="text-xs capitalize text-gray-500">{run.state.status}</span></button>
+              {/each}
+            </div>
+          </div>
+        {/if}
+      </div>
+      <button type="button" aria-label="New research" title="New research" on:click={newRun} class="rounded-lg p-2 text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"><Plus className="size-4" /></button>
+    {/if}
     <span class="rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-gray-500 dark:bg-gray-800 dark:text-gray-400">Preview</span>
   </header>
   <main data-agent-content class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
     <div class="mx-auto w-full max-w-5xl px-4 pb-12 pt-7 sm:px-6 md:px-8 md:pt-10">
-      <div class="mb-7 flex items-start gap-3">
+      {#if pane !== 'research' || !selected}<div class="mb-7 flex items-start gap-3">
         <div class="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200">
           {#if pane === 'research'}<GlobeAlt className="size-5" />{:else}<Sparkles className="size-5" />{/if}
         </div>
@@ -251,11 +343,12 @@
           <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{pane === 'research' ? 'Start a research run and follow its progress.' : 'Updates and settings for your ongoing work.'}</p>
         </div>
       </div>
-      <p role="status" class="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-5 text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+      {/if}
+      <p role="status" class={pane === 'research' ? 'mb-6 text-xs leading-5 text-gray-500 dark:text-gray-400' : 'mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-5 text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200'}>
         {#if capabilities?.research_mode === 'synthetic'}
-          Owner preview: research replies are synthetic test fixtures; no model or tools run. Memory controls are live.
+          Owner preview: research replies are synthetic test fixtures; no model or tools run.{pane === 'assistant' ? ' Memory controls are live.' : ''}
         {:else if capabilities?.research_mode === 'unverified'}
-          Owner preview: research replies are model-generated and unverified. Check sources and findings before relying on them. Memory controls are live.
+          Owner preview: research replies are model-generated and unverified. Check sources and findings before relying on them.{pane === 'assistant' ? ' Memory controls are live.' : ''}
         {:else}
           Owner preview: research mode is unavailable. New research and schedule runs are disabled until its status can be checked.
         {/if}
@@ -267,45 +360,32 @@
       {:else}
         {#if error}<p role="alert" class="mb-5 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>{/if}
         {#if pane === 'research'}
-          <div class="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(15rem,0.8fr)] lg:items-start">
-            <div class="min-w-0 space-y-6">
-              <form class="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-5" on:submit|preventDefault={createRun}>
-                <div class="mb-3"><label for="brief" class="text-sm font-semibold text-gray-900 dark:text-gray-100">Research brief</label><p class="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">Describe what you would like to investigate.</p></div>
-                <textarea id="brief" bind:value={brief} required maxlength="16000" rows="4" placeholder="What would you like to research?" class="w-full resize-y rounded-xl border border-gray-200 bg-gray-50/60 px-3 py-2.5 text-sm text-gray-900 outline-none placeholder:text-gray-400 focus:border-gray-400 dark:border-gray-700 dark:bg-gray-850 dark:text-gray-100 dark:focus:border-gray-500"></textarea>
-                <div class="mt-3 flex justify-end"><button disabled={busy || !researchAvailable || !brief.trim()} class="inline-flex items-center gap-1.5 rounded-xl bg-gray-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white" type="submit"><Plus className="size-4" />Start research</button></div>
-              </form>
-              {#if selected}
-                <section class="min-w-0 space-y-4 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-5">
-                  <div class="min-w-0"><p class="mb-1 text-xs font-medium uppercase tracking-wide text-gray-400">Selected run</p><h2 class="break-words text-base font-semibold text-gray-900 dark:text-gray-100">{selected.state.request.brief}</h2><p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Status: {selected.state.status} · Revision: {selected.state.revision}</p><p class="mt-1 text-xs text-gray-400" aria-live="polite">{streamMessage}</p></div>
-                  {#if artifact}
-                    <section class="space-y-2 rounded-xl bg-gray-50 p-4 dark:bg-gray-850" aria-label="Report">
-                      <h3 class="text-sm font-semibold text-gray-900 dark:text-gray-100">Report <span class="ml-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">{artifact.test_only ? 'Test only' : 'Unverified'}</span></h3>
-                      <div class="prose prose-sm max-w-none break-words text-gray-700 dark:prose-invert dark:text-gray-200"><Markdown id="agent-report-{selected.id}" content={reportText(artifact.content)} allowHtml={false} allowRemoteContent={false} allowEmbeds={false} editCodeBlock={false} /></div>
-                    </section>
-                  {/if}
-                  <div class="space-y-2"><h3 class="text-sm font-semibold text-gray-900 dark:text-gray-100">Instructions</h3>{#each selected.state.instructions as item}<p class="whitespace-pre-wrap break-words text-sm leading-6 text-gray-600 dark:text-gray-300">{item}</p>{/each}</div>
-                  <form on:submit|preventDefault={() => command('instruct')} class="space-y-2">
-                    <label for="instruction" class="block text-sm font-medium">Add instruction</label>
-                    <textarea id="instruction" bind:value={instruction} required disabled={!canInstruct || busy} rows="2" class="w-full rounded-xl border border-gray-200 bg-transparent px-3 py-2 text-sm outline-none focus:border-gray-400 disabled:opacity-50 dark:border-gray-700"></textarea>
-                    <button disabled={!canInstruct || busy || !instruction.trim()} class="rounded-xl border border-gray-200 px-3 py-1.5 text-sm font-medium hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-700 dark:hover:bg-gray-800" type="submit">Send instruction</button>
-                  </form>
-                  <div class="flex flex-wrap gap-2">
-                    <button disabled={busy || !['queued','running'].includes(selected.state.status)} class="rounded-xl border border-gray-200 px-3 py-1.5 text-sm hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-700 dark:hover:bg-gray-800" on:click={() => command('pause')}>Pause</button>
-                    <button disabled={busy || selected.state.status !== 'paused'} class="rounded-xl border border-gray-200 px-3 py-1.5 text-sm hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-700 dark:hover:bg-gray-800" on:click={() => command('resume')}>Resume</button>
-                    <button disabled={busy || terminal || selected.state.status === 'cancelling'} class="rounded-xl border border-gray-200 px-3 py-1.5 text-sm hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-700 dark:hover:bg-gray-800" on:click={() => command('cancel')}>Cancel run</button>
+          <div class="mx-auto w-full max-w-3xl" aria-label="Research conversation">
+            {#if !selected}
+              <div class="flex min-h-48 flex-col items-center justify-center text-center text-gray-500 dark:text-gray-400"><GlobeAlt className="size-7" /><h2 class="mt-4 text-xl font-semibold text-gray-800 dark:text-gray-100">What would you like to research?</h2><p class="mt-2 text-sm">Describe a topic to start a research session.</p></div>
+            {:else}
+              <div class="space-y-6">
+                {#each selected.state.instructions?.length ? selected.state.instructions : [selected.state.request.brief] as item, index (index)}
+                  <div class="flex justify-end"><div class="max-w-[90%] rounded-3xl bg-gray-50 px-4 py-2 text-sm leading-6 text-gray-900 dark:bg-gray-850 dark:text-gray-100"><p class="whitespace-pre-wrap break-words" style={item.length > 300 && !expandedMessages.has(index) ? 'display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;' : ''}>{item}</p>{#if item.length > 300}<button type="button" class="mt-1 text-xs font-medium text-gray-500 hover:text-gray-800 dark:hover:text-gray-200" aria-expanded={expandedMessages.has(index)} on:click={() => toggleMessage(index)}>{expandedMessages.has(index) ? 'Show less' : 'Show more'}</button>{/if}</div></div>
+                {/each}
+                <section aria-label="Research progress" class="flex gap-3 text-sm text-gray-700 dark:text-gray-200">
+                  <div class="mt-0.5 shrink-0 text-gray-500"><Sparkles className="size-5" /></div>
+                  <div class="min-w-0 flex-1 space-y-2">
+                    <div class="flex flex-wrap items-center gap-2"><h2 class="font-semibold text-gray-900 dark:text-gray-100">{terminal ? 'Research ' + selected.state.status : progress?.phase ? phaseLabel(progress.phase) : 'Research in progress'}</h2>{#if !terminal && selected.state.status !== 'paused'}<Spinner className="size-4" />{/if}</div>
+                    <p class="text-xs text-gray-500">Status: {selected.state.status}</p>
+                    {#if progress}
+                      {#if progress.counts.planned > 0}<p class="text-sm text-gray-600 dark:text-gray-300">{progress.counts.completed} of {progress.counts.planned} tasks completed{progress.counts.active ? ` · ${progress.counts.active} active` : ''}</p>{/if}
+                      {#if progress.tasks.length}<ul class="space-y-1 text-xs text-gray-500 dark:text-gray-400">{#each progress.tasks as task}<li class="break-words">{task.label} <span class="capitalize">· {task.status}</span></li>{/each}</ul>{/if}
+                      <p class="text-xs text-gray-500">Elapsed {elapsed(progress.started_at, terminal ? Date.parse(progress.updated_at) : clockNow)}</p>
+                    {:else if progressUnavailable}<p class="text-xs text-gray-500">Detailed progress is temporarily unavailable.</p>{/if}
+                    <details class="text-xs text-gray-500"><summary class="cursor-pointer py-1 hover:text-gray-800 dark:hover:text-gray-200">Run details and controls</summary><p class="mt-2">Revision {selected.state.revision}{progress?.cycle ? ` · Cycle ${progress.cycle}` : ''} · {streamMessage}{#if progress} · Last recorded update {localTime(progress.updated_at)}{/if}</p><div class="mt-2 flex flex-wrap gap-3"><button disabled={busy || !['queued','running'].includes(selected.state.status)} class="hover:underline disabled:opacity-40" on:click={() => command('pause')}>Pause</button><button disabled={busy || selected.state.status !== 'paused'} class="hover:underline disabled:opacity-40" on:click={() => command('resume')}>Resume</button><button disabled={busy || terminal || selected.state.status === 'cancelling'} class="hover:underline disabled:opacity-40" on:click={() => command('cancel')}>Cancel run</button></div></details>
+                    {#if artifact}
+                      <section class="space-y-3 pt-3" aria-label="Report"><h3 class="text-sm font-semibold text-gray-900 dark:text-gray-100">Report <span class="ml-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">{artifact.test_only ? 'Test only' : 'Unverified'}</span></h3><div class="prose prose-sm max-w-none break-words text-gray-700 dark:prose-invert dark:text-gray-200"><Markdown id="agent-report-{selected.id}" content={reportText(artifact.content)} allowHtml={false} allowRemoteContent={false} allowEmbeds={false} editCodeBlock={false} /></div></section>
+                    {/if}
                   </div>
                 </section>
-              {/if}
-            </div>
-            <section class="min-w-0 rounded-2xl border border-gray-100 bg-white p-4 dark:border-gray-800 dark:bg-gray-900 sm:p-5">
-              <div class="mb-3 flex items-center justify-between"><h2 class="text-sm font-semibold text-gray-900 dark:text-gray-100">Runs</h2><span class="text-xs text-gray-400">{runs.length}</span></div>
-              {#if runs.length === 0}<p class="py-5 text-center text-sm text-gray-400">No runs yet.</p>{/if}
-              <div class="space-y-1">
-                {#each runs as run (run.id)}
-                  <button aria-pressed={selected?.id === run.id} class="block w-full min-w-0 rounded-xl px-3 py-2.5 text-left transition {selected?.id === run.id ? 'bg-gray-100 dark:bg-gray-800' : 'hover:bg-gray-50 dark:hover:bg-gray-850'}" on:click={() => selectRun(run)}><span class="block truncate text-sm font-medium text-gray-800 dark:text-gray-200">{run.state.request.brief}</span><span class="mt-1 block text-xs capitalize text-gray-500">{run.state.status}</span></button>
-                {/each}
               </div>
-            </section>
+            {/if}
           </div>
         {:else}
           <section class="mx-auto w-full max-w-3xl" aria-label="Assistant workspace">
@@ -375,4 +455,7 @@
       {/if}
     </div>
   </main>
+  {#if pane === 'research' && access && !loading}
+    <footer class="shrink-0 px-4 pb-4 pt-2 sm:px-6"><form class="mx-auto max-w-3xl" on:submit|preventDefault={() => selected ? command('instruct') : createRun()}><MessageComposerShell><label class="sr-only" for={selected ? 'instruction' : 'brief'}>{selected ? 'Add instruction' : 'Research brief'}</label>{#if selected}<textarea id="instruction" bind:value={instruction} disabled={!canInstruct || busy} maxlength="16000" rows="2" placeholder={terminal ? 'This research session has ended' : 'Add an instruction…'} on:keydown={composerKey} class="max-h-48 w-full resize-y bg-transparent px-4 pt-3 text-sm outline-none placeholder:text-gray-400 disabled:opacity-50"></textarea>{:else}<textarea id="brief" bind:value={brief} disabled={busy || !researchAvailable} required maxlength="16000" rows="2" placeholder="What would you like to research?" on:keydown={composerKey} class="max-h-48 w-full resize-y bg-transparent px-4 pt-3 text-sm outline-none placeholder:text-gray-400 disabled:opacity-50"></textarea>{/if}<div class="flex justify-end px-3 pb-3"><button type="submit" disabled={busy || (selected ? !canInstruct || !instruction.trim() : !researchAvailable || !brief.trim())} class="rounded-full bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:opacity-40 dark:bg-gray-100 dark:text-gray-900">{selected ? 'Send instruction' : 'Start research'}</button></div></MessageComposerShell></form></footer>
+  {/if}
 </div>
