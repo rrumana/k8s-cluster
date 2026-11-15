@@ -33,13 +33,14 @@ Corrections replan against ordered instructions. Saved drafts are available thro
 Run details and controls, labeled as unpublished. Cancellation remains unresolved
 until remote termination is confirmed.
 Clarification questions remain beside their answers across revisions and reloads.
-Planning progress distinguishes plan generation, scope review, correction and
-rechecking. Step elapsed time uses the first dispatch timestamp when available;
-older operations show an unknown start rather than treating a poll as activity.
+Planning progress identifies generation and correction; legacy workflows can also
+show their separate scope-review stages. Step elapsed time uses the first dispatch
+timestamp when available; older operations show an unknown start rather than
+treating a poll as activity.
 
-The Temporal pipeline uses distinct planner, researcher, writer, editor, plan-review
-and report-review [Agents](../cluster/apps/ai/kagent/agent-platform-roles/roles.yaml).
-Only investigators receive public-search/read tools. Reports remain **model-generated
+The incremental pipeline uses the [shared planner](../cluster/apps/ai/kagent/agent-platform-roles/roles.yaml)
+and dedicated [investigator, writer, editor and reviewer roles](../cluster/apps/ai/kagent/agent-platform-roles/incremental.yaml).
+Only investigators receive tools. Reports remain **model-generated
 and unverified**. A saved passage proves what was returned; an exact quote, checked
 arithmetic or model review does not independently establish a claim's truth.
 Fixture mode is labeled `Test only`; unknown capability mode disables new work.
@@ -54,10 +55,11 @@ Later clarification does not pause or reset an already-started clock.
 
 The planner defines answer requirements, quoted owner constraints and explicit
 unknowns, then assigns small evidence packets with scopes, exclusions, dependencies
-and stopping criteria. A separate tool-free reviewer checks that plan before any
-investigator launches. One correction is allowed; repeated rejection stops work,
-and material owner questions return to the composer. Follow-up work can mix
-investigators with editors, or use existing evidence without new research.
+and stopping criteria. Incremental v6 uses deterministic contract, dependency and
+budget checks with one schema-repair attempt before dispatch. It does not run the
+separate model scope auditor retained by legacy workflows. Material owner questions
+return to the composer. Follow-up work can mix investigators with editors, or use
+existing evidence without new research.
 
 Investigators run bounded renewable slices against a shared packet budget. The
 retrieval gateway copies source passage bytes, URL/hash and offsets before returning
@@ -68,7 +70,7 @@ and checkpoint references plus gaps to an immutable ID/digest.
 
 | Boundary | Incremental limit |
 | --- | --- |
-| Planning | Clarify 120s; Plan 180s; 300s cumulative active planning/audit, excluding owner waiting |
+| Planning | Clarify 120s; Plan 180s; 300s cumulative active Clarify/Plan, excluding owner waiting |
 | Work allocation | At most six initial packets; 56 combined research/edit jobs per round |
 | Renewal | At most three slices per packet; 600s dispatch limit and eight reserved model turns per slice |
 | Packet/run model budget | 24 turns / 1M reserved tokens per packet; 256 turns / 8M per run across revisions |
@@ -109,12 +111,14 @@ Cost checkpoints can retain explicit USD rows with source-claim links, units,
 geography/date, assumptions and inclusions/exclusions. The
 [calculator](../apps/agent-platform/crates/research/src/quantitative.rs) uses integer
 cents, keeps gross/incremental scenarios separate and leaves unknown quantities
-null. It checks declared arithmetic/ownership, not whether prices are current,
-comparable or complete; range endpoints are not confidence intervals.
+null. It checks declared packet-row arithmetic/ownership, not whether prices are
+current, comparable or complete; range endpoints are not confidence intervals.
+The writer's cross-packet totals and prose are not automatically recomputed by this
+helper and still require manual verification.
 
 ```mermaid
 flowchart LR
-    clarify["Clarify / retain unknowns"] --> plan["Plan + scope review"]
+    clarify["Clarify / retain unknowns"] --> plan["Plan + contract checks"]
     plan --> slices["Bounded evidence slices"]
     slices --> checkpoints["Durable passages + checkpoints"]
     checkpoints --> snapshot["Immutable snapshot"] --> draft["Provisional draft + exact review"]
