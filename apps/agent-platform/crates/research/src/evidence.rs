@@ -1,6 +1,6 @@
 //! Validation of passages copied from the authenticated retrieval upstream.
 //! The copy proves what was returned, not that its claims are true.
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
@@ -106,6 +106,24 @@ pub(crate) fn passage_from_response(response: &Value) -> Option<Value> {
         return None;
     }
     Some(passage)
+}
+pub(crate) fn find_passages_from_response(response: &Value) -> Option<Vec<Value>> {
+    if response.pointer("/result/isError")?.as_bool()? {
+        return None;
+    }
+    let content = response.pointer("/result/content")?.as_array()?;
+    if content.len() != 1 || content[0].get("type")?.as_str()? != "text" {
+        return None;
+    }
+    let value: Value = serde_json::from_str(content[0].get("text")?.as_str()?).ok()?;
+    let matches = value.get("matches")?.as_array()?;
+    if matches.len() > 5 {
+        return None;
+    }
+    matches.iter().map(|passage| {
+        let wrapper=json!({"result":{"isError":false,"content":[{"type":"text","text":passage.to_string()}]}});
+        passage_from_response(&wrapper)
+    }).collect()
 }
 
 #[cfg(test)]

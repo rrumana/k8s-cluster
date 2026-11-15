@@ -379,6 +379,7 @@ async fn activity(
     }
     let run_id = Uuid::parse_str(&request.run_id).map_err(|_| invalid())?;
     if request.brief.revision == 0
+        || (request.adaptive_research && (!request.incremental || !request.scoped_planning))
         || request.brief.revision != request.brief.instructions.len() as u64
         || request
             .brief
@@ -479,6 +480,13 @@ async fn activity(
                                 &operation,
                                 (reason, None),
                             )
+                            .await
+                    }
+                    Err(ServiceError(StatusCode::BAD_GATEWAY, reason))
+                        if request.adaptive_research && request.phase == Phase::Review =>
+                    {
+                        service
+                            .retry_adaptive_review(&run, &request, draft, &operation, &task, reason)
                             .await
                     }
                     Err(ServiceError(StatusCode::BAD_GATEWAY, _)) => {
@@ -616,6 +624,9 @@ impl Service {
             .ok_or(ServiceError(StatusCode::NOT_FOUND, "run not found"))?;
         let run: Run = serde_json::from_value(row.get("state"))
             .map_err(|_| unavailable("invalid stored run"))?;
+        if request.adaptive_research && !run.request.incremental {
+            return Err(conflict());
+        }
         if let Some(row)=sqlx::query("SELECT request,response FROM research_phase_receipts WHERE run_id=$1 AND idempotency_key=$2").bind(run_id).bind(key).fetch_optional(&mut *tx).await? {
             if row.get::<Value,_>("request")!=*payload { return Err(conflict()); }
             if let Some(response)=row.get::<Option<Value>,_>("response") {
@@ -751,6 +762,9 @@ impl Service {
             let content: Value = row.get("content");
             let digest: String = row.get("digest");
             if content.get("brief") != Some(&json!(request.brief))
+                || (request.adaptive_research
+                    && matches!(request.phase, Phase::Review | Phase::Publish)
+                    && content.get("answer_contract") != Some(&json!(request.answer_contract)))
                 || (request.incremental
                     && matches!(request.phase, Phase::Review | Phase::Publish)
                     && (content.get("snapshot_id") != Some(&json!(request.snapshot_id))
@@ -779,7 +793,7 @@ impl Service {
                     || (request.base_digest.is_some()
                         && !(request.incremental
                             && request.phase == Phase::Finalize
-                            && request.fallback)))
+                            && (request.fallback || request.coverage_wrapup))))
             {
                 return Err(invalid());
             }
@@ -842,12 +856,25 @@ impl Service {
                 && request.phase == Phase::Draft
                 && let Some(base) = draft.as_ref()
             {
-                Self::resolve_proposals(&mut tx, run_id, request, base).await?
+                if request.adaptive_research
+                    && request.coverage_wrapup
+                    && request.wrapping_up
+                    && request.proposals.is_empty()
+                {
+                    let bound:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='finalize' AND request->>'coverage_wrapup'='true' AND request->'brief'=$2 AND request->>'draft_id'=$3 AND request->>'base_digest'=$4 AND response->>'snapshot_id'=$5 AND response->>'snapshot_digest'=$6 AND response->'findings'=$7 AND response->'gaps'=$8)")
+                        .bind(run_id).bind(json!(request.brief)).bind(base.id.to_string()).bind(&base.digest).bind(request.snapshot_id.as_deref()).bind(request.snapshot_digest.as_deref()).bind(json!(request.findings)).bind(json!(request.gaps)).fetch_one(&mut *tx).await?;
+                    if !bound {
+                        return Err(conflict());
+                    }
+                    Vec::new()
+                } else {
+                    Self::resolve_proposals(&mut tx, run_id, request, base).await?
+                }
             } else {
                 Vec::new()
             };
             let mut previous_scoped = None;
-            let checkpoint_evidence = if let Some(value) = snapshot.as_ref() {
+            let mut checkpoint_evidence = if let Some(value) = snapshot.as_ref() {
                 Some(Self::resolve_checkpoint_evidence(&mut tx, run_id, value).await?)
             } else if request.incremental
                 && request.phase == Phase::Research
@@ -870,6 +897,29 @@ impl Service {
             } else {
                 None
             };
+            if request.adaptive_research
+                && let Some(items) = checkpoint_evidence.as_mut().and_then(Value::as_array_mut)
+            {
+                for item in items {
+                    let id = item
+                        .pointer("/checkpoint/checkpoint_id")
+                        .and_then(Value::as_str)
+                        .ok_or_else(conflict)?
+                        .to_owned();
+                    for claim in item
+                        .pointer_mut("/checkpoint/claims")
+                        .and_then(Value::as_array_mut)
+                        .ok_or_else(conflict)?
+                    {
+                        let claim_id = claim
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .ok_or_else(conflict)?
+                            .to_owned();
+                        claim["evidence_id"] = json!(format!("checkpoint:{id}#{claim_id}"));
+                    }
+                }
+            }
             let updated = OperationRequest {
                 run_id,
                 step_key: step_key.into(),
@@ -1311,6 +1361,80 @@ impl Service {
             }
         }
     }
+    async fn retry_adaptive_review(
+        &self,
+        run: &Run,
+        request: &PhaseRequest,
+        draft: Option<Draft>,
+        original: &OperationRequest,
+        task: &a2a::Task,
+        reason: &'static str,
+    ) -> Result<PhaseResponse> {
+        let run_id = original.run_id;
+        let invalid_output =
+            || ServiceError(StatusCode::UNPROCESSABLE_ENTITY, "invalid agent output");
+        if !request.adaptive_research || request.phase != Phase::Review {
+            return Err(invalid_output());
+        }
+        let candidate = task_text(task).map_err(|_| invalid_output())?;
+        if candidate.len() > 131_072 {
+            return Err(invalid_output());
+        }
+        let mut prompt: Value =
+            serde_json::from_str(&original.message).map_err(|_| invalid_output())?;
+        prompt["candidate_review_output"] = json!(candidate);
+        prompt["review_validation_error"] = json!(reason);
+        prompt["review_correction_instruction"] = json!(
+            "Correct the malformed review once. Preserve valid judgments and the exact supplied draft ID, draft digest, snapshot, answer contract and evidence IDs. Return the full required JSON coverage for every requirement. Do not invent evidence or alter the draft."
+        );
+        let retry = OperationRequest {
+            run_id,
+            step_key: format!("{}-review-format-retry", original.step_key),
+            agent: original.agent.clone(),
+            message: serde_json::to_string(&prompt).map_err(|_| invalid_output())?,
+        };
+        if retry.message.len() > 7 * 1024 * 1024 || !fits_model_context(&retry.message) {
+            return Err(evidence_context_limit());
+        }
+        let mut tx = self.db.begin().await?;
+        let state: Value = sqlx::query_scalar("SELECT state FROM runs WHERE id=$1 FOR UPDATE")
+            .bind(run_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        let current: Run =
+            serde_json::from_value(state).map_err(|_| unavailable("invalid stored run"))?;
+        let cancelled: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM research_cancellations WHERE run_id=$1)",
+        )
+        .bind(run_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if cancelled || current.status != Status::Running || !same_brief(&current, request) {
+            return Err(conflict());
+        }
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO agent_operations(id,run_id,step_key,session_request_id,message_id,status,agent_namespace,agent_name,request_sha256,instruction_revision) VALUES($1,$2,$3,$4,$5,'prepared',$6,$7,$8,$9) ON CONFLICT(run_id,step_key) DO NOTHING")
+            .bind(id).bind(run_id).bind(&retry.step_key).bind(format!("session-{id}")).bind(format!("message-{id}")).bind(&retry.agent.namespace).bind(&retry.agent.name).bind(request_hash(&retry)).bind(request.brief.revision as i64).execute(&mut *tx).await?;
+        let saved: Vec<u8> = sqlx::query_scalar(
+            "SELECT request_sha256 FROM agent_operations WHERE run_id=$1 AND step_key=$2",
+        )
+        .bind(run_id)
+        .bind(&retry.step_key)
+        .fetch_one(&mut *tx)
+        .await?;
+        if saved != request_hash(&retry) {
+            return Err(conflict());
+        }
+        tx.commit().await?;
+        let repaired = self.finish_operation(&retry).await?;
+        match self
+            .interpret(run_id, run, request, draft, retry, &repaired)
+            .await
+        {
+            Err(ServiceError(StatusCode::BAD_GATEWAY, _)) => Err(invalid_output()),
+            result => result,
+        }
+    }
     async fn repair(
         &self,
         run_id: Uuid,
@@ -1636,7 +1760,25 @@ impl Service {
                     .get("finding")
                     .and_then(Value::as_str)
                     .is_some_and(|s| !s.trim().is_empty());
-                if !request.incremental || has_finding {
+                let discard_unsourced = request.adaptive_research
+                    && has_finding
+                    && matches!(
+                        response.slice_state,
+                        Some(
+                            agent_core::protocol::SliceState::Blocked
+                                | agent_core::protocol::SliceState::NoProgress
+                        )
+                    )
+                    && value
+                        .get("sources")
+                        .and_then(Value::as_array)
+                        .is_some_and(Vec::is_empty);
+                if discard_unsourced {
+                    response
+                        .normalizations
+                        .push("unsourced_terminal_finding_discarded".into());
+                }
+                if (!request.incremental || has_finding) && !discard_unsourced {
                     let parsed = if self.test_mode {
                         nonempty_text(value.get("finding"))?
                     } else {
@@ -1798,6 +1940,9 @@ impl Service {
                     content["snapshot_id"] = json!(request.snapshot_id);
                     content["snapshot_digest"] = json!(request.snapshot_digest);
                 }
+                if request.adaptive_research {
+                    content["answer_contract"] = json!(request.answer_contract);
+                }
                 sqlx::query("INSERT INTO research_artifacts(id,run_id,revision,kind,content,digest,test_only) VALUES($1,$2,$3,'draft',$4,$5,$6) ON CONFLICT DO NOTHING")
                     .bind(id).bind(run_id).bind(request.brief.revision as i64).bind(&content).bind(&digest).bind(self.test_mode).execute(&self.db).await?;
                 let row = sqlx::query("SELECT digest,content FROM research_artifacts WHERE id=$1")
@@ -1838,14 +1983,15 @@ impl Service {
                 ))?;
                 let (action, issues) = if request.incremental {
                     use agent_core::protocol::{ReviewAction, ReviewIssue, ReviewSeverity};
+                    let bad = || ServiceError(StatusCode::BAD_GATEWAY, "invalid typed review");
                     let action: ReviewAction = serde_json::from_value(
-                        value.get("review_action").cloned().ok_or_else(invalid)?,
+                        value.get("review_action").cloned().ok_or_else(bad)?,
                     )
-                    .map_err(|_| invalid())?;
+                    .map_err(|_| bad())?;
                     let issues: Vec<ReviewIssue> = serde_json::from_value(
-                        value.get("review_issues").cloned().ok_or_else(invalid)?,
+                        value.get("review_issues").cloned().ok_or_else(bad)?,
                     )
-                    .map_err(|_| invalid())?;
+                    .map_err(|_| bad())?;
                     let mut ids = std::collections::HashSet::new();
                     if issues.len() > 32
                         || issues.iter().any(|issue| {
@@ -1876,14 +2022,28 @@ impl Service {
                 } else {
                     (None, Vec::new())
                 };
+                let coverage = if request.adaptive_research {
+                    let bad = || {
+                        ServiceError(StatusCode::BAD_GATEWAY, "invalid adaptive review coverage")
+                    };
+                    let values: Vec<agent_core::protocol::RequirementCoverage> =
+                        serde_json::from_value(value.get("coverage").cloned().ok_or_else(bad)?)
+                            .map_err(|_| bad())?;
+                    let mut tx = self.db.begin().await?;
+                    Self::validate_adaptive_coverage(&mut tx, run_id, request, &values).await?;
+                    tx.commit().await?;
+                    values
+                } else {
+                    Vec::new()
+                };
                 let operation_id = self
                     .executor
                     .operation_id(run_id, &operation.step_key)
                     .await?
                     .ok_or_else(invalid)?;
-                sqlx::query("INSERT INTO research_reviews(draft_id,review_operation_id,brief_hash,draft_digest,approved,feedback,review_action,review_issues) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING")
-                    .bind(draft.id).bind(operation_id).bind(brief_hash(request)).bind(&draft.digest).bind(approved).bind(json!(feedback)).bind(action.map(|a|serde_json::to_value(a).expect("review action serializes").as_str().expect("string enum").to_owned())).bind(request.incremental.then(||json!(issues))).execute(&self.db).await?;
-                let saved = sqlx::query("SELECT approved,feedback,brief_hash,draft_digest,review_action,review_issues FROM research_reviews WHERE draft_id=$1 AND review_operation_id=$2")
+                sqlx::query("INSERT INTO research_reviews(draft_id,review_operation_id,brief_hash,draft_digest,approved,feedback,review_action,review_issues,coverage) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING")
+                    .bind(draft.id).bind(operation_id).bind(brief_hash(request)).bind(&draft.digest).bind(approved).bind(json!(feedback)).bind(action.map(|a|serde_json::to_value(a).expect("review action serializes").as_str().expect("string enum").to_owned())).bind(request.incremental.then(||json!(issues))).bind(request.adaptive_research.then(||json!(coverage))).execute(&self.db).await?;
+                let saved = sqlx::query("SELECT approved,feedback,brief_hash,draft_digest,review_action,review_issues,coverage FROM research_reviews WHERE draft_id=$1 AND review_operation_id=$2")
                     .bind(draft.id).bind(operation_id).fetch_one(&self.db).await?;
                 if saved.get::<bool, _>("approved") != approved
                     || saved.get::<Value, _>("feedback") != json!(feedback)
@@ -1899,6 +2059,8 @@ impl Service {
                         })
                     || saved.get::<Option<Value>, _>("review_issues")
                         != request.incremental.then(|| json!(issues))
+                    || saved.get::<Option<Value>, _>("coverage")
+                        != request.adaptive_research.then(|| json!(coverage))
                 {
                     return Err(conflict());
                 }
@@ -1906,6 +2068,7 @@ impl Service {
                 response.feedback = feedback;
                 response.review_action = action;
                 response.review_issues = issues;
+                response.coverage = coverage;
                 response.draft_id = Some(draft.id.to_string());
                 if approved {
                     response.approved_digest = Some(draft.digest);
@@ -1919,6 +2082,75 @@ impl Service {
                 .push("redundant_closing_brace".into());
         }
         Ok(response)
+    }
+    async fn validate_adaptive_coverage(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        run_id: Uuid,
+        request: &PhaseRequest,
+        coverage: &[agent_core::protocol::RequirementCoverage],
+    ) -> Result<()> {
+        use agent_core::protocol::CoverageStatus;
+        let bad = || ServiceError(StatusCode::BAD_GATEWAY, "invalid adaptive review coverage");
+        let contract = request.answer_contract.as_ref().ok_or_else(invalid)?;
+        let accepted:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='plan' AND request->'brief'=$2 AND (request->>'cycle')::int=$3 AND response->'answer_contract'=$4)")
+            .bind(run_id).bind(json!(request.brief)).bind(request.cycle as i32).bind(json!(contract)).fetch_one(&mut **tx).await?;
+        if !accepted {
+            return Err(conflict());
+        }
+        if coverage.len() != contract.requirements.len() || coverage.len() > 32 {
+            return Err(bad());
+        }
+        let snapshot = Uuid::parse_str(request.snapshot_id.as_deref().ok_or_else(invalid)?)
+            .map_err(|_| invalid())?;
+        let mut seen = std::collections::HashSet::new();
+        for item in coverage {
+            if !seen.insert(&item.requirement_id)
+                || !contract
+                    .requirements
+                    .iter()
+                    .any(|r| r.id == item.requirement_id)
+                || item.explanation.trim().is_empty()
+                || item.explanation.len() > 2048
+                || item.evidence_claim_ids.len() > 64
+            {
+                return Err(bad());
+            }
+            if matches!(
+                item.status,
+                CoverageStatus::Answered | CoverageStatus::Partial
+            ) && item.evidence_claim_ids.is_empty()
+            {
+                return Err(bad());
+            }
+            if item.status == CoverageStatus::BlockedByOwner
+                && !contract
+                    .unknowns
+                    .iter()
+                    .any(|u| u.blocks.contains(&item.requirement_id))
+            {
+                return Err(bad());
+            }
+            let mut refs = std::collections::HashSet::new();
+            for evidence in &item.evidence_claim_ids {
+                if evidence.len() > 650 || !refs.insert(evidence) {
+                    return Err(bad());
+                }
+                let (prefix, claim) = evidence.split_once('#').ok_or_else(bad)?;
+                let id = prefix
+                    .strip_prefix("checkpoint:")
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(bad)?;
+                if claim.trim().is_empty() {
+                    return Err(bad());
+                }
+                let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_snapshots s JOIN research_checkpoints c ON s.content->'checkpoints' ? c.id::text JOIN research_packet_operations p ON p.operation_id=c.operation_id WHERE s.id=$1 AND s.run_id=$2 AND s.revision=$3 AND s.digest=$4 AND c.id=$5 AND p.run_id=s.run_id AND p.revision=s.revision AND EXISTS(SELECT 1 FROM jsonb_array_elements(c.content->'claims') q WHERE q->>'id'=$6))")
+                    .bind(snapshot).bind(run_id).bind(request.brief.revision as i64).bind(request.snapshot_digest.as_deref().ok_or_else(invalid)?).bind(id).bind(claim).fetch_one(&mut **tx).await?;
+                if !exists {
+                    return Err(bad());
+                }
+            }
+        }
+        Ok(())
     }
     async fn continuation_has_new_claim(db: &PgPool, op: Uuid) -> Result<bool> {
         let rows=sqlx::query("SELECT c.content,p.operation_id FROM research_packet_operations current_op JOIN research_packet_operations p ON (p.run_id,p.revision,p.cycle,p.packet_id)=(current_op.run_id,current_op.revision,current_op.cycle,current_op.packet_id) AND p.slice<=current_op.slice JOIN research_checkpoints c ON c.operation_id=p.operation_id WHERE current_op.operation_id=$1 ORDER BY p.slice,c.created_at,c.id")
@@ -2010,6 +2242,14 @@ impl Service {
             .await?;
             persisted.searches_used =
                 Some(u16::try_from(used).map_err(|_| unavailable("invalid search usage"))?);
+            if request.adaptive_research {
+                let (turns,allocated,tokens):(i64,i64,i64)=sqlx::query_as("SELECT COALESCE(sum(turns_used),0)::bigint,COALESCE(sum(search_limit),0)::bigint,COALESCE(sum(tokens_reserved),0)::bigint FROM research_packet_budgets WHERE run_id=$1").bind(run_id).fetch_one(&mut *tx).await?;
+                persisted.turns_used = Some(u16::try_from(turns).map_err(|_| invalid())?);
+                let cap = i64::from((run.request.profile.budget_seconds / 12).clamp(16, 512));
+                persisted.searches_available =
+                    Some(u16::try_from((cap - allocated).max(0)).map_err(|_| invalid())?);
+                persisted.tokens_available = Some((8_000_000_i64 - tokens).max(0) as u64);
+            }
         }
         if matches!(request.phase, Phase::Clarify | Phase::Plan) && !response.questions.is_empty() {
             let id = Uuid::new_v4();
@@ -2294,9 +2534,27 @@ impl Service {
         if saved != (content, digest.clone()) {
             return Err(conflict());
         }
+        let (searches_used, turns_used, searches_available, tokens_available) = if request
+            .adaptive_research
+        {
+            let (s,t,a,tokens):(i64,i64,i64,i64)=sqlx::query_as("SELECT COALESCE(sum(searches_used),0)::bigint,COALESCE(sum(turns_used),0)::bigint,COALESCE(sum(search_limit),0)::bigint,COALESCE(sum(tokens_reserved),0)::bigint FROM research_packet_budgets WHERE run_id=$1").bind(run_id).fetch_one(&mut *tx).await?;
+            let cap = i64::from((run.request.profile.budget_seconds / 12).clamp(16, 512));
+            (
+                Some(u16::try_from(s).map_err(|_| invalid())?),
+                Some(u16::try_from(t).map_err(|_| invalid())?),
+                Some(u16::try_from((cap - a).max(0)).map_err(|_| invalid())?),
+                Some((8_000_000_i64 - tokens).max(0) as u64),
+            )
+        } else {
+            (None, None, None, None)
+        };
         tx.commit().await?;
         Ok(PhaseResponse {
             approved: true,
+            searches_used,
+            turns_used,
+            searches_available,
+            tokens_available,
             findings,
             gaps,
             snapshot_id: Some(id.to_string()),
@@ -2325,7 +2583,7 @@ impl Service {
         if cancelled || run.status != Status::Running || !same_brief(&run, request) {
             return Err(conflict());
         }
-        if request.incremental && request.fallback {
+        if request.incremental && (request.fallback || request.coverage_wrapup) {
             let active=sqlx::query("SELECT id,agent_namespace,agent_name FROM agent_operations WHERE run_id=$1 AND status NOT IN ('completed','cancelled','failed')")
                 .bind(run_id).fetch_all(&mut *tx).await?;
             if !active.is_empty() {
@@ -2347,6 +2605,12 @@ impl Service {
         let existing: Option<Value> = sqlx::query_scalar("SELECT response FROM research_finalization_manifests WHERE run_id=$1 AND revision=$2 AND cycle=$3")
             .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).fetch_optional(&mut *tx).await?;
         if let Some(value) = existing {
+            if request.adaptive_research && request.coverage_wrapup {
+                let response =
+                    Self::seal_coverage_gap_snapshot(&mut tx, run_id, request, &value).await?;
+                tx.commit().await?;
+                return Ok(response);
+            }
             if request.incremental && request.fallback {
                 let fallback = Self::seal_approved_snapshot(&mut tx, run_id, request).await?;
                 tx.commit().await?;
@@ -2356,6 +2620,9 @@ impl Service {
                 .map_err(|_| unavailable("invalid finalization manifest"))?;
             tx.commit().await?;
             return Ok(response);
+        }
+        if request.coverage_wrapup {
+            return Err(conflict());
         }
         sqlx::query("INSERT INTO research_finalizations(run_id,revision,cycle) VALUES($1,$2,$3) ON CONFLICT DO NOTHING")
             .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).execute(&mut *tx).await?;
@@ -2507,6 +2774,14 @@ impl Service {
             gaps,
             ..Default::default()
         };
+        if request.adaptive_research {
+            let (turns,allocated,tokens):(i64,i64,i64)=sqlx::query_as("SELECT COALESCE(sum(turns_used),0)::bigint,COALESCE(sum(search_limit),0)::bigint,COALESCE(sum(tokens_reserved),0)::bigint FROM research_packet_budgets WHERE run_id=$1").bind(run_id).fetch_one(&mut *tx).await?;
+            response.turns_used = Some(u16::try_from(turns).map_err(|_| invalid())?);
+            let cap = i64::from((run.request.profile.budget_seconds / 12).clamp(16, 512));
+            response.searches_available =
+                Some(u16::try_from((cap - allocated).max(0)).map_err(|_| invalid())?);
+            response.tokens_available = Some((8_000_000_i64 - tokens).max(0) as u64);
+        }
         if request.incremental {
             let checkpoints: Vec<Uuid> = sqlx::query_scalar("SELECT c.id FROM research_checkpoints c JOIN research_packet_operations p ON p.operation_id=c.operation_id WHERE p.run_id=$1 AND p.revision=$2 AND p.cycle<=$3 ORDER BY p.cycle,p.packet_id,p.slice,c.created_at,c.id")
                 .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i32).fetch_all(&mut *tx).await?;
@@ -2560,6 +2835,99 @@ impl Service {
         } else {
             serde_json::from_value(saved).map_err(|_| unavailable("invalid finalization manifest"))
         }
+    }
+    async fn seal_coverage_gap_snapshot(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        run_id: Uuid,
+        request: &PhaseRequest,
+        original: &Value,
+    ) -> Result<PhaseResponse> {
+        use agent_core::protocol::CoverageStatus;
+        if !request.wrapping_up || request.fallback || !request.adaptive_research {
+            return Err(conflict());
+        }
+        let previous: PhaseResponse =
+            serde_json::from_value(original.clone()).map_err(|_| conflict())?;
+        if previous.snapshot_id != request.snapshot_id
+            || previous.snapshot_digest != request.snapshot_digest
+        {
+            return Err(conflict());
+        }
+        let snapshot = Uuid::parse_str(request.snapshot_id.as_deref().ok_or_else(invalid)?)
+            .map_err(|_| invalid())?;
+        let draft = Uuid::parse_str(request.draft_id.as_deref().ok_or_else(invalid)?)
+            .map_err(|_| invalid())?;
+        let row=sqlx::query("SELECT s.content,r.coverage FROM research_snapshots s JOIN research_artifacts d ON d.run_id=s.run_id AND d.revision=s.revision AND d.id=$4 AND d.digest=$5 AND d.kind='draft' JOIN research_reviews r ON r.draft_id=d.id AND r.draft_digest=d.digest WHERE s.id=$1 AND s.run_id=$2 AND s.digest=$3 AND d.content->>'snapshot_id'=s.id::text AND d.content->>'snapshot_digest'=s.digest AND d.content->'brief'=$6 AND d.content->'answer_contract'=$7 AND r.coverage IS NOT NULL ORDER BY r.created_at DESC LIMIT 1")
+            .bind(snapshot).bind(run_id).bind(request.snapshot_digest.as_deref().ok_or_else(invalid)?).bind(draft).bind(request.base_digest.as_deref().ok_or_else(invalid)?).bind(json!(request.brief)).bind(json!(request.answer_contract)).fetch_optional(&mut **tx).await?.ok_or_else(conflict)?;
+        let mut content: Value = row.get("content");
+        if content.get("cycle") != Some(&json!(request.cycle)) {
+            return Err(conflict());
+        }
+        let coverage: Vec<agent_core::protocol::RequirementCoverage> =
+            serde_json::from_value(row.get("coverage")).map_err(|_| conflict())?;
+        Self::validate_adaptive_coverage(tx, run_id, request, &coverage).await?;
+        let contract = request.answer_contract.as_ref().ok_or_else(invalid)?;
+        let mut gaps: Vec<String> =
+            serde_json::from_value(content.get("gaps").cloned().ok_or_else(conflict)?)
+                .map_err(|_| conflict())?;
+        let mut missing = 0;
+        for item in coverage {
+            if contract
+                .requirements
+                .iter()
+                .any(|r| r.id == item.requirement_id && r.priority == "core")
+                && !matches!(item.status, CoverageStatus::Answered)
+            {
+                let status = serde_json::to_value(item.status)
+                    .map_err(|_| invalid())?
+                    .as_str()
+                    .ok_or_else(invalid)?
+                    .to_owned();
+                let gap = format!("Requirement {}: {}", item.requirement_id, status);
+                if !request.gaps.contains(&gap) {
+                    return Err(conflict());
+                }
+                if !gaps.contains(&gap) {
+                    gaps.push(gap);
+                }
+                missing += 1;
+            }
+        }
+        if missing == 0
+            || gaps.len() > 168
+            || gaps.iter().any(|g| g.len() > 600)
+            || request.gaps.iter().any(|g| !gaps.contains(g))
+        {
+            return Err(conflict());
+        }
+        content["gaps"] = json!(gaps);
+        let digest = format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&content).map_err(|_| invalid())?)
+        );
+        let id = Uuid::new_v5(
+            &Uuid::NAMESPACE_OID,
+            format!("snapshot-{run_id}-{digest}").as_bytes(),
+        );
+        sqlx::query("INSERT INTO research_snapshots(id,run_id,revision,content,digest) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING")
+            .bind(id).bind(run_id).bind(request.brief.revision as i64).bind(&content).bind(&digest).execute(&mut **tx).await?;
+        let saved: (Value, String) = sqlx::query_as(
+            "SELECT content,digest FROM research_snapshots WHERE id=$1 AND run_id=$2",
+        )
+        .bind(id)
+        .bind(run_id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if saved != (content, digest.clone()) {
+            return Err(conflict());
+        }
+        sqlx::query("INSERT INTO research_snapshot_seals(run_id,revision,cycle,snapshot_id) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING")
+            .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i32).bind(id).execute(&mut **tx).await?;
+        let mut response = previous;
+        response.gaps = gaps;
+        response.snapshot_id = Some(id.to_string());
+        response.snapshot_digest = Some(digest);
+        Ok(response)
     }
     async fn seal_approved_snapshot(
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -2683,6 +3051,9 @@ impl Service {
             content["snapshot_id"] = json!(request.snapshot_id);
             content["snapshot_digest"] = json!(request.snapshot_digest);
         }
+        if request.adaptive_research {
+            content["answer_contract"] = json!(request.answer_contract);
+        }
         sqlx::query("INSERT INTO research_artifacts(id,run_id,revision,kind,content,digest,test_only) VALUES($1,$2,$3,'draft',$4,$5,$6) ON CONFLICT DO NOTHING")
             .bind(id).bind(run_id).bind(request.brief.revision as i64).bind(&content).bind(&digest).bind(self.test_mode).execute(&mut *tx).await?;
         let saved =
@@ -2748,6 +3119,8 @@ impl Service {
             test_only: row.get("test_only"),
         };
         if draft.test_only != self.test_mode
+            || (request.adaptive_research
+                && draft.content.get("answer_contract") != Some(&json!(request.answer_contract)))
             || (request.incremental
                 && (draft.content.get("snapshot_id") != Some(&json!(request.snapshot_id))
                     || draft.content.get("snapshot_digest")
@@ -2795,6 +3168,9 @@ impl Service {
             content["snapshot_id"] = json!(request.snapshot_id);
             content["snapshot_digest"] = json!(request.snapshot_digest);
         }
+        if request.adaptive_research {
+            content["answer_contract"] = json!(request.answer_contract);
+        }
         sqlx::query("INSERT INTO research_artifacts(id,run_id,revision,kind,content,digest,test_only) VALUES($1,$2,$3,'report',$4,$5,$6)")
             .bind(artifact_id).bind(run_id).bind(request.brief.revision as i64).bind(content).bind(&draft.digest).bind(self.test_mode).execute(&mut *tx).await?;
         run.apply(Command::Approve {
@@ -2831,6 +3207,9 @@ fn fits_model_context(message: &str) -> bool {
     serde_json::to_vec(message).is_ok_and(|wire| wire.len() <= 7 * 1024 * 1024)
 }
 fn digest_evidence(request: &PhaseRequest) -> Result<Vec<u8>> {
+    if request.adaptive_research {
+        return serde_json::to_vec(&json!({"findings":request.findings,"partial":request.partial,"gaps":request.gaps,"proposals":request.proposals,"base_draft_id":request.draft_id,"base_digest":request.base_digest,"snapshot_id":request.snapshot_id,"snapshot_digest":request.snapshot_digest,"answer_contract":request.answer_contract})).map_err(|_|invalid());
+    }
     if request.incremental {
         return serde_json::to_vec(&json!({"findings":request.findings,"partial":request.partial,"gaps":request.gaps,"proposals":request.proposals,"base_draft_id":request.draft_id,"base_digest":request.base_digest,"snapshot_id":request.snapshot_id,"snapshot_digest":request.snapshot_digest})).map_err(|_| invalid());
     }
@@ -2898,7 +3277,12 @@ fn render_draft(
     if test_mode {
         Ok(text)
     } else {
-        qualify_report_with_limits(&text, findings, request.evidence_refs)
+        let qualified = qualify_report_with_limits(&text, findings, request.evidence_refs)?;
+        if request.adaptive_research {
+            Ok(qualified.replacen("> **Model-generated research.** The sources below were reported by the model and were not independently fetched or checked by this service. Reviewer approval does not verify factual accuracy.","> **Model-generated research.** Retrieved passages have evidence receipts; model claims and additional reported links are not thereby verified. Reviewer approval does not establish factual accuracy.",1))
+        } else {
+            Ok(qualified)
+        }
     }
 }
 fn same_brief(run: &Run, request: &PhaseRequest) -> bool {
@@ -3825,7 +4209,9 @@ mod tests {
             work: None,
             search_budget_remaining: None,
             incremental: false,
+            adaptive_research: false,
             fallback: false,
+            coverage_wrapup: false,
             slice: 0,
             checkpoint: None,
             snapshot_id: None,
@@ -3863,7 +4249,7 @@ mod tests {
             .connect(&std::env::var("DATABASE_URL").unwrap())
             .await
             .unwrap();
-        sqlx::raw_sql("CREATE TABLE research_snapshots(id uuid PRIMARY KEY,run_id uuid NOT NULL,revision bigint NOT NULL,content jsonb NOT NULL,digest text NOT NULL); CREATE TABLE research_artifacts(id uuid PRIMARY KEY,run_id uuid NOT NULL,revision bigint NOT NULL,kind text NOT NULL,content jsonb NOT NULL,digest text NOT NULL); CREATE TABLE research_reviews(draft_id uuid NOT NULL,draft_digest text NOT NULL,approved boolean NOT NULL); CREATE TABLE research_snapshot_seals(run_id uuid NOT NULL,revision bigint NOT NULL,cycle integer NOT NULL,snapshot_id uuid NOT NULL,PRIMARY KEY(run_id,revision,cycle,snapshot_id));").execute(&db).await.unwrap();
+        sqlx::raw_sql("CREATE TABLE research_snapshots(id uuid PRIMARY KEY,run_id uuid NOT NULL,revision bigint NOT NULL,content jsonb NOT NULL,digest text NOT NULL); CREATE TABLE research_artifacts(id uuid PRIMARY KEY,run_id uuid NOT NULL,revision bigint NOT NULL,kind text NOT NULL,content jsonb NOT NULL,digest text NOT NULL); CREATE TABLE research_reviews(draft_id uuid NOT NULL,draft_digest text NOT NULL,approved boolean NOT NULL,coverage jsonb,created_at timestamptz DEFAULT now()); CREATE TABLE research_snapshot_seals(run_id uuid NOT NULL,revision bigint NOT NULL,cycle integer NOT NULL,snapshot_id uuid NOT NULL,PRIMARY KEY(run_id,revision,cycle,snapshot_id));").execute(&db).await.unwrap();
         let run = Uuid::new_v4();
         let snapshot = Uuid::new_v4();
         let draft = Uuid::new_v4();
@@ -4016,6 +4402,72 @@ mod tests {
         snapshot_request.gaps.clear();
         let snapshot_result = service.snapshot(run, &snapshot_request).await.unwrap();
         assert_eq!(snapshot_result.gaps, vec!["Unfinished research: new task"]);
+        let contract:agent_core::protocol::AnswerContract=serde_json::from_value(json!({"requirements":[{"id":"roof","question":"How much?","priority":"core"}],"constraints":[],"unknowns":[]})).unwrap();
+        let coverage:Vec<agent_core::protocol::RequirementCoverage>=serde_json::from_value(json!([{"requirement_id":"roof","status":"partial","evidence_claim_ids":[format!("checkpoint:{checkpoint}#a")],"explanation":"Some evidence exists."}])).unwrap();
+        sqlx::query(
+            "INSERT INTO research_phase_receipts(run_id,request,response) VALUES($1,$2,$3)",
+        )
+        .bind(run)
+        .bind(json!({"phase":"plan","brief":req.brief,"cycle":2}))
+        .bind(json!({"answer_contract":contract}))
+        .execute(&db)
+        .await
+        .unwrap();
+        let mut adaptive = snapshot_request.clone();
+        adaptive.adaptive_research = true;
+        adaptive.answer_contract = Some(contract);
+        adaptive.snapshot_id = snapshot_result.snapshot_id.clone();
+        adaptive.snapshot_digest = snapshot_result.snapshot_digest.clone();
+        let mut tx = db.begin().await.unwrap();
+        Service::validate_adaptive_coverage(&mut tx, run, &adaptive, &coverage)
+            .await
+            .unwrap();
+        let mut invalid_coverage = coverage.clone();
+        invalid_coverage[0].evidence_claim_ids =
+            vec![format!("checkpoint:{checkpoint}#not-present")];
+        assert!(matches!(
+            Service::validate_adaptive_coverage(&mut tx, run, &adaptive, &invalid_coverage).await,
+            Err(ServiceError(StatusCode::BAD_GATEWAY, _))
+        ));
+        assert!(
+            Service::validate_adaptive_coverage(&mut tx, run, &adaptive, &[])
+                .await
+                .is_err()
+        );
+        tx.rollback().await.unwrap();
+        let coverage_draft = Uuid::new_v4();
+        let digest = "d".repeat(64);
+        sqlx::query("INSERT INTO research_artifacts VALUES($1,$2,$3,'draft',$4,$5)").bind(coverage_draft).bind(run).bind(req.brief.revision as i64).bind(json!({"brief":req.brief,"snapshot_id":snapshot_result.snapshot_id,"snapshot_digest":snapshot_result.snapshot_digest,"answer_contract":adaptive.answer_contract})).bind(&digest).execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO research_reviews(draft_id,draft_digest,approved,coverage) VALUES($1,$2,true,$3)").bind(coverage_draft).bind(&digest).bind(json!(coverage)).execute(&db).await.unwrap();
+        adaptive.draft_id = Some(coverage_draft.to_string());
+        adaptive.base_digest = Some(digest);
+        adaptive.wrapping_up = true;
+        adaptive.coverage_wrapup = true;
+        adaptive.fallback = false;
+        adaptive.gaps = snapshot_result.gaps.clone();
+        adaptive.gaps.push("Requirement roof: partial".into());
+        let mut wrong_cycle = adaptive.clone();
+        wrong_cycle.cycle = 1;
+        let mut tx = db.begin().await.unwrap();
+        assert!(
+            Service::seal_coverage_gap_snapshot(
+                &mut tx,
+                run,
+                &wrong_cycle,
+                &json!(snapshot_result)
+            )
+            .await
+            .is_err()
+        );
+        tx.rollback().await.unwrap();
+        let mut tx = db.begin().await.unwrap();
+        let wrapped =
+            Service::seal_coverage_gap_snapshot(&mut tx, run, &adaptive, &json!(snapshot_result))
+                .await
+                .unwrap();
+        tx.commit().await.unwrap();
+        assert_ne!(wrapped.snapshot_id, adaptive.snapshot_id);
+        assert!(wrapped.gaps.contains(&"Requirement roof: partial".into()));
         let mut tx = db.begin().await.unwrap();
         assert!(
             service
@@ -4031,12 +4483,14 @@ mod tests {
             ))
         ));
         tx.rollback().await.unwrap();
-        sqlx::query("INSERT INTO research_reviews VALUES($1,$2,true)")
-            .bind(draft)
-            .bind("b".repeat(64))
-            .execute(&db)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO research_reviews(draft_id,draft_digest,approved) VALUES($1,$2,true)",
+        )
+        .bind(draft)
+        .bind("b".repeat(64))
+        .execute(&db)
+        .await
+        .unwrap();
         let mut tx = db.begin().await.unwrap();
         let result = Service::seal_approved_snapshot(&mut tx, run, &req)
             .await
@@ -4048,7 +4502,7 @@ mod tests {
             .fetch_one(&db)
             .await
             .unwrap();
-        assert_eq!(count, 1);
+        assert_eq!(count, 2);
         req.base_digest = Some("c".repeat(64));
         let mut tx = db.begin().await.unwrap();
         assert!(

@@ -414,12 +414,18 @@ impl Retrieval {
         .fetch_one(&mut *tx)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        let adaptive: bool = if incremental {
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_operations o JOIN research_phase_receipts r ON r.run_id=o.run_id AND o.step_key='phase-'||encode(sha256(convert_to(r.idempotency_key,'UTF8')),'hex') WHERE o.id=$1 AND r.request->>'phase'='research' AND r.request->>'adaptive_research'='true')")
+            .bind(op).fetch_one(&mut *tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?
+        } else {
+            false
+        };
         if tool == Some("research_progress") {
             if !incremental {
                 return Err(StatusCode::FORBIDDEN);
             }
             let (reason, retry_after) = slice_block_reason(&mut tx, op).await?;
-            let row=sqlx::query("SELECT b.search_limit,b.searches_used,b.turn_limit,b.turns_used,b.token_limit,b.tokens_reserved,p.tool_admissions FROM research_packet_budgets b JOIN research_packet_operations p USING(run_id,revision,cycle,packet_id) WHERE p.operation_id=$1")
+            let row=sqlx::query("SELECT b.search_limit,b.searches_used,b.turn_limit,b.turns_used,b.token_limit,b.tokens_reserved,b.tokens_actual,p.tool_admissions FROM research_packet_budgets b JOIN research_packet_operations p USING(run_id,revision,cycle,packet_id) WHERE p.operation_id=$1")
                 .bind(op).fetch_one(&mut *tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
             let checkpoints: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM research_checkpoints WHERE operation_id=$1",
@@ -428,7 +434,10 @@ impl Retrieval {
             .fetch_one(&mut *tx)
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-            let detail = json!({"blocked":reason.is_some(),"reason":reason,"retry_after_seconds":retry_after,"saved_checkpoints":checkpoints,"searches_used":row.get::<i32,_>("searches_used"),"search_limit":row.get::<i32,_>("search_limit"),"turns_used":row.get::<i32,_>("turns_used"),"turn_limit":row.get::<i32,_>("turn_limit"),"tokens_reserved":row.get::<i64,_>("tokens_reserved"),"token_limit":row.get::<i64,_>("token_limit"),"tool_admissions":row.get::<i32,_>("tool_admissions"),"tool_limit":48});
+            let mut detail = json!({"blocked":reason.is_some(),"reason":reason,"retry_after_seconds":retry_after,"saved_checkpoints":checkpoints,"searches_used":row.get::<i32,_>("searches_used"),"search_limit":row.get::<i32,_>("search_limit"),"turns_used":row.get::<i32,_>("turns_used"),"turn_limit":row.get::<i32,_>("turn_limit"),"tokens_reserved":row.get::<i64,_>("tokens_reserved"),"token_limit":row.get::<i64,_>("token_limit"),"tool_admissions":row.get::<i32,_>("tool_admissions"),"tool_limit":48});
+            if adaptive {
+                detail["tokens_actual"] = json!(row.get::<i64, _>("tokens_actual"));
+            }
             tx.commit()
                 .await
                 .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
@@ -446,8 +455,27 @@ impl Retrieval {
             let args = request
                 .pointer("/params/arguments")
                 .ok_or(StatusCode::BAD_REQUEST)?;
-            let detail =
-                crate::quantitative::calculate_costs(args).map_err(|_| StatusCode::BAD_REQUEST)?;
+            let result = if adaptive {
+                crate::quantitative::calculate_costs_for_policy(args, true)
+            } else {
+                crate::quantitative::calculate_costs(args)
+            };
+            let detail = match result {
+                Ok(v) => v,
+                Err(reason) => {
+                    tx.rollback()
+                        .await
+                        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                    return Ok((
+                        Some(tool_error(
+                            request["id"].clone(),
+                            "INVALID_ESTIMATE",
+                            reason,
+                        )),
+                        None,
+                    ));
+                }
+            };
             tx.commit()
                 .await
                 .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
@@ -470,6 +498,64 @@ impl Retrieval {
                 .and_then(Value::as_str)
                 .and_then(|s| Uuid::parse_str(s).ok())
                 .ok_or(StatusCode::BAD_REQUEST)?;
+            if args.get("action").and_then(Value::as_str) == Some("settle") {
+                if !adaptive {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                let get = |key: &str| {
+                    args.get(key)
+                        .and_then(Value::as_u64)
+                        .and_then(|v| i64::try_from(v).ok())
+                        .ok_or(StatusCode::BAD_REQUEST)
+                };
+                let prompt = get("prompt_tokens")?;
+                let output = get("output_tokens")?;
+                let total = get("total_tokens")?;
+                if total == 0 || prompt.checked_add(output) != Some(total) {
+                    return Err(StatusCode::BAD_REQUEST);
+                }
+                let row=sqlx::query("SELECT response,reserved_tokens,reserved_input,reserved_output FROM research_turn_reservations WHERE operation_id=$1 AND turn_id=$2 FOR UPDATE")
+                    .bind(op).bind(turn_id).fetch_optional(&mut *tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::BAD_REQUEST)?;
+                let response: Value = row.get("response");
+                let reserved: Option<i64> = row.get("reserved_tokens");
+                let input_limit: Option<i64> = row.get("reserved_input");
+                let output_limit: Option<i64> = row.get("reserved_output");
+                if response.get("allowed").and_then(Value::as_bool) != Some(true)
+                    || reserved.is_none_or(|n| total > n)
+                    || input_limit.is_none_or(|n| prompt > n)
+                    || output_limit.is_none_or(|n| output > n)
+                {
+                    return Err(StatusCode::BAD_REQUEST);
+                }
+                let prior:Option<(i64,i64,i64)>=sqlx::query_as("SELECT prompt_tokens,output_tokens,total_tokens FROM research_turn_usage WHERE operation_id=$1 AND turn_id=$2")
+                    .bind(op).bind(turn_id).fetch_optional(&mut *tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+                if let Some(prior) = prior {
+                    if prior != (prompt, output, total) {
+                        return Err(StatusCode::CONFLICT);
+                    }
+                } else {
+                    sqlx::query("INSERT INTO research_turn_usage(operation_id,turn_id,prompt_tokens,output_tokens,total_tokens) VALUES($1,$2,$3,$4,$5)")
+                        .bind(op).bind(turn_id).bind(prompt).bind(output).bind(total).execute(&mut *tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+                    sqlx::query("UPDATE research_packet_budgets b SET tokens_reserved=tokens_reserved-$2+$3,tokens_actual=tokens_actual+$3 FROM research_packet_operations p WHERE p.operation_id=$1 AND (b.run_id,b.revision,b.cycle,b.packet_id)=(p.run_id,p.revision,p.cycle,p.packet_id)")
+                        .bind(op).bind(reserved.unwrap()).bind(total).execute(&mut *tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+                }
+                tx.commit()
+                    .await
+                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                let detail = json!({"settled":true,"total_tokens":total});
+                return Ok((
+                    Some(
+                        json!({"jsonrpc":"2.0","id":id,"result":{"isError":false,"content":[{"type":"text","text":detail.to_string()}],"structuredContent":detail}}),
+                    ),
+                    None,
+                ));
+            }
+            if args
+                .get("action")
+                .is_some_and(|v| v.as_str() != Some("reserve"))
+            {
+                return Err(StatusCode::BAD_REQUEST);
+            }
             let input = args
                 .get("input_token_bound")
                 .and_then(Value::as_u64)
@@ -486,7 +572,7 @@ impl Retrieval {
                     .to_vec();
             let prior: Option<(Vec<u8>, Value)> = sqlx::query_as("SELECT request_hash,response FROM research_turn_reservations WHERE operation_id=$1 AND turn_id=$2")
                 .bind(op).bind(turn_id).fetch_optional(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-            let detail = if let Some((old_hash, mut response)) = prior {
+            let mut detail = if let Some((old_hash, mut response)) = prior {
                 if old_hash != hash {
                     return Err(StatusCode::CONFLICT);
                 }
@@ -494,8 +580,11 @@ impl Retrieval {
                     .bind(op).fetch_one(&mut *tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
                 let elapsed = elapsed.ok_or(StatusCode::FORBIDDEN)?.max(0.0);
                 response["remaining_seconds"] = json!((600.0 - elapsed).max(0.0).floor() as u64);
-                if elapsed >= 240.0 {
+                if elapsed >= if adaptive { 300.0 } else { 240.0 } {
                     response["closing"] = json!(true);
+                }
+                if adaptive && elapsed >= 480.0 {
+                    response["finalizing"] = json!(true);
                 }
                 if elapsed >= 600.0 {
                     response["allowed"] = json!(false);
@@ -519,7 +608,7 @@ impl Retrieval {
                     .bind(run_id).fetch_one(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
                 let reason = if elapsed >= 600.0 {
                     "slice_deadline"
-                } else if operation_turns >= 8 {
+                } else if operation_turns >= if adaptive { 16 } else { 8 } {
                     "slice_turn_limit"
                 } else if turns >= turn_limit || run_turns >= 256 {
                     "turn_limit"
@@ -535,13 +624,24 @@ impl Retrieval {
                     sqlx::query("UPDATE research_packet_budgets b SET turns_used=turns_used+1,tokens_reserved=tokens_reserved+$2 FROM research_packet_operations p WHERE p.operation_id=$1 AND (b.run_id,b.revision,b.cycle,b.packet_id)=(p.run_id,p.revision,p.cycle,p.packet_id)")
                         .bind(op).bind(total).execute(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
                 }
-                let detail = json!({"allowed":allowed,"reason":reason,"closing":elapsed>=240.0 || operation_turns + i64::from(allowed)>=6,
+                let admitted_turns = operation_turns + i64::from(allowed);
+                let mut detail = json!({"allowed":allowed,"reason":reason,"closing":elapsed>=if adaptive {300.0} else {240.0} || admitted_turns>=if adaptive {10} else {6},
                     "remaining_seconds":((600.0-elapsed).max(0.0).floor() as u64),
                     "turns_remaining":(turn_limit-turns-i32::from(allowed)).max(0),"tokens_remaining":(token_limit-tokens-if allowed {total} else {0}).max(0)});
-                sqlx::query("INSERT INTO research_turn_reservations(operation_id,turn_id,request_hash,response) VALUES($1,$2,$3,$4)")
-                    .bind(op).bind(turn_id).bind(hash).bind(&detail).execute(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                if adaptive {
+                    detail["finalizing"] = json!(elapsed >= 480.0 || admitted_turns >= 14);
+                }
+                sqlx::query("INSERT INTO research_turn_reservations(operation_id,turn_id,request_hash,response,reserved_tokens,reserved_input,reserved_output) VALUES($1,$2,$3,$4,$5,$6,$7)")
+                    .bind(op).bind(turn_id).bind(hash).bind(&detail).bind((adaptive && allowed).then_some(total)).bind((adaptive && allowed).then_some(input as i64)).bind((adaptive && allowed).then_some(output as i64)).execute(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
                 detail
             };
+            if adaptive {
+                let (turns,passages,checkpoints):(i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM research_turn_reservations WHERE operation_id=$1 AND response->>'allowed'='true'),(SELECT count(*) FROM research_passages WHERE operation_id=$1),(SELECT count(*) FROM research_checkpoints WHERE operation_id=$1)")
+                    .bind(op).fetch_one(&mut *tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+                detail["slice_turns_remaining"] = json!((16 - turns).max(0));
+                detail["saved_passages"] = json!(passages);
+                detail["saved_checkpoints"] = json!(checkpoints);
+            }
             tx.commit()
                 .await
                 .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
@@ -556,82 +656,150 @@ impl Retrieval {
             if !incremental {
                 return Err(StatusCode::FORBIDDEN);
             }
+            macro_rules! reject_checkpoint {
+                ($code:expr,$message:expr) => {{
+                    tx.rollback()
+                        .await
+                        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                    return Ok((
+                        Some(tool_error(request["id"].clone(), $code, $message)),
+                        None,
+                    ));
+                }};
+            }
             let args = request
                 .pointer("/params/arguments")
                 .ok_or(StatusCode::BAD_REQUEST)?;
-            let checkpoint_id = args
+            let Some(checkpoint_id) = args
                 .get("checkpoint_id")
                 .and_then(Value::as_str)
                 .and_then(|s| Uuid::parse_str(s).ok())
-                .ok_or(StatusCode::BAD_REQUEST)?;
-            let claims = args
-                .get("claims")
-                .and_then(Value::as_array)
-                .ok_or(StatusCode::BAD_REQUEST)?;
-            if claims.is_empty()
-                || claims.len() > 64
+            else {
+                reject_checkpoint!(
+                    "INVALID_CHECKPOINT_ID",
+                    "Use a stable UUID for checkpoint_id."
+                );
+            };
+            let Some(claims) = args.get("claims").and_then(Value::as_array) else {
+                reject_checkpoint!("INVALID_CLAIM", "Provide a claims array.");
+            };
+            if claims.is_empty() {
+                reject_checkpoint!(
+                    "EMPTY_CLAIMS",
+                    "Save a checkpoint only after reading a source and identifying a supported claim."
+                );
+            }
+            if claims.len() > 64
                 || serde_json::to_vec(args)
                     .map_err(|_| StatusCode::BAD_REQUEST)?
                     .len()
                     > 262_144
             {
-                return Err(StatusCode::BAD_REQUEST);
+                reject_checkpoint!(
+                    "INVALID_CLAIM",
+                    "Checkpoint exceeds the claim or byte limit."
+                );
             }
             let mut claim_ids = std::collections::HashSet::new();
             for claim in claims {
-                let claim_id = claim
+                let Some(claim_id) = claim
                     .get("id")
                     .and_then(Value::as_str)
                     .filter(|s| !s.trim().is_empty() && s.len() <= 512)
-                    .ok_or(StatusCode::BAD_REQUEST)?;
+                else {
+                    reject_checkpoint!("INVALID_CLAIM", "Each claim needs a nonempty unique id.");
+                };
                 if !claim_ids.insert(claim_id) {
-                    return Err(StatusCode::BAD_REQUEST);
+                    reject_checkpoint!(
+                        "INVALID_CLAIM",
+                        "Claim IDs must be unique within the checkpoint."
+                    );
                 }
-                let statement = claim
-                    .get("statement")
-                    .and_then(Value::as_str)
-                    .ok_or(StatusCode::BAD_REQUEST)?;
+                let Some(statement) = claim.get("statement").and_then(Value::as_str) else {
+                    reject_checkpoint!("INVALID_CLAIM", "Each claim needs a statement.");
+                };
                 if statement.trim().is_empty() || statement.len() > 8000 {
-                    return Err(StatusCode::BAD_REQUEST);
+                    reject_checkpoint!(
+                        "INVALID_CLAIM",
+                        "Claim statement must be nonempty and within 8000 bytes."
+                    );
                 }
-                let supports = claim
-                    .get("supports")
-                    .and_then(Value::as_array)
-                    .ok_or(StatusCode::BAD_REQUEST)?;
+                let Some(supports) = claim.get("supports").and_then(Value::as_array) else {
+                    reject_checkpoint!("INVALID_CLAIM", "Each claim needs a supports array.");
+                };
                 if supports.is_empty() || supports.len() > 32 {
-                    return Err(StatusCode::BAD_REQUEST);
+                    reject_checkpoint!(
+                        "INVALID_CLAIM",
+                        "Each claim needs one to 32 exact passage supports."
+                    );
                 }
                 for support in supports {
-                    let passage_id = support
-                        .get("passage_id")
-                        .and_then(Value::as_str)
-                        .ok_or(StatusCode::BAD_REQUEST)?;
-                    let quote = support
-                        .get("quote")
-                        .and_then(Value::as_str)
-                        .ok_or(StatusCode::BAD_REQUEST)?;
+                    let Some(passage_id) = support.get("passage_id").and_then(Value::as_str) else {
+                        reject_checkpoint!(
+                            "INVALID_PASSAGE_ID",
+                            "Use a pass_ ID returned by read_document or read_paper, not a URL or document ID."
+                        );
+                    };
+                    if passage_id.len() != 69
+                        || !passage_id.starts_with("pass_")
+                        || !passage_id[5..]
+                            .bytes()
+                            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+                    {
+                        reject_checkpoint!(
+                            "INVALID_PASSAGE_ID",
+                            "Use a pass_ ID returned by read_document or read_paper, not a URL or document ID."
+                        );
+                    }
+                    let Some(quote) = support.get("quote").and_then(Value::as_str) else {
+                        reject_checkpoint!(
+                            "QUOTE_NOT_FOUND",
+                            "Supply an exact nonempty quote from the copied passage."
+                        );
+                    };
                     if quote.trim().is_empty() || quote.len() > 8000 {
-                        return Err(StatusCode::BAD_REQUEST);
+                        reject_checkpoint!(
+                            "QUOTE_NOT_FOUND",
+                            "Supply an exact nonempty quote from the copied passage."
+                        );
                     }
                     let passages: Vec<Value> = sqlx::query_scalar("SELECT p.passage FROM research_passages p JOIN research_packet_operations source ON source.operation_id=p.operation_id JOIN research_packet_operations current_op ON current_op.operation_id=$1 WHERE source.run_id=current_op.run_id AND source.revision=current_op.revision AND source.cycle=current_op.cycle AND source.packet_id=current_op.packet_id AND source.slice<=current_op.slice AND p.passage_id=$2")
                         .bind(op).bind(passage_id).fetch_all(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                    if passages.is_empty() {
+                        reject_checkpoint!(
+                            "PASSAGE_NOT_FOUND",
+                            "Read this source passage first; only passages copied for this packet can support a claim."
+                        );
+                    }
                     if !passages.iter().any(|p| {
                         p.get("untrusted_source_text")
                             .and_then(Value::as_str)
                             .is_some_and(|text| text.contains(quote))
                     }) {
-                        return Err(StatusCode::BAD_REQUEST);
+                        reject_checkpoint!(
+                            "QUOTE_NOT_FOUND",
+                            "The quote must match copied passage text exactly."
+                        );
                     }
                 }
             }
             if args.get("cost_calculation").is_some() {
-                return Err(StatusCode::BAD_REQUEST);
+                reject_checkpoint!(
+                    "INVALID_ESTIMATE",
+                    "Supply estimate inputs only; calculation output is server generated."
+                );
             }
             let mut content = args.clone();
             if let Some(estimates) = args.get("estimates") {
-                let calculated =
-                    crate::quantitative::calculate_costs(&json!({"estimates":estimates}))
-                        .map_err(|_| StatusCode::BAD_REQUEST)?;
+                let inputs = json!({"estimates":estimates});
+                let calculated = match if adaptive {
+                    crate::quantitative::calculate_costs_for_policy(&inputs, true)
+                } else {
+                    crate::quantitative::calculate_costs(&inputs)
+                } {
+                    Ok(v) => v,
+                    Err(reason) => reject_checkpoint!("INVALID_ESTIMATE", reason),
+                };
                 for estimate in calculated["estimates"]
                     .as_array()
                     .ok_or(StatusCode::BAD_REQUEST)?
@@ -641,7 +809,10 @@ impl Retrieval {
                         .ok_or(StatusCode::BAD_REQUEST)?
                     {
                         if !id.as_str().is_some_and(|s| claim_ids.contains(s)) {
-                            return Err(StatusCode::BAD_REQUEST);
+                            reject_checkpoint!(
+                                "INVALID_ESTIMATE",
+                                "Each estimate must reference a claim ID in this checkpoint."
+                            );
                         }
                     }
                 }
@@ -661,7 +832,10 @@ impl Retrieval {
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
             if saved != Some((op, content, digest.clone())) {
-                return Err(StatusCode::CONFLICT);
+                reject_checkpoint!(
+                    "CHECKPOINT_ID_CONFLICT",
+                    "Reuse a checkpoint ID only with the exact same content."
+                );
             }
             tx.commit()
                 .await
@@ -869,7 +1043,8 @@ impl Retrieval {
             crate::evidence::normalize_paper_response(&mut output)
                 .ok_or(StatusCode::BAD_GATEWAY)?;
         }
-        if matches!(tool, Some("read_document" | "read_paper"))
+        if (matches!(tool, Some("read_document" | "read_paper"))
+            || (adaptive && tool == Some("find_in_document")))
             && output.pointer("/result/isError").and_then(Value::as_bool) == Some(false)
         {
             // A renewable operation must durably copy the actual returned bytes
@@ -892,15 +1067,23 @@ impl Retrieval {
                 if !current {
                     return Err(StatusCode::FORBIDDEN);
                 }
-                let passage = crate::evidence::passage_from_response(&output)
-                    .ok_or(StatusCode::BAD_GATEWAY)?;
-                let passage_id = passage["passage_id"]
-                    .as_str()
-                    .ok_or(StatusCode::BAD_GATEWAY)?;
-                let inserted=sqlx::query("INSERT INTO research_passages(operation_id,passage_id,passage) VALUES($1,$2,$3) ON CONFLICT DO NOTHING")
+                let passages = if tool == Some("find_in_document") {
+                    crate::evidence::find_passages_from_response(&output)
+                        .ok_or(StatusCode::BAD_GATEWAY)?
+                } else {
+                    vec![
+                        crate::evidence::passage_from_response(&output)
+                            .ok_or(StatusCode::BAD_GATEWAY)?,
+                    ]
+                };
+                for passage in passages {
+                    let passage_id = passage["passage_id"]
+                        .as_str()
+                        .ok_or(StatusCode::BAD_GATEWAY)?;
+                    let inserted=sqlx::query("INSERT INTO research_passages(operation_id,passage_id,passage) VALUES($1,$2,$3) ON CONFLICT DO NOTHING")
                     .bind(op).bind(passage_id).bind(&passage).execute(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-                new_passage = inserted.rows_affected() == 1;
-                let saved: Value = sqlx::query_scalar(
+                    new_passage |= inserted.rows_affected() == 1;
+                    let saved: Value = sqlx::query_scalar(
                     "SELECT passage FROM research_passages WHERE operation_id=$1 AND passage_id=$2",
                 )
                 .bind(op)
@@ -908,8 +1091,9 @@ impl Retrieval {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-                if saved != passage {
-                    return Err(StatusCode::CONFLICT);
+                    if saved != passage {
+                        return Err(StatusCode::CONFLICT);
+                    }
                 }
             }
             tx.commit()
@@ -925,6 +1109,7 @@ impl Retrieval {
                         | "open_document"
                         | "read_document"
                         | "read_paper"
+                        | "find_in_document"
                 )
             )
         {
@@ -981,13 +1166,13 @@ impl Retrieval {
                     .is_some_and(|name| TOOLS.contains(&name))
             });
             if incremental {
-                tools.push(json!({"name":"research_budget","description":"Runtime-only turn reservation; not for model invocation.","inputSchema":{"type":"object","properties":{"turn_id":{"type":"string"},"input_token_bound":{"type":"integer"},"output_token_bound":{"type":"integer"}},"required":["turn_id","input_token_bound","output_token_bound"]}}));
-                tools.push(crate::quantitative::tool_schema());
+                tools.push(json!({"name":"research_budget","description":"Runtime-only turn reservation; not for model invocation.","inputSchema":{"type":"object","properties":{"action":{"type":"string"},"turn_id":{"type":"string"},"input_token_bound":{"type":"integer"},"output_token_bound":{"type":"integer"},"prompt_tokens":{"type":"integer"},"output_tokens":{"type":"integer"},"total_tokens":{"type":"integer"}},"required":["turn_id"]}}));
+                tools.push(crate::quantitative::tool_schema_for_policy(adaptive));
                 tools.push(json!({"name":"research_progress","description":"Inspect this work slice's saved checkpoints, budgets and observed no-progress state; does not infer provider-wide health.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}}));
                 let estimates =
-                    crate::quantitative::tool_schema()["inputSchema"]["properties"]["estimates"]
+                    crate::quantitative::tool_schema_for_policy(adaptive)["inputSchema"]["properties"]["estimates"]
                         .clone();
-                tools.push(json!({"name":"research_checkpoint","description":"Persist supported claims from passages already read in this packet. Quotes must be exact substrings. Optional estimates are recomputed and bound to claim IDs. Provenance is not independent verification.","inputSchema":{"type":"object","properties":{"checkpoint_id":{"type":"string","description":"Stable UUID; reuse for an exact retry"},"claims":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"statement":{"type":"string"},"supports":{"type":"array","items":{"type":"object","properties":{"passage_id":{"type":"string"},"quote":{"type":"string"}},"required":["passage_id","quote"]}}},"required":["id","statement","supports"]}},"estimates":estimates},"required":["checkpoint_id","claims"]}}));
+                tools.push(json!({"name":"research_checkpoint","description":"Persist claims supported by exact copied passage text. Use pass_ IDs returned by read_document, read_paper or find_in_document, never document IDs or URLs; quote must be an exact substring. Optional estimates are recalculated and linked to claim IDs. Quote provenance does not prove the claim.","inputSchema":{"type":"object","properties":{"checkpoint_id":{"type":"string","format":"uuid","description":"Stable UUID; reuse for exact retry"},"claims":{"type":"array","minItems":1,"maxItems":64,"items":{"type":"object","properties":{"id":{"type":"string","minLength":1,"maxLength":512},"statement":{"type":"string","minLength":1,"maxLength":8000},"supports":{"type":"array","minItems":1,"maxItems":32,"items":{"type":"object","properties":{"passage_id":{"type":"string","pattern":"^pass_[0-9a-f]{64}$"},"quote":{"type":"string","minLength":1,"maxLength":8000}},"required":["passage_id","quote"]}}},"required":["id","statement","supports"]}},"estimates":estimates},"required":["checkpoint_id","claims"]}}));
             }
         }
         if let Some(request_id) = ledger {
@@ -1173,7 +1358,7 @@ mod tests {
             .connect(&std::env::var("DATABASE_URL").unwrap())
             .await
             .unwrap();
-        sqlx::raw_sql("CREATE TABLE runs(id uuid PRIMARY KEY,state jsonb NOT NULL); CREATE TABLE agent_operations(id uuid PRIMARY KEY,run_id uuid NOT NULL REFERENCES runs(id),session_id text,agent_namespace text,agent_name text,status text,cancel_requested boolean NOT NULL DEFAULT false,instruction_revision bigint,started_at timestamptz); CREATE TABLE research_cancellations(run_id uuid PRIMARY KEY REFERENCES runs(id)); CREATE TABLE research_reviews(id uuid PRIMARY KEY); CREATE FUNCTION research_immutable() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'immutable'; END $$;").execute(&db).await.unwrap();
+        sqlx::raw_sql("CREATE TABLE runs(id uuid PRIMARY KEY,state jsonb NOT NULL); CREATE TABLE agent_operations(id uuid PRIMARY KEY,run_id uuid NOT NULL REFERENCES runs(id),session_id text,step_key text,agent_namespace text,agent_name text,status text,cancel_requested boolean NOT NULL DEFAULT false,instruction_revision bigint,started_at timestamptz); CREATE TABLE research_phase_receipts(run_id uuid,idempotency_key text,request jsonb); CREATE TABLE research_cancellations(run_id uuid PRIMARY KEY REFERENCES runs(id)); CREATE TABLE research_reviews(id uuid PRIMARY KEY); CREATE FUNCTION research_immutable() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'immutable'; END $$;").execute(&db).await.unwrap();
         sqlx::raw_sql(include_str!(
             "../../../migrations/0013_research_search_budget.sql"
         ))
@@ -1182,6 +1367,12 @@ mod tests {
         .unwrap();
         sqlx::raw_sql(include_str!(
             "../../../migrations/0015_incremental_evidence.sql"
+        ))
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../../migrations/0016_adaptive_research.sql"
         ))
         .execute(&db)
         .await
@@ -1214,8 +1405,11 @@ mod tests {
                     if v["method"] == "tools/call" {
                         counter.fetch_add(1, Ordering::SeqCst);
                     }
-                    if v["method"] == "tools/call" && v["params"]["name"] == "read_document" && v["params"]["arguments"]["document_id"] == "durable" {
-                        let passage=json!({"passage_id":"pass_1","document_id":"doc_1","source_url":"https://example.org/source","content_sha256":"a".repeat(64),"start":0,"end":6,"total_chars":6,"untrusted_source_text":"éclair"});
+                    if v["method"] == "tools/call" && v["params"]["name"] == "find_in_document" {
+                        let passage=json!({"passage_id":"pass_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","document_id":"doc_1","source_url":"https://example.org/source","content_sha256":"b".repeat(64),"start":0,"end":6,"total_chars":6,"untrusted_source_text":"éclair"});
+                        Json(json!({"jsonrpc":"2.0","id":v["id"],"result":{"isError":false,"content":[{"type":"text","text":json!({"matches":[passage],"status":"ok"}).to_string()}]}}))
+                    } else if v["method"] == "tools/call" && v["params"]["name"] == "read_document" && v["params"]["arguments"]["document_id"] == "durable" {
+                        let passage=json!({"passage_id":"pass_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","document_id":"doc_1","source_url":"https://example.org/source","content_sha256":"a".repeat(64),"start":0,"end":6,"total_chars":6,"untrusted_source_text":"éclair"});
                         Json(json!({"jsonrpc":"2.0","id":v["id"],"result":{"isError":false,"content":[{"type":"text","text":passage.to_string()}]}}))
                     } else if v["method"] == "tools/list" {
                         Json(json!({"jsonrpc":"2.0","id":v["id"],"result":{"tools":[{"name":"search_papers"},{"name":"trending_papers"},{"name":"calculate"}]}}))
@@ -1413,7 +1607,7 @@ mod tests {
             .await
             .unwrap();
         let saved: Value = sqlx::query_scalar(
-            "SELECT passage FROM research_passages WHERE operation_id=$1 AND passage_id='pass_1'",
+            "SELECT passage FROM research_passages WHERE operation_id=$1 AND passage_id='pass_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'",
         )
         .bind(op2)
         .fetch_one(&db)
@@ -1421,7 +1615,7 @@ mod tests {
         .unwrap();
         assert_eq!(saved["untrusted_source_text"], "éclair");
         let checkpoint = Uuid::new_v4();
-        let call = json!({"jsonrpc":"2.0","id":201,"method":"tools/call","params":{"name":"research_checkpoint","arguments":{"checkpoint_id":checkpoint,"claims":[{"id":"claim-1","statement":"Observed","supports":[{"passage_id":"pass_1","quote":"écl"}]}]}}});
+        let call = json!({"jsonrpc":"2.0","id":201,"method":"tools/call","params":{"name":"research_checkpoint","arguments":{"checkpoint_id":checkpoint,"claims":[{"id":"claim-1","statement":"Observed","supports":[{"passage_id":"pass_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","quote":"écl"}]}]}}});
         let first = gateway
             .process(&session2, "uid2", Some(mcp2), call.clone())
             .await
@@ -1440,24 +1634,30 @@ mod tests {
         );
         let mut changed = call;
         changed["params"]["arguments"]["claims"][0]["statement"] = json!("different");
+        let changed = gateway
+            .process(&session2, "uid2", Some(mcp2), changed)
+            .await
+            .unwrap()
+            .0
+            .unwrap();
         assert_eq!(
-            gateway
-                .process(&session2, "uid2", Some(mcp2), changed)
-                .await
-                .unwrap_err(),
-            StatusCode::CONFLICT
+            changed["result"]["structuredContent"]["error"]["code"],
+            "CHECKPOINT_ID_CONFLICT"
         );
-        let unsupported = json!({"jsonrpc":"2.0","id":203,"method":"tools/call","params":{"name":"research_checkpoint","arguments":{"checkpoint_id":Uuid::new_v4(),"claims":[{"id":"bad","statement":"Fabricated","supports":[{"passage_id":"pass_1","quote":"not in source"}]}]}}});
+        let unsupported = json!({"jsonrpc":"2.0","id":203,"method":"tools/call","params":{"name":"research_checkpoint","arguments":{"checkpoint_id":Uuid::new_v4(),"claims":[{"id":"bad","statement":"Fabricated","supports":[{"passage_id":"pass_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","quote":"not in source"}]}]}}});
+        let unsupported = gateway
+            .process(&session2, "uid2", Some(mcp2), unsupported)
+            .await
+            .unwrap()
+            .0
+            .unwrap();
         assert_eq!(
-            gateway
-                .process(&session2, "uid2", Some(mcp2), unsupported)
-                .await
-                .unwrap_err(),
-            StatusCode::BAD_REQUEST
+            unsupported["result"]["structuredContent"]["error"]["code"],
+            "QUOTE_NOT_FOUND"
         );
         let estimate = json!({"id":"cost-1","component":"wiring","scenario":"upgrade","basis":"incremental","unit":"item","low_cents":100,"high_cents":200,"quantity":2,"geography":"test","as_of":"2026","inclusions":[],"exclusions":[],"assumptions":[],"claim_ids":["claim-1"]});
         let cost_checkpoint = Uuid::new_v4();
-        let cost_call = json!({"jsonrpc":"2.0","id":204,"method":"tools/call","params":{"name":"research_checkpoint","arguments":{"checkpoint_id":cost_checkpoint,"claims":[{"id":"claim-1","statement":"Observed","supports":[{"passage_id":"pass_1","quote":"écl"}]}],"estimates":[estimate]}}});
+        let cost_call = json!({"jsonrpc":"2.0","id":204,"method":"tools/call","params":{"name":"research_checkpoint","arguments":{"checkpoint_id":cost_checkpoint,"claims":[{"id":"claim-1","statement":"Observed","supports":[{"passage_id":"pass_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","quote":"écl"}]}],"estimates":[estimate]}}});
         gateway
             .process(&session2, "uid2", Some(mcp2), cost_call.clone())
             .await
@@ -1475,12 +1675,15 @@ mod tests {
         let mut bad_cost = cost_call;
         bad_cost["params"]["arguments"]["checkpoint_id"] = json!(Uuid::new_v4());
         bad_cost["params"]["arguments"]["estimates"][0]["claim_ids"] = json!(["missing"]);
+        let bad_cost = gateway
+            .process(&session2, "uid2", Some(mcp2), bad_cost)
+            .await
+            .unwrap()
+            .0
+            .unwrap();
         assert_eq!(
-            gateway
-                .process(&session2, "uid2", Some(mcp2), bad_cost)
-                .await
-                .unwrap_err(),
-            StatusCode::BAD_REQUEST
+            bad_cost["result"]["structuredContent"]["error"]["code"],
+            "INVALID_ESTIMATE"
         );
         let turn = Uuid::new_v4();
         let reserve = json!({"jsonrpc":"2.0","id":202,"method":"tools/call","params":{"name":"research_budget","arguments":{"turn_id":turn,"input_token_bound":100,"output_token_bound":8192}}});
@@ -1603,8 +1806,10 @@ mod tests {
         .execute(&db)
         .await
         .unwrap();
-        sqlx::query("INSERT INTO research_packet_budgets(run_id,revision,cycle,packet_id,search_limit,turn_limit,token_limit) VALUES($1,1,1,'repeat',8,24,1000000)").bind(run).execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO research_packet_budgets(run_id,revision,cycle,packet_id,search_limit,turn_limit,token_limit) VALUES($1,1,1,'repeat',8,48,1000000)").bind(run).execute(&db).await.unwrap();
         sqlx::query("INSERT INTO research_packet_operations(operation_id,run_id,revision,cycle,packet_id,slice) VALUES($1,$2,1,1,'repeat',0)").bind(op4).bind(run).execute(&db).await.unwrap();
+        sqlx::query("UPDATE agent_operations SET step_key='phase-'||encode(sha256(convert_to('adaptive-test','UTF8')),'hex') WHERE id=$1").bind(op4).execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO research_phase_receipts(run_id,idempotency_key,request) VALUES($1,'adaptive-test',$2)").bind(run).bind(json!({"phase":"research","adaptive_research":true})).execute(&db).await.unwrap();
         let mcp4 = gateway
             .process(
                 &session4,
@@ -1616,6 +1821,89 @@ mod tests {
             .unwrap()
             .1
             .unwrap();
+        let adaptive_turn = Uuid::new_v4();
+        let reserve = json!({"jsonrpc":"2.0","id":390,"method":"tools/call","params":{"name":"research_budget","arguments":{"turn_id":adaptive_turn,"input_token_bound":100,"output_token_bound":8192}}});
+        let reservation = gateway
+            .process(&session4, "uid4", Some(mcp4), reserve)
+            .await
+            .unwrap()
+            .0
+            .unwrap();
+        assert_eq!(
+            reservation["result"]["structuredContent"]["slice_turns_remaining"],
+            15
+        );
+        let settle = json!({"jsonrpc":"2.0","id":391,"method":"tools/call","params":{"name":"research_budget","arguments":{"action":"settle","turn_id":adaptive_turn,"prompt_tokens":20,"output_tokens":30,"total_tokens":50}}});
+        let result = gateway
+            .process(&session4, "uid4", Some(mcp4), settle.clone())
+            .await
+            .unwrap()
+            .0
+            .unwrap();
+        assert_eq!(result["result"]["structuredContent"]["settled"], true);
+        gateway
+            .process(&session4, "uid4", Some(mcp4), settle.clone())
+            .await
+            .unwrap();
+        let mut conflict = settle;
+        conflict["params"]["arguments"]["output_tokens"] = json!(31);
+        conflict["params"]["arguments"]["total_tokens"] = json!(51);
+        assert_eq!(
+            gateway
+                .process(&session4, "uid4", Some(mcp4), conflict)
+                .await
+                .unwrap_err(),
+            StatusCode::CONFLICT
+        );
+        let charged:(i64,i64)=sqlx::query_as("SELECT tokens_reserved,tokens_actual FROM research_packet_budgets WHERE run_id=$1 AND packet_id='repeat'").bind(run).fetch_one(&db).await.unwrap();
+        assert_eq!(charged, (50, 50));
+        for n in 2..=16 {
+            let result=gateway.process(&session4,"uid4",Some(mcp4),json!({"jsonrpc":"2.0","id":500+n,"method":"tools/call","params":{"name":"research_budget","arguments":{"turn_id":Uuid::new_v4(),"input_token_bound":100,"output_token_bound":8192}}})).await.unwrap().0.unwrap();
+            assert_eq!(result["result"]["structuredContent"]["allowed"], true);
+            assert_eq!(result["result"]["structuredContent"]["closing"], n >= 10);
+            assert_eq!(result["result"]["structuredContent"]["finalizing"], n >= 14);
+        }
+        let denied=gateway.process(&session4,"uid4",Some(mcp4),json!({"jsonrpc":"2.0","id":600,"method":"tools/call","params":{"name":"research_budget","arguments":{"turn_id":Uuid::new_v4(),"input_token_bound":100,"output_token_bound":8192}}})).await.unwrap().0.unwrap();
+        assert_eq!(
+            denied["result"]["structuredContent"]["reason"],
+            "slice_turn_limit"
+        );
+        let outstanding:(i64,i64)=sqlx::query_as("SELECT tokens_reserved,tokens_actual FROM research_packet_budgets WHERE run_id=$1 AND packet_id='repeat'").bind(run).fetch_one(&db).await.unwrap();
+        assert_eq!(outstanding, (50 + 15 * 8292, 50));
+        let missing = json!({"jsonrpc":"2.0","id":396,"method":"tools/call","params":{"name":"research_budget","arguments":{"action":"settle","turn_id":Uuid::new_v4(),"prompt_tokens":20,"output_tokens":30,"total_tokens":50}}});
+        assert_eq!(
+            gateway
+                .process(&session4, "uid4", Some(mcp4), missing)
+                .await
+                .unwrap_err(),
+            StatusCode::BAD_REQUEST
+        );
+        gateway.process(&session4,"uid4",Some(mcp4),json!({"jsonrpc":"2.0","id":392,"method":"tools/call","params":{"name":"find_in_document","arguments":{"document_id":"fixture","query":"cl"}}})).await.unwrap();
+        let passage_count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM research_passages WHERE operation_id=$1")
+                .bind(op4)
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(passage_count, 1);
+        let find_checkpoint = json!({"jsonrpc":"2.0","id":393,"method":"tools/call","params":{"name":"research_checkpoint","arguments":{"checkpoint_id":Uuid::new_v4(),"claims":[{"id":"claim","statement":"Observed","supports":[{"passage_id":"pass_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","quote":"écl"}]}]}}});
+        let result = gateway
+            .process(&session4, "uid4", Some(mcp4), find_checkpoint)
+            .await
+            .unwrap()
+            .0
+            .unwrap();
+        assert_eq!(result["result"]["isError"], false);
+        let empty=gateway.process(&session4,"uid4",Some(mcp4),json!({"jsonrpc":"2.0","id":394,"method":"tools/call","params":{"name":"research_checkpoint","arguments":{"checkpoint_id":Uuid::new_v4(),"claims":[]}}})).await.unwrap().0.unwrap();
+        assert_eq!(
+            empty["result"]["structuredContent"]["error"]["code"],
+            "EMPTY_CLAIMS"
+        );
+        let bad_id=gateway.process(&session4,"uid4",Some(mcp4),json!({"jsonrpc":"2.0","id":395,"method":"tools/call","params":{"name":"research_checkpoint","arguments":{"checkpoint_id":Uuid::new_v4(),"claims":[{"id":"c","statement":"Observed","supports":[{"passage_id":"doc_wrong","quote":"écl"}]}]}}})).await.unwrap().0.unwrap();
+        assert_eq!(
+            bad_id["result"]["structuredContent"]["error"]["code"],
+            "INVALID_PASSAGE_ID"
+        );
         for i in 0..3 {
             let result=gateway.process(&session4,"uid4",Some(mcp4),json!({"jsonrpc":"2.0","id":400+i,"method":"tools/call","params":{"name":"search_public_web","arguments":{"query":"same"}}})).await.unwrap().0.unwrap();
             assert_eq!(result["result"]["isError"], false);
