@@ -342,6 +342,7 @@ pub(crate) async fn read(State(app): State<App>, Path(id): Path<Uuid>) -> Result
         matches!(
             reason.as_str(),
             "budget_exhausted"
+                | "planning_budget_exhausted"
                 | "invalid_agent_output"
                 | "invalid_activity_response"
                 | "evidence_context_limit"
