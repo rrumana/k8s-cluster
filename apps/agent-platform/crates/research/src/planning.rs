@@ -652,7 +652,7 @@ pub(super) fn prompt_v6(mut value: Value, request: &PhaseRequest) -> Value {
         match request.phase {
             Phase::Plan => {
                 value["comparison_policy"] = json!(
-                    "Hold every owner-fixed dimension, footprint, program and service requirement constant across like-for-like scenarios. A baseline changes only the requested enhancement set, not the building size or scope. Do not change the garage, basement or room program to make a cheaper baseline. Unknown dimensions remain variables; do not invent a numeric range unless the owner authorized one. Assign evidence ownership for sizing inputs as well as prices: any conclusion requiring load, capacity, utilization or quantity needs a packet to research those inputs. The writer combines inputs but cannot supply missing domain evidence. Keep scopes concise and consolidate overlapping component ownership."
+                    "Hold every owner-fixed dimension, footprint, program and service requirement constant across like-for-like scenarios. A baseline changes only the requested enhancement set, not the building size or scope. Do not change owner-fixed scope to manufacture a cheaper baseline. Unknown dimensions remain variables; do not invent a numeric range unless the owner authorized one. Assign evidence ownership for sizing inputs as well as prices: any conclusion requiring load, capacity, utilization or quantity needs a packet to research those inputs. The writer combines inputs but cannot supply missing domain evidence. Keep scopes concise and consolidate overlapping component ownership."
                 );
             }
             Phase::Research => {
