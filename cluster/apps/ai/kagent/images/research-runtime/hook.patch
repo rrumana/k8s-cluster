@@ -2,12 +2,15 @@ diff --git a/go/adk/pkg/agent/agent.go b/go/adk/pkg/agent/agent.go
 index b5363b6..a33851d 100644
 --- a/go/adk/pkg/agent/agent.go
 +++ b/go/adk/pkg/agent/agent.go
-@@ -175,6 +175,9 @@ func createGoogleADKAgent(ctx context.Context, agentConfig *configv1.ADKAgentCon
+@@ -175,6 +175,12 @@ func createGoogleADKAgent(ctx context.Context, agentConfig *configv1.ADKAgentCon
  			makeOnToolErrorCallback(log),
  		},
  	}
 +	if researchReportGate.Get() {
 +		attachResearchGate(&llmAgentConfig)
++	}
++	if platformBoundsEnabled.Get() {
++		attachPlatformBounds(&llmAgentConfig)
 +	}
  	if agentConfig.Output != nil {
  		llmAgentConfig.OutputSchema, err = adkoutputschema.ToGenAISchema(agentConfig.Output.JsonSchema)
@@ -96,3 +99,18 @@ index 0000000..b078ab0
 +		}
 +	})
 +}
+diff --git a/go/adk/pkg/models/openai.go b/go/adk/pkg/models/openai.go
+--- a/go/adk/pkg/models/openai.go
++++ b/go/adk/pkg/models/openai.go
+@@ -4,3 +4,4 @@ import (
+ 	"context"
+ 	"fmt"
+ 	"log/slog"
++	"os"
+@@ -93,1 +94,6 @@ func NewOpenAIModel(ctx context.Context, config *OpenAIConfig) (*OpenAIModel, error)
+ 	opts = append(opts, option.WithHTTPClient(httpClient))
++	if os.Getenv("KAGENT_PLATFORM_BOUNDS") == "1" {
++		// Each HTTP generation requires its own durable reservation. SDK retries
++		// would otherwise repeat unknown work inside a single charged turn.
++		opts = append(opts, option.WithMaxRetries(0))
++	}
