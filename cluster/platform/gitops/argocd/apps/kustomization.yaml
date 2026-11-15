@@ -61,6 +61,7 @@ resources:
   - ai-shared-app.yaml
   - temporal-app.yaml
   - agent-platform-app.yaml
+  - kagent-platform-roles-app.yaml
   - media-shared-app.yaml
   - productivity-shared-app.yaml
   - other-shared-app.yaml
