@@ -1,0 +1,81 @@
+// Owner-only preview smoke. Creates a test run and creates/cleans up one temporary memory.
+// Requires PLAYWRIGHT_CORE_PATH, CHROMIUM_PATH and EXPECTED_IMAGE. The short-lived
+// Open WebUI token stays in this process/browser context and is never persisted.
+const { execFileSync } = require('node:child_process');
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const { chromium } = require(process.env.PLAYWRIGHT_CORE_PATH);
+const { CHROMIUM_PATH, EXPECTED_IMAGE } = process.env;
+if (!CHROMIUM_PATH || !EXPECTED_IMAGE) throw new Error('CHROMIUM_PATH and EXPECTED_IMAGE are required');
+const kubectl = (args) => execFileSync('kubectl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15000 });
+const list = JSON.parse(kubectl(['-n', 'ai', 'get', 'pods', '-l', 'app=openwebui', '-o', 'json']));
+const pod = list.items.find((p) => p.status.phase === 'Running' && p.status.containerStatuses?.some((c) => c.name === 'openwebui' && c.ready) && p.spec.containers.some((c) => c.name === 'openwebui' && c.image === EXPECTED_IMAGE));
+if (!pod) throw new Error('No ready Open WebUI pod with expected immutable image');
+const py = "from datetime import timedelta; from open_webui.utils.auth import create_token; print(create_token({'id':'419462d1-74ec-4696-ad97-8dfb88c4cb9f'}, timedelta(minutes=2)))";
+const lines = kubectl(['-n', 'ai', 'exec', pod.metadata.name, '-c', 'openwebui', '--', 'python', '-c', py]).trim().split(/\r?\n/);
+const token = lines.find((line) => /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(line));
+if (!token) throw new Error('Could not acquire ephemeral smoke token');
+(async () => {
+  const browser = await chromium.launch({ executablePath: CHROMIUM_PATH, headless: true, args: ['--no-sandbox'] });
+  try {
+    const context = await browser.newContext();
+    await context.addInitScript((value) => localStorage.setItem('token', value), token);
+    const page = await context.newPage();
+    await page.goto('https://chat.rcrumana.xyz/agent-platform?pane=research', { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.getByRole('heading', { name: 'Research', exact: true }).waitFor({ timeout: 30000 });
+    const banner = page.getByRole('status').filter({ hasText: 'research replies are synthetic test fixtures' });
+    await banner.waitFor({ timeout: 30000 });
+    assert.equal(await page.getByText('Access denied or agent platform unavailable.').count(), 0);
+    const modelsStatus = await page.evaluate(async () => {
+      const token = localStorage.getItem('token') || '';
+      return (await fetch('/api/models', { headers: { authorization: `Bearer ${token}` } })).status;
+    });
+    assert.equal(modelsStatus, 200, 'normal chat model-list endpoint failed');
+    const runMarker = `preview-smoke-research-${randomUUID()}`;
+    await page.locator('#brief').fill(runMarker);
+    await page.getByRole('button', { name: 'Start research', exact: true }).click();
+    await page.getByRole('heading', { name: runMarker, exact: true }).waitFor({ timeout: 30000 });
+    const report = page.getByRole('region', { name: 'Report' });
+    await report.waitFor({ state: 'visible', timeout: 90000 });
+    await report.getByText('Test only', { exact: true }).waitFor({ timeout: 10000 });
+    await page.getByText('Status: completed', { exact: false }).waitFor({ timeout: 10000 });
+    await page.goto('https://chat.rcrumana.xyz/agent-platform?pane=assistant', { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.getByRole('heading', { name: 'Assistant', exact: true }).waitFor({ timeout: 30000 });
+    await page.getByText('Memory controls are live.', { exact: false }).waitFor({ timeout: 30000 });
+    assert.equal(await page.getByRole('button', { name: 'Create schedule' }).isDisabled(), true);
+    assert.equal(await page.getByRole('button', { name: 'Open agent inbox' }).isDisabled(), true);
+    const marker = `preview-smoke-${randomUUID()}`;
+    const article = page.locator('article').filter({ hasText: marker });
+    let submitted = false;
+    try {
+      await page.locator('#memory').fill(marker);
+      submitted = true;
+      await page.getByRole('button', { name: 'Save memory' }).click();
+      await article.waitFor({ state: 'visible', timeout: 30000 });
+      await article.getByRole('button', { name: 'Confirm', exact: true }).click();
+      await article.getByText('Confirmed', { exact: false }).waitFor({ timeout: 30000 });
+      await article.getByRole('button', { name: 'Delete', exact: true }).click();
+      await article.waitFor({ state: 'detached', timeout: 30000 });
+    } finally {
+      if (submitted) {
+        // A failed refresh can hide a successfully created memory. Remove only
+        // our unique fixture if the UI did not finish deleting it.
+        const clean = await page.evaluate(async (fixture) => {
+          const auth = `Bearer ${localStorage.getItem('token') || ''}`;
+          const headers = { authorization: auth };
+          const list = await fetch('/api/agent-platform-bridge/memories', { headers });
+          if (!list.ok) return false;
+          const found = (await list.json()).filter((item) => item.content === fixture);
+          for (const item of found) {
+            const removed = await fetch(`/api/agent-platform-bridge/memories/${item.id}`, { method: 'DELETE', headers: { ...headers, 'idempotency-key': crypto.randomUUID() } });
+            if (!removed.ok) return false;
+          }
+          return true;
+        }, marker);
+        assert.equal(clean, true, 'could not clean up temporary preview memory');
+      }
+    }
+    await context.close();
+    console.log('Owner preview smoke passed: synthetic banner, test report via SSE, chat models, memory create/confirm/delete, unavailable controls.');
+  } finally { await browser.close(); }
+})().catch((error) => { console.error('Owner preview smoke failed:', error.message); process.exitCode = 1; });

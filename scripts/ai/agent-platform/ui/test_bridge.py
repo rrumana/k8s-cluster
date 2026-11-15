@@ -75,3 +75,7 @@ def test_forward_only_allowlisted_headers_and_routes(monkeypatch):
         assert client.get('/bridge/runs/' + resource + '/artifacts', headers={'authorization': 'Bearer session'}).status_code == 200
         assert client.get('/bridge/artifacts/not-a-uuid', headers={'authorization': 'Bearer session'}).status_code == 404
         assert len(calls) == 3
+        for method, path in [('POST', '/bridge/memories'), ('POST', '/bridge/memories/' + resource + '/confirm'), ('DELETE', '/bridge/memories/' + resource)]:
+            response = client.request(method, path, headers={'authorization': 'Bearer session', 'idempotency-key': 'stable-fixture-key'})
+            assert response.status_code == 200
+            assert calls[-1][2]['headers']['idempotency-key'] == 'stable-fixture-key'

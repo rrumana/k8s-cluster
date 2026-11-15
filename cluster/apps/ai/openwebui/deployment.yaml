@@ -45,7 +45,7 @@ spec:
         # Review-locked overlay: an upstream source change fails this init step
         # until the cumulative reply-budget behavior has been requalified.
         - name: turn-budget-overlay
-          image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.13.0@sha256:2272b0fb7c8783a016bcc179abb467cfa34590c99c5e6560fe0e9155b4820a09
+          image: harbor.rcrumana.xyz/mirror/open-webui/agent-preview@sha256:07a1124d980e96862395ce3e1dcbe5f9705a11ea938d10fea6b7ba9478e7dd1b
           command: [python, /budget/patch-middleware.py]
           args:
             - /app/backend/open_webui/utils/middleware.py
@@ -65,7 +65,7 @@ spec:
         # writable replacement from the image before mounting it over the
         # root-owned image directory in the non-root application container.
         - name: static-assets
-          image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.13.0@sha256:2272b0fb7c8783a016bcc179abb467cfa34590c99c5e6560fe0e9155b4820a09
+          image: harbor.rcrumana.xyz/mirror/open-webui/agent-preview@sha256:07a1124d980e96862395ce3e1dcbe5f9705a11ea938d10fea6b7ba9478e7dd1b
           command: [python, -c]
           args:
             - |
@@ -84,7 +84,7 @@ spec:
               drop:
               - ALL
         - name: trust-bundle
-          image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.13.0@sha256:2272b0fb7c8783a016bcc179abb467cfa34590c99c5e6560fe0e9155b4820a09
+          image: harbor.rcrumana.xyz/mirror/open-webui/agent-preview@sha256:07a1124d980e96862395ce3e1dcbe5f9705a11ea938d10fea6b7ba9478e7dd1b
           command: [python, -c]
           args:
             - |
@@ -105,12 +105,14 @@ spec:
               - ALL
       containers:
         - name: openwebui
-          image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.13.0@sha256:2272b0fb7c8783a016bcc179abb467cfa34590c99c5e6560fe0e9155b4820a09
+          image: harbor.rcrumana.xyz/mirror/open-webui/agent-preview@sha256:07a1124d980e96862395ce3e1dcbe5f9705a11ea938d10fea6b7ba9478e7dd1b
           ports:
             - {name: http, containerPort: 8080}
           envFrom:
             - configMapRef: {name: openwebui-config}
             - secretRef: {name: openwebui}
+            # A missing preview secret must not prevent ordinary chat from starting.
+            - secretRef: {name: openwebui-agent-platform, optional: true}
           resources:
             requests: {cpu: 500m, memory: 1Gi}
             limits: {cpu: "4", memory: 6Gi}

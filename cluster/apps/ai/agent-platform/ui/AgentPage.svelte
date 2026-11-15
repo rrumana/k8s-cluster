@@ -24,8 +24,8 @@
     const headers: Record<string, string> = { authorization: `Bearer ${localStorage.token || ''}` };
     if (body !== undefined) headers['content-type'] = 'application/json';
     let slot: string | null = null;
-    if (method === 'POST' && (path === '/runs' || path.endsWith('/commands'))) {
-      slot = await idempotencySlot(path, body);
+    if (method === 'POST' || method === 'DELETE') {
+      slot = await idempotencySlot(`${method}:${path}`, body);
       let key = sessionStorage.getItem(slot);
       if (!key) { key = crypto.randomUUID(); sessionStorage.setItem(slot, key); }
       headers['idempotency-key'] = key;
@@ -130,7 +130,7 @@
 <main class="mx-auto w-full max-w-5xl p-6 space-y-5 overflow-y-auto h-full">
   <h1 class="text-2xl font-semibold">{pane === 'research' ? 'Research' : 'Assistant'}</h1>
   <p role="status" class="rounded-lg border border-amber-500 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100">
-    Owner preview: this integration is incomplete. Results are test-only and must not be treated as verified research.
+    Owner preview: research replies are synthetic test fixtures; no model or tools run. Memory controls are live. Schedules and proactive inbox are not available yet.
   </p>
   {#if loading}<p>Loading…</p>{:else if !access}<p role="alert">{error}</p>{:else}
     {#if error}<p role="alert" class="text-red-600">{error}</p>{/if}
