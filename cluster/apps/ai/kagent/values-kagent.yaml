@@ -166,7 +166,7 @@ ui:
 substrateWorkerPool:
   create: true
   name: kagent-default
-  replicas: 2
+  replicas: 8
   workerImage: harbor.rcrumana.xyz/mirror/kagent-dev/substrate/ateworker-gvisor@sha256:ba3b63e1d307f7dc5e5191d586811c8736bd3f69ec6209f5f4ea061fed5ffeee
   template:
     nodeSelector:
