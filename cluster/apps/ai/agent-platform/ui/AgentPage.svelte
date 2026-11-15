@@ -19,13 +19,15 @@
   type ArtifactSummary = { id: string; revision: number; kind: string; created_at: string; partial: boolean; gaps: string[] };
   type Artifact = { id: string; run_id: string; revision: number; kind: string; content: unknown; test_only: boolean };
   type TaskCounts = { planned: number; active: number; completed: number };
-  type Clarification = { id: string; revision: number; questions: string[]; created_at: string };
-  type Progress = { clock_started?: boolean; research_started_at?: string | null; awaiting_input?: boolean; counts_by_type?: { research: TaskCounts; edit: TaskCounts }; max_concurrency?: number; wrapping_up?: boolean; latest_artifact?: {id: string; kind: string; partial: boolean; gaps: string[]} | null; run_id: string; revision: number; status: string; phase: string | null; cycle: number | null; started_at: string; updated_at: string; counts: { planned: number; active: number; completed: number }; tasks: { label: string; status: string; type?: 'research' | 'edit' }[] };
+  type Clarification = { id: string; revision: number; questions: string[]; created_at: string; answer?: string | null; answered_at?: string | null };
+  type PlanStep = { stage: 'planning' | 'scope_review' | 'plan_correction'; attempt: number; status: string; created_at: string | null; started_at: string | null; updated_at: string; parent_started_at: string };
+  type Progress = { current_step?: PlanStep | null; clock_started?: boolean; research_started_at?: string | null; awaiting_input?: boolean; counts_by_type?: { research: TaskCounts; edit: TaskCounts }; max_concurrency?: number; wrapping_up?: boolean; latest_artifact?: {id: string; kind: string; partial: boolean; gaps: string[]} | null; run_id: string; revision: number; status: string; phase: string | null; cycle: number | null; started_at: string; updated_at: string; counts: { planned: number; active: number; completed: number }; tasks: { label: string; status: string; type?: 'research' | 'edit' }[] };
   type Memory = { id: string; content: string; scope: string; confirmed: boolean; expires_at: string | null };
   type Schedule = { id: string; name: string; brief: string; interval_seconds: number; state: string; sync_state: string; last_error?: string | null; next_action_at?: string | null };
   type Capabilities = { research_mode: 'synthetic' | 'unverified'; schedules_enabled: boolean; discord_enabled: boolean };
   type InboxItem = { reason?: string | null; clarification?: Clarification | null; id: string; run_id: string; title: string; status: string; test_only: boolean; read_at?: string | null; dismissed_at?: string | null; created_at: string };
   let clarification: Clarification | null = null, clarificationUnavailable = false;
+  let clarifications: Clarification[] = [], clarificationRequest = 0;
   let memoryQuery = '', memoryResults: Memory[] = [], memorySelected = new Set<string>(), memorySearchBusy = false, memoryNotice = '';
   let access = false, loading = true, error = '', brief = '', instruction = '', memoryText = '', scope = 'private';
   let runs: Run[] = [], memories: Memory[] = [], selected: Run | null = null;
@@ -50,7 +52,7 @@
   let refreshTask: Promise<void> | null = null;
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
   $: terminal = selected ? ['completed', 'failed', 'cancelled'].includes(selected.state.status) : true;
-  $: awaitingInput = !terminal && selected?.state.status !== 'cancelling' && (selected?.awaiting_input === true || progress?.awaiting_input === true || !!clarification);
+  $: awaitingInput = !terminal && selected?.state.status !== 'cancelling' && (selected?.awaiting_input === true || (progress?.revision === selected?.state.revision && progress?.awaiting_input === true) || (clarification?.revision === selected?.state.revision && clarification?.answered_at == null));
   $: canInstruct = !!selected && !terminal && selected.state.status !== 'cancelling';
   $: pane = $page.url.searchParams.get('pane') === 'assistant' ? 'assistant' : 'research';
   $: researchAvailable = capabilities?.research_mode === 'synthetic' || capabilities?.research_mode === 'unverified';
@@ -68,6 +70,13 @@
   function phaseLabel(phase: string): string {
     const labels: Record<string, string> = { clarify: 'A few details before research', plan: 'Planning research', research: 'Investigating sources', finalize: 'Collecting research findings', edit: 'Editing report', assemble: 'Assembling revisions', draft: 'Writing report', review: 'Reviewing report', publish: 'Preparing report', cancel: 'Cancelling research' };
     return labels[phase.toLowerCase()] ?? phase.replace(/_/g, ' ');
+  }
+  function currentPhaseLabel(value: Progress): string {
+    if (value.phase === 'plan' && value.current_step) {
+      const step = value.current_step;
+      return step.stage === 'plan_correction' ? 'Correcting research plan' : step.stage === 'scope_review' ? step.attempt === 2 ? 'Checking corrected plan' : 'Checking plan scope' : 'Planning research';
+    }
+    return value.phase ? phaseLabel(value.phase) : 'Research in progress';
   }
   function toggleMessage(index: number) {
     const next = new Set(expandedMessages); if (next.has(index)) next.delete(index); else next.add(index); expandedMessages = next;
@@ -204,23 +213,27 @@
           progress = next; progressUnavailable = false;
           selected = { ...selected, awaiting_input: next.awaiting_input === true };
           runs = runs.map(run => run.id === id ? {...run, awaiting_input: next.awaiting_input === true} : run);
-          if (next.awaiting_input) {
-            try {
-              const pending: Clarification | null = await api(`/runs/${id}/clarification`);
-              if (!destroyed && selected?.id === id) {
-                clarification = pending?.revision === selected.state.revision ? pending : null;
-                clarificationUnavailable = false;
-              }
-            } catch { if (selected?.id === id) clarificationUnavailable = true; }
-          } else { clarification = null; clarificationUnavailable = false; }
+          await loadClarifications(id);
         }
       } catch { if (!destroyed && selected?.id === id) progressUnavailable = true; }
     })().finally(() => { progressTask = null; if (!destroyed && selected && selected.id !== id) void refreshProgress(selected.id); });
     return progressTask;
   }
+  async function loadClarifications(id: string) {
+    const requestId = ++clarificationRequest;
+    try {
+      const history: Clarification[] = await api(`/runs/${id}/clarifications`);
+      if (!destroyed && selected?.id === id && requestId === clarificationRequest) {
+        clarifications = history;
+        clarification = history.find(item => item.revision === selected?.state.revision && item.answered_at == null) ?? null;
+        clarificationUnavailable = false;
+      }
+    } catch { if (selected?.id === id && requestId === clarificationRequest) clarificationUnavailable = true; }
+  }
+  function resetClarifications() { clarificationRequest += 1; clarifications = []; clarification = null; clarificationUnavailable = false; }
   function toggleSessions() { sessionsOpen = !sessionsOpen; if (sessionsOpen) void refresh(); }
   function newRun() {
-    controller?.abort(); resetDrafts(); clarification = null; clarificationUnavailable = false; maxConcurrency = 14; selected = null; expandedMessages = new Set(); progress = null; artifact = null; streamMessage = ''; instruction = ''; sessionsOpen = false;
+    controller?.abort(); resetDrafts(); resetClarifications(); maxConcurrency = 14; selected = null; expandedMessages = new Set(); progress = null; artifact = null; streamMessage = ''; instruction = ''; sessionsOpen = false;
   }
   function composerKey(event: KeyboardEvent) {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -271,7 +284,7 @@
       if (selected?.id === run.id && selected?.state.artifact_id === run.state.artifact_id) artifact = result;
     } catch (e) { error = e instanceof Error ? e.message : 'Could not load report'; }
   }
-  async function selectRun(run: Run) { resetDrafts(); clarification = null; clarificationUnavailable = false; instruction = ''; selected = run; expandedMessages = new Set(); progress = null; sessionsOpen = false; void titleRun(run); void refreshProgress(run.id); await loadArtifact(run); if (selected?.id === run.id) void watch(run.id); }
+  async function selectRun(run: Run) { resetDrafts(); resetClarifications(); instruction = ''; selected = run; expandedMessages = new Set(); progress = null; sessionsOpen = false; void titleRun(run); void refreshProgress(run.id); await loadArtifact(run); if (selected?.id === run.id) void watch(run.id); }
   function reconnectDelay(ms: number, signal: AbortSignal): Promise<void> {
     return new Promise((resolve, reject) => {
       if (signal.aborted) { reject(new Error('aborted')); return; }
@@ -459,19 +472,26 @@
               <div class="space-y-6">
                 {#each selected.state.instructions?.length ? selected.state.instructions : [selected.state.request.brief] as item, index (index)}
                   <div class="flex justify-end"><div class="max-w-[90%] rounded-3xl bg-gray-50 px-4 py-2 text-sm leading-6 text-gray-900 dark:bg-gray-850 dark:text-gray-100"><p class="whitespace-pre-wrap break-words" style={item.length > 300 && !expandedMessages.has(index) ? 'display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;' : ''}>{item}</p>{#if item.length > 300}<button type="button" class="mt-1 text-xs font-medium text-gray-500 hover:text-gray-800 dark:hover:text-gray-200" aria-expanded={expandedMessages.has(index)} on:click={() => toggleMessage(index)}>{expandedMessages.has(index) ? 'Show less' : 'Show more'}</button>{/if}</div></div>
+                  {#each clarifications.filter(question => question.revision === index + 1) as question (question.id)}
+                    <section aria-label="Research questions" class="flex gap-3 text-sm text-gray-700 dark:text-gray-200" data-question-id={question.id}>
+                      <div class="mt-0.5 shrink-0 text-gray-500"><Sparkles className="size-5" /></div>
+                      <div class="min-w-0 flex-1 space-y-2">
+                        <p class="font-medium">Clarifying questions</p>
+                        <ol class="list-decimal space-y-2 pl-5">{#each question.questions as text}<li class="whitespace-pre-wrap break-words">{text}</li>{/each}</ol>
+                        {#if question.answered_at}<p class="text-xs text-gray-500">Answered</p>{:else if question.revision !== selected.state.revision}<p class="text-xs text-gray-500">The brief changed before these questions were answered.</p>{:else if terminal}<p class="text-xs text-gray-500">This run ended with unanswered questions. Start a new research run with these details.</p>{:else}<p class="text-xs text-gray-500">Answer below. You can say you are unsure and ask for explicit scenarios.</p>{/if}
+                      </div>
+                    </section>
+                    {#if question.answer != null && selected.state.instructions[question.revision] !== question.answer}<div class="flex justify-end"><p class="max-w-[90%] whitespace-pre-wrap break-words rounded-3xl bg-gray-50 px-4 py-2 text-sm dark:bg-gray-850">{question.answer}</p></div>{/if}
+                  {/each}
                 {/each}
+                {#if clarificationUnavailable}<p role="status" class="text-xs text-gray-500">Conversation questions are temporarily unavailable. Select this session to retry.</p>{/if}
                 <section aria-label="Research progress" class="flex gap-3 text-sm text-gray-700 dark:text-gray-200">
                   <div class="mt-0.5 shrink-0 text-gray-500"><Sparkles className="size-5" /></div>
                   <div class="min-w-0 flex-1 space-y-2">
-                    <div class="flex flex-wrap items-center gap-2"><h2 class="font-semibold text-gray-900 dark:text-gray-100">{terminal ? 'Research ' + selected.state.status : progress?.phase === 'finalize' && progress?.wrapping_up ? 'Wrapping up research' : progress?.phase ? phaseLabel(progress.phase) : 'Research in progress'}</h2>{#if !terminal && !awaitingInput && selected.state.status !== 'paused'}<Spinner className="size-4" />{/if}</div>
+                    <div class="flex flex-wrap items-center gap-2"><h2 class="font-semibold text-gray-900 dark:text-gray-100">{terminal ? 'Research ' + selected.state.status : progress?.phase === 'finalize' && progress?.wrapping_up ? 'Wrapping up research' : progress ? currentPhaseLabel(progress) : 'Research in progress'}</h2>{#if !terminal && !awaitingInput && selected.state.status !== 'paused'}<Spinner className="size-4" />{/if}</div>
                     <p class="text-xs text-gray-500">Status: {selected.state.status}</p>
-                    {#if awaitingInput || (selected.state.status === 'failed' && clarification)}
-                      <section aria-label="Research questions" class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
-                        <p class="text-sm">{awaitingInput ? 'Please clarify these details so the plan can use your preferences.' : 'This run ended with unanswered planner questions.'}</p>
-                        {#if clarification}<ol class="list-decimal space-y-2 pl-5">{#each clarification.questions as question}<li class="whitespace-pre-wrap break-words">{question}</li>{/each}</ol>{:else}<p class="text-xs text-gray-500">{clarificationUnavailable ? 'Questions are temporarily unavailable. Select this session to retry.' : 'Loading questions…'}</p>{/if}
-                        <p class="text-xs text-gray-500">{awaitingInput ? 'Answer below. You can say you are unsure and ask for explicit scenarios.' : 'Start a new research run with these details. This failed run cannot resume.'}</p>
-                      </section>
-                    {/if}
+                    {#if progress?.phase === 'plan' && progress.current_step}<div class="space-y-1 text-xs text-gray-500" aria-label="Planning step details"><p class="capitalize">Step: {progress.current_step.status.replace(/_/g, ' ')}</p>{#if progress.current_step.started_at}<p>Step started {localTime(progress.current_step.started_at)}{#if !['completed','cancelled','failed'].includes(progress.current_step.status)} · {elapsed(progress.current_step.started_at, clockNow)}{/if}</p>{#if ['completed','cancelled','failed'].includes(progress.current_step.status)}<p>Last recorded update {localTime(progress.current_step.updated_at)}</p>{/if}{:else}<p>Step start time unavailable · Last recorded update {localTime(progress.current_step.updated_at)}</p>{/if}<p>Planning elapsed {elapsed(progress.current_step.parent_started_at, terminal ? Date.parse(progress.updated_at) : clockNow)}</p></div>{/if}
+                    {#if awaitingInput && !clarification && !clarificationUnavailable}<p class="text-xs text-gray-500">Loading questions…</p>{/if}
                     {#if progress?.wrapping_up && !terminal}<p class="text-sm text-gray-600 dark:text-gray-300">Wrapping up the available work for a report. Any unfinished work will be called out.</p>{/if}
                     {#if progress}
                       {#if progress.counts.planned > 0}<p class="text-sm text-gray-600 dark:text-gray-300">{progress.counts.completed} of {progress.counts.planned} tasks completed{progress.counts.active ? ` · ${progress.counts.active} active` : ''}</p>{/if}

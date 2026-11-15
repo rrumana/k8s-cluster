@@ -12,7 +12,7 @@ from open_webui.utils.auth import get_verified_user
 router = APIRouter()
 _ID = r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
 _ALLOWED = {
-    'GET': (r'runs', rf'runs/{_ID}', rf'runs/{_ID}/events', rf'runs/{_ID}/progress', rf'runs/{_ID}/clarification', rf'runs/{_ID}/artifacts', rf'artifacts/{_ID}', r'memories', r'memories/search', r'schedules', r'inbox', r'capabilities'),
+    'GET': (r'runs', rf'runs/{_ID}', rf'runs/{_ID}/events', rf'runs/{_ID}/progress', rf'runs/{_ID}/clarification', rf'runs/{_ID}/clarifications', rf'runs/{_ID}/artifacts', rf'artifacts/{_ID}', r'memories', r'memories/search', r'schedules', r'inbox', r'capabilities'),
     'POST': (r'runs', rf'runs/{_ID}/commands', rf'runs/{_ID}/clarification/{_ID}', rf'runs/{_ID}/title', r'memories', rf'memories/{_ID}/confirm', r'schedules', rf'schedules/{_ID}/(?:pause|resume|run)', rf'inbox/{_ID}/(?:read|dismiss)'),
     'DELETE': (rf'memories/{_ID}', rf'schedules/{_ID}'),
 }
