@@ -118,6 +118,11 @@ enables SAML for the existing `admin` account without changing its roles or reco
 credential. It does not wait on storage maintenance or reconcile storage resources.
 Sync this Application again after changing the Authentik SAML signing certificate.
 
+Argo CD's Dex probes check its local HTTPS discovery endpoint, since the Argo
+wrapper can remain running after Dex fails. Startup allows three minutes for
+initial Authentik discovery; failed startup or liveness checks restart the
+container, and readiness checks keep an unresponsive Dex out of Service endpoints.
+
 Infrastructure Vault uses a separate owner-only OIDC application for
 `secrets.rcrumana.xyz` and local CLI callbacks on port 8250. Its `homelab-owner`
 role pins the Authentik subject and issues renewable one-hour tokens capped at

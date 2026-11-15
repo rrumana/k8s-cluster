@@ -118,6 +118,32 @@ patches:
           spec:
             containers:
             - name: dex
+              # The Argo wrapper can remain alive after Dex exits. Check Dex's
+              # local HTTPS discovery handler so Kubernetes can recover it.
+              startupProbe:
+                httpGet:
+                  path: /api/dex/.well-known/openid-configuration
+                  port: 5556
+                  scheme: HTTPS
+                periodSeconds: 10
+                timeoutSeconds: 3
+                failureThreshold: 18
+              readinessProbe:
+                httpGet:
+                  path: /api/dex/.well-known/openid-configuration
+                  port: 5556
+                  scheme: HTTPS
+                periodSeconds: 5
+                timeoutSeconds: 3
+                failureThreshold: 3
+              livenessProbe:
+                httpGet:
+                  path: /api/dex/.well-known/openid-configuration
+                  port: 5556
+                  scheme: HTTPS
+                periodSeconds: 10
+                timeoutSeconds: 3
+                failureThreshold: 3
               resources:
                 requests:
                   cpu: 25m
