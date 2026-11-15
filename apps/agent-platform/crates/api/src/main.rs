@@ -1,6 +1,7 @@
 mod artifacts;
 mod memory;
 mod proactive;
+mod progress;
 use agent_core::{Command, NewRun, Run};
 use axum::{
     Json, Router,
@@ -91,6 +92,7 @@ async fn authorize(
 struct Record {
     id: Uuid,
     state: Value,
+    title: Option<String>,
 }
 async fn create(
     State(app): State<App>,
@@ -111,17 +113,19 @@ async fn create(
     let id = Uuid::new_v4();
     let inserted = sqlx::query("INSERT INTO runs(id,owner,idempotency_key,request,state) VALUES($1,$2,$3,$4,$5) ON CONFLICT(owner,idempotency_key) DO NOTHING")
         .bind(id).bind(app.owner.as_ref()).bind(key).bind(&request).bind(&state).execute(&mut *tx).await?.rows_affected() == 1;
-    let row =
-        sqlx::query("SELECT id,request,state FROM runs WHERE owner=$1 AND idempotency_key=$2")
-            .bind(app.owner.as_ref())
-            .bind(key)
-            .fetch_one(&mut *tx)
-            .await?;
+    let row = sqlx::query(
+        "SELECT id,request,state,title FROM runs WHERE owner=$1 AND idempotency_key=$2",
+    )
+    .bind(app.owner.as_ref())
+    .bind(key)
+    .fetch_one(&mut *tx)
+    .await?;
     if row.get::<Value, _>("request") != request {
         return Err(conflict());
     }
     let id = row.get("id");
     let state: Value = row.get("state");
+    let title: Option<String> = row.get("title");
     if inserted {
         sqlx::query("INSERT INTO outbox(run_id,operation,payload) VALUES($1,'start',$2)")
             .bind(id)
@@ -141,26 +145,28 @@ async fn create(
         } else {
             StatusCode::OK
         },
-        Json(Record { id, state }),
+        Json(Record { id, state, title }),
     ))
 }
 async fn list(State(app): State<App>) -> Result<Json<Vec<Record>>> {
-    let rows =
-        sqlx::query("SELECT id,state FROM runs WHERE owner=$1 ORDER BY created_at DESC LIMIT 100")
-            .bind(app.owner.as_ref())
-            .fetch_all(&app.db)
-            .await?;
+    let rows = sqlx::query(
+        "SELECT id,state,title FROM runs WHERE owner=$1 ORDER BY created_at DESC LIMIT 100",
+    )
+    .bind(app.owner.as_ref())
+    .fetch_all(&app.db)
+    .await?;
     Ok(Json(
         rows.into_iter()
             .map(|r| Record {
                 id: r.get("id"),
                 state: r.get("state"),
+                title: r.get("title"),
             })
             .collect(),
     ))
 }
 async fn read(State(app): State<App>, Path(id): Path<Uuid>) -> Result<Json<Record>> {
-    let row = sqlx::query("SELECT state FROM runs WHERE id=$1 AND owner=$2")
+    let row = sqlx::query("SELECT state,title FROM runs WHERE id=$1 AND owner=$2")
         .bind(id)
         .bind(app.owner.as_ref())
         .fetch_optional(&app.db)
@@ -169,6 +175,7 @@ async fn read(State(app): State<App>, Path(id): Path<Uuid>) -> Result<Json<Recor
     Ok(Json(Record {
         id,
         state: row.get("state"),
+        title: row.get("title"),
     }))
 }
 #[derive(Deserialize)]
@@ -199,7 +206,7 @@ async fn command(
     let command: Command = command.into();
     let payload = serde_json::to_value(&command).map_err(|_| invalid())?;
     let mut tx = app.db.begin().await?;
-    let row = sqlx::query("SELECT state FROM runs WHERE id=$1 AND owner=$2 FOR UPDATE")
+    let row = sqlx::query("SELECT state,title FROM runs WHERE id=$1 AND owner=$2 FOR UPDATE")
         .bind(id)
         .bind(app.owner.as_ref())
         .fetch_optional(&mut *tx)
@@ -218,6 +225,7 @@ async fn command(
         return Ok(Json(Record {
             id,
             state: previous.get("result"),
+            title: row.get("title"),
         }));
     }
     let mut run: Run = serde_json::from_value(row.get("state"))
@@ -247,7 +255,11 @@ async fn command(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(Json(Record { id, state }))
+    Ok(Json(Record {
+        id,
+        state,
+        title: row.get("title"),
+    }))
 }
 async fn events(
     State(app): State<App>,
@@ -358,6 +370,8 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .route("/memories/{id}/confirm", post(memory::confirm))
         .route("/runs", post(create).get(list))
         .route("/runs/{id}", get(read))
+        .route("/runs/{id}/progress", get(progress::read))
+        .route("/runs/{id}/title", post(progress::title))
         .route("/runs/{id}/commands", post(command))
         .route("/runs/{id}/events", get(events))
         .route_layer(middleware::from_fn_with_state(app.clone(), authorize));

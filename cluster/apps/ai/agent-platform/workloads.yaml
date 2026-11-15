@@ -37,7 +37,7 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
       - name: api
-        image: agent-platform-image
+        image: agent-platform-api-image
         command:
         - /bin/agent-api
         envFrom:

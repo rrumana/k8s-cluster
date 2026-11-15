@@ -1,6 +1,8 @@
 """Exercise the real API against an isolated PostgreSQL database; no cluster access."""
 import concurrent.futures
 import json
+import hashlib
+import subprocess
 import os
 import urllib.error
 import urllib.request
@@ -45,6 +47,40 @@ assert request(path, command, 'correction')[0] == 200
 assert request(path, command, 'correction')[0] == 200
 state = request('/runs/' + run_id)[1]['state']
 assert state['revision'] == 2 and len(state['instructions']) == 2
+assert request('/runs/' + run_id + '/progress', owner='someone-else')[0] == 401
+assert request('/runs/' + run_id + '/title', {'title':'Bad\nTitle'})[0] == 400
+with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
+    title_replies = list(executor.map(lambda _: request('/runs/' + run_id + '/title', {'title':'Documented guarantees'}), range(8)))
+assert all(status == 200 and body['title'] == 'Documented guarantees' for status, body in title_replies)
+assert request('/runs/' + run_id + '/title', {'title':'Another title'})[0] == 409
+assert request('/runs/' + run_id)[1]['state'] == state
+assert request('/runs', payload, 'same-request')[1]['title'] == 'Documented guarantees'
+assert any(r['id'] == run_id and r['title'] == 'Documented guarantees' for r in request('/runs')[1])
+assert request(path, command, 'correction')[1]['title'] == 'Documented guarantees'
+
+def sql(statement):
+    subprocess.run(['psql', os.environ['DATABASE_URL'], '-v', 'ON_ERROR_STOP=1', '-q', '-c', statement], check=True, stdout=subprocess.DEVNULL)
+def receipt(key, phase, revision, task=None, response=None):
+    body = {'phase':phase,'cycle':1,'brief':{'revision':revision},'task':task}
+    request_json = json.dumps(body).replace("'", "''")
+    response_sql = 'NULL' if response is None else "'" + json.dumps(response).replace("'", "''") + "'::jsonb"
+    sql(f"INSERT INTO research_phase_receipts(run_id,idempotency_key,request,response) VALUES ('{run_id}','{key}','{request_json}'::jsonb,{response_sql})")
+receipt('old-plan', 'plan', 1, response={'tasks':['Stale task']})
+receipt('plan', 'plan', 2, response={'tasks':['First task','First task','Second task','Third task']})
+receipt('first', 'research', 2, task='First task', response={'finding':'private finding'})
+receipt('second', 'research', 2, task='Second task')
+step = 'phase-' + hashlib.sha256(b'second').hexdigest()
+sql(f"INSERT INTO agent_operations(id,run_id,step_key,session_request_id,message_id,status,agent_namespace,agent_name,request_sha256,instruction_revision) VALUES ('99999999-0000-4000-8000-000000000001','{run_id}','{step}','progress-session','progress-message','running','kagent','researcher',decode(repeat('00',32),'hex'),2)")
+status, progress = request('/runs/' + run_id + '/progress')
+assert status == 200 and progress['revision'] == 2 and progress['phase'] == 'research' and progress['cycle'] == 1, progress
+assert progress['counts'] == {'planned':4,'active':1,'completed':1}, progress
+assert progress['tasks'] == [{'label':'First task','status':'completed'},{'label':'First task','status':'planned'},{'label':'Second task','status':'active'},{'label':'Third task','status':'planned'}], progress
+assert 'private finding' not in json.dumps(progress) and 'Stale task' not in json.dumps(progress)
+assert request('/runs/' + run_id)[1]['state'] == state
+foreign_id = '88888888-0000-4000-8000-000000000001'
+sql(f"INSERT INTO runs(id,owner,idempotency_key,request,state) VALUES ('{foreign_id}','another-owner','foreign','{{}}','{{}}')")
+assert request('/runs/' + foreign_id + '/progress')[0] == 404
+assert request('/runs/' + foreign_id + '/title', {'title':'No access'})[0] == 404
 assert request(path, {'type':'publish','digest':'a'*64,'revision':2}, 'forbidden')[0] == 422
 assert request(path, {'type':'cancel'}, 'cancel')[0] == 200
 assert request('/runs/' + run_id)[1]['state']['status'] == 'cancelling'
