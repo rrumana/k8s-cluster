@@ -43,6 +43,7 @@ pub struct ResearchWorkflow {
     review_issues: Vec<agent_core::protocol::ReviewIssue>,
     review_action: Option<agent_core::protocol::ReviewAction>,
     early_approval: Option<EarlyApproval>,
+    provisional_cycle: Option<u8>,
     planning_spent: Duration,
     planning_started: Option<std::time::SystemTime>,
 }
@@ -735,6 +736,7 @@ async fn run_research_v2(
                 s.review_issues.clear();
                 s.review_action = None;
                 s.early_approval = None;
+                s.provisional_cycle = None;
             });
             active_revision = Some(revision);
         }
@@ -1191,6 +1193,7 @@ async fn run_incremental_packets(
                 ctx.state_mut(|s| {
                     s.base_draft_id = draft.draft_id;
                     s.base_digest = draft.draft_digest;
+                    s.provisional_cycle = Some(s.cycles + 1);
                 });
                 let draft_id = ctx.state(|s| s.base_draft_id.clone()).ok_or_else(|| {
                     terminal_workflow_error(
@@ -1486,7 +1489,7 @@ async fn run_cycle_v2(
     let has_base = ctx.state(|s| s.base_draft_id.is_some());
     // A provisional draft was written against an earlier, unsealed snapshot.
     // Re-synthesize it against the sealed manifest before final review.
-    if ctx.state(|s| s.incremental) && has_base {
+    if ctx.state(|s| s.incremental && s.provisional_cycle == Some(s.cycles + 1)) && has_base {
         rewrite_required = true;
     }
     if !has_base && !edit_tasks.is_empty() {

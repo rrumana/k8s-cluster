@@ -120,6 +120,7 @@ class Fixture:
                 if 'plan' in agent: answer = {'tasks': ['Examine the evidence']}
                 elif 'research' in agent: answer = {'finding': 'Fixture finding with a traceable source.'}
                 elif 'draft' in agent: answer = {'markdown': '# Fixture report\n\nFixture finding with a traceable source.'}
+                elif 'edit' in agent: answer = {'draft_id':recursive(prompt,'draft_id'),'draft_digest':recursive(prompt,'draft_digest'),'patches':[{'before':'Fixture finding with a traceable source.','after':'Fixture finding with a traceable source and explicit context.'}]}
                 elif 'review' in agent:
                     answer = {'approved': True, 'draft_id': recursive(prompt, 'draft_id'), 'draft_digest': recursive(prompt, 'draft_digest'), 'feedback': []}
                 else: raise ValueError('unknown test agent')
@@ -157,6 +158,9 @@ class Fixture:
                                 answer['work_packets'] = packets
                             answer['answer_contract'] = {'requirements':[{'id':'core_question','question':'What does the fixture evidence show?','priority':'core'}], 'constraints':[], 'unknowns':[]}
                             answer.update({'questions': [], 'edit_tasks': [], 'rewrite_required': False})
+                            if 'E2E_TYPED_EDIT' in payload and prompt.get('cycle', 1) > 1:
+                                packets = []
+                                answer.update({'work_packets':packets,'edit_tasks':['Clarify the fixture finding.'],'rewrite_required':False})
                             if 'E2E_TYPED_REVIEW' in payload and prompt.get('cycle', 1) > 1:
                                 answer['rewrite_required'] = True
                             for packet in packets: packet['requirement_ids'] = ['core_question']
@@ -168,6 +172,8 @@ class Fixture:
                     answer.update({'review_action':'accept','review_issues':[]})
                     if 'E2E_TYPED_REVIEW' in payload and prompt.get('cycle', 1) == 1:
                         answer.update({'approved':False,'feedback':['Investigate the missing fixture comparison.'],'review_action':'investigate','review_issues':[{'id':'missing-comparison','kind':'missing_core_answer','severity':'blocking','target':'core_question','description':'The comparison lacks evidence.','repair':'Investigate the comparison.','acceptance':'The comparison has a source.'}]})
+                    if 'E2E_TYPED_EDIT' in payload and prompt.get('cycle', 1) == 1:
+                        answer.update({'approved':False,'feedback':['Clarify the fixture finding.'],'review_action':'edit','review_issues':[{'id':'clarify-finding','kind':'unsupported_claim','severity':'blocking','target':'core_question','description':'The statement needs context.','repair':'Clarify the fixture finding.','acceptance':'The statement includes context.'}]})
                 if prompt.get('prompt_version', 0) >= 4 and prompt.get('phase') == 'plan' and not is_plan_reviewer and ('E2E_PLANNER_FAIL' in payload or ('E2E_PLANNER_RETRY' in payload and not prompt.get('validation_feedback'))):
                     answer = None  # Confirmed completed task with zero artifacts.
                 run_id = prompt.get('run_id')
@@ -185,7 +191,7 @@ class Fixture:
                 if work.get('depends_on') and not prompt.get('findings'):
                     raise ValueError('dependent investigator did not receive accepted evidence')
                 # Structured fixture metadata only: never store prompt/thought text.
-                self.events.append({'run_id':run_id, 'phase':'plan_audit' if is_plan_reviewer else prompt.get('phase'), 'revision':recursive(prompt.get('brief', {}),'revision'), 'agent':agent, 'packet_id':work.get('id'), 'depends_on':work.get('depends_on', []), 'prerequisite_findings':len(prompt.get('findings', [])), 'owner_clarifications':len(prompt.get('owner_clarifications', [])), 'search_limit':prompt.get('search_limit'), 'planner_retry':bool(prompt.get('validation_feedback')), 'has_artifact':answer is not None, 'scope_feedback_received':SCOPE_FEEDBACK in json.dumps(prompt.get('validation_feedback', {})), 'audit_approved':answer.get('approved') if is_plan_reviewer else None, 'audit_questions':len(answer.get('questions', [])) if is_plan_reviewer else 0, 'prompt_version':prompt.get('prompt_version')})
+                self.events.append({'run_id':run_id, 'phase':'plan_audit' if is_plan_reviewer else prompt.get('phase'), 'revision':recursive(prompt.get('brief', {}),'revision'), 'agent':agent, 'packet_id':work.get('id'), 'depends_on':work.get('depends_on', []), 'prerequisite_findings':len(prompt.get('findings', [])), 'owner_clarifications':len(prompt.get('owner_clarifications', [])), 'search_limit':prompt.get('search_limit'), 'planner_retry':bool(prompt.get('validation_feedback')), 'has_artifact':answer is not None, 'scope_feedback_received':SCOPE_FEEDBACK in json.dumps(prompt.get('validation_feedback', {})), 'audit_approved':answer.get('approved') if is_plan_reviewer else None, 'audit_questions':len(answer.get('questions', [])) if is_plan_reviewer else 0, 'prompt_version':prompt.get('prompt_version'), 'review_action':prompt.get('review_action'), 'review_issues':prompt.get('review_issues',[]), 'review_issue_ids':[i.get('id') for i in prompt.get('review_issues',[])]})
                 task_id = 'task-' + msgid
                 self.tasks[task_id] = {'session': sid, 'answer': answer, 'held': 'checkpoint' if prompt.get('phase') == 'research' and any(marker in payload for marker in ('E2E_CHECKPOINT_DAG','E2E_FALLBACK','E2E_SLICE_DEADLINE')) and prompt.get('work_packet',{}).get('id') == 'base' else ('cancel' if 'E2E_CANCEL' in payload and prompt.get('phase') != 'clarify' else ('review' if 'E2E_HOLD' in payload and 'review' in agent and not is_plan_reviewer else '')), 'agent': agent, 'cancelled': False, 'message_id': msgid}
                 if is_plan_reviewer and ('E2E_AUDIT_AMBIGUOUS' in payload or 'E2E_AUDIT_HOLD' in payload):

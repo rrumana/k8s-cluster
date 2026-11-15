@@ -331,6 +331,24 @@ def incremental_case(stack):
     assert db_value(stack, f"SELECT count(*) FROM research_phase_receipts WHERE run_id='{review_run}' AND request->>'phase'='review' AND response->>'review_action'='investigate'") == '1'
     assert db_value(stack, f"SELECT count(*) FROM research_phase_receipts WHERE run_id='{review_run}' AND request->>'phase'='review' AND response->>'review_action'='accept'") == '1'
     assert db_value(stack, f"SELECT count(*) FROM research_phase_receipts WHERE run_id='{review_run}' AND request->>'phase'='plan' AND request->>'cycle'='2' AND request->>'review_action'='investigate'") == '1'
+    events = [e for e in control(stack)['events'] if e['run_id'] == review_run and e['phase'] == 'plan']
+    expected_issue = {'id':'missing-comparison','kind':'missing_core_answer','severity':'blocking','target':'core_question','description':'The comparison lacks evidence.','repair':'Investigate the comparison.','acceptance':'The comparison has a source.'}
+    assert any(e['review_action'] == 'investigate' and e['review_issues'] == [expected_issue] for e in events), events
+
+    status, body = request(stack, '/runs', 'POST', {
+        'kind':'research', 'brief':'E2E_TYPED_EDIT: clarify an existing fixture finding.',
+        'profile':{'fanout':1,'budget_seconds':300,'review_cycles':2}, 'incremental':True,
+    }, key=str(uuid.uuid4()))
+    assert status == 201, (status, body)
+    edit_run = str(uuid.UUID(body['id']))
+    final = wait_for('typed edit convergence', lambda: (s if (s := run_state(stack, edit_run))['status'] in ('completed','failed') else None), seconds=180)
+    assert final['status'] == 'completed', final
+    events = [e for e in control(stack)['events'] if e['run_id'] == edit_run]
+    expected_issue = {'id':'clarify-finding','kind':'unsupported_claim','severity':'blocking','target':'core_question','description':'The statement needs context.','repair':'Clarify the fixture finding.','acceptance':'The statement includes context.'}
+    assert any(e['phase']=='plan' and e['review_action']=='edit' and e['review_issues']==[expected_issue] for e in events), events
+    assert sum(e['phase']=='research' for e in events) == 1, events
+    assert sum(e['phase']=='edit' for e in events) == 1, events
+    assert db_value(stack, f"SELECT count(*) FROM research_phase_receipts WHERE run_id='{edit_run}' AND request->>'phase'='assemble' AND request->>'cycle'='2' AND response IS NOT NULL") == '1'
     events = [e for e in control(stack)['events'] if e['run_id'] == run_id]
     assert any(e['phase'] == 'research' and e['agent'] == 'fixture-incremental-research' for e in events), events
     assert not any(e['phase'] == 'plan_audit' for e in events), events
