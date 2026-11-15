@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"iter"
 	"strings"
@@ -179,15 +180,20 @@ func TestResearchPlatformLegacySessionsRetainTheirProtocol(t *testing.T) {
 }
 
 type platformWireBudgetInput struct {
-	TurnID string `json:"turn_id"`
-	Input  int    `json:"input_token_bound"`
-	Output int    `json:"output_token_bound"`
+	TurnID       string `json:"turn_id"`
+	Action       string `json:"action,omitempty"`
+	Input        int    `json:"input_token_bound,omitempty"`
+	Output       int    `json:"output_token_bound,omitempty"`
+	PromptTokens int    `json:"prompt_tokens,omitempty"`
+	OutputTokens int    `json:"output_tokens,omitempty"`
+	TotalTokens  int    `json:"total_tokens,omitempty"`
 }
 type platformWireBudgetOutput struct {
 	Allowed   bool   `json:"allowed"`
 	Closing   bool   `json:"closing"`
 	Remaining int    `json:"remaining_seconds"`
 	Reason    string `json:"reason"`
+	Settled   bool   `json:"settled"`
 }
 type platformWireModel struct {
 	calls int
@@ -201,6 +207,9 @@ func (m *platformWireModel) GenerateContent(ctx context.Context, req *adkmodel.L
 		if _, ok := ctx.Deadline(); !ok || req.Config.MaxOutputTokens != platformOutputBound {
 			m.t.Fatal("wire generation has no bound")
 		}
+		if _, exists := req.Tools[platformReservationKey]; exists {
+			m.t.Fatal("private reservation reached provider")
+		}
 		for _, group := range req.Config.Tools {
 			for _, declaration := range group.FunctionDeclarations {
 				if declaration.Name == platformBudgetTool {
@@ -208,7 +217,7 @@ func (m *platformWireModel) GenerateContent(ctx context.Context, req *adkmodel.L
 				}
 			}
 		}
-		yield(&adkmodel.LLMResponse{Content: &genai.Content{Role: "model", Parts: []*genai.Part{{FunctionCall: &genai.FunctionCall{ID: "checkpoint-call", Name: "research_checkpoint", Args: map[string]any{"claim": "retained"}}}}}}, nil)
+		yield(&adkmodel.LLMResponse{UsageMetadata: &genai.GenerateContentResponseUsageMetadata{PromptTokenCount: 100, CandidatesTokenCount: 20, TotalTokenCount: 120}, Content: &genai.Content{Role: "model", Parts: []*genai.Part{{FunctionCall: &genai.FunctionCall{ID: "checkpoint-call", Name: "research_checkpoint", Args: map[string]any{"claim": "retained"}}}}}}, nil)
 	}
 }
 
@@ -216,10 +225,23 @@ func (m *platformWireModel) GenerateContent(ctx context.Context, req *adkmodel.L
 // method: budget responses must survive MCP structured-content decoding and
 // metadata/auth providers must run even though the model cannot see the tool.
 func TestResearchPlatformRunnerMCPBudgetAndCheckpoint(t *testing.T) {
+	for _, adaptive := range []bool{false, true} {
+		t.Run(fmt.Sprintf("adaptive-%v", adaptive), func(t *testing.T) { platformWireLifecycle(t, adaptive) })
+	}
+}
+
+func platformWireLifecycle(t *testing.T, adaptive bool) {
 	clientTransport, serverTransport := mcp.NewInMemoryTransports()
 	server := mcp.NewServer(&mcp.Implementation{Name: "research-fixture", Version: "1"}, nil)
-	reservations, checkpoints := 0, 0
+	reservations, checkpoints, settlements := 0, 0, 0
 	mcp.AddTool(server, &mcp.Tool{Name: platformBudgetTool}, func(_ context.Context, request *mcp.CallToolRequest, input platformWireBudgetInput) (*mcp.CallToolResult, platformWireBudgetOutput, error) {
+		if input.Action == "settle" {
+			if request.Params.Meta["fixture-actor"] != "researcher" || input.TurnID == "" || input.PromptTokens != 100 || input.OutputTokens != 20 || input.TotalTokens != 120 {
+				t.Fatal("invalid usage settlement")
+			}
+			settlements++
+			return nil, platformWireBudgetOutput{Settled: true}, nil
+		}
 		reservations++
 		if request.Params.Meta["fixture-actor"] != "researcher" || input.TurnID == "" || input.Input < 4096 || input.Output != platformOutputBound {
 			t.Fatal("missing wire reservation/actor metadata")
@@ -260,7 +282,11 @@ func TestResearchPlatformRunnerMCPBudgetAndCheckpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	stopped := false
-	for event, err := range r.Run(t.Context(), "owner", "session", newPlatformTestContext().UserContent(), adkagent.RunConfig{}) {
+	content := newPlatformTestContext().UserContent()
+	if adaptive {
+		content = genai.NewContentFromText(`{"phase":"research","prompt_version":6,"incremental":true,"adaptive_research":true}`, "user")
+	}
+	for event, err := range r.Run(t.Context(), "owner", "session", content, adkagent.RunConfig{}) {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -272,5 +298,51 @@ func TestResearchPlatformRunnerMCPBudgetAndCheckpoint(t *testing.T) {
 	}
 	if reservations != 2 || checkpoints != 1 || model.calls != 1 || !stopped {
 		t.Fatalf("wire lifecycle: reservations=%d checkpoints=%d generations=%d stopped=%v", reservations, checkpoints, model.calls, stopped)
+	}
+	if (adaptive && settlements != 1) || (!adaptive && settlements != 0) {
+		t.Fatalf("incorrect settlements: %d", settlements)
+	}
+}
+
+type platformSettlementFixture struct{ calls int }
+
+func (f *platformSettlementFixture) Run(_ adkagent.Context, args any) (map[string]any, error) {
+	f.calls++
+	return map[string]any{"output": map[string]any{"settled": true}}, nil
+}
+func TestResearchPlatformMissingOrInvalidUsageKeepsReservation(t *testing.T) {
+	f := &platformSettlementFixture{}
+	r := platformReservation{ctx: newPlatformTestContext(), tool: f, turn: "reserved", input: 500}
+	for _, usage := range []*genai.GenerateContentResponseUsageMetadata{nil, {}, {PromptTokenCount: 100, CandidatesTokenCount: 20, TotalTokenCount: 1}, {PromptTokenCount: 600, CandidatesTokenCount: 20, TotalTokenCount: 620}, {PromptTokenCount: 100, CandidatesTokenCount: 9000, TotalTokenCount: 9100}, {PromptTokenCount: -1, CandidatesTokenCount: 20, TotalTokenCount: 19}} {
+		platformSettle(r, usage)
+	}
+	if f.calls != 0 {
+		t.Fatal("invalid usage refunded reservation")
+	}
+	platformSettle(r, &genai.GenerateContentResponseUsageMetadata{PromptTokenCount: 100, CandidatesTokenCount: 20, ThoughtsTokenCount: 5, TotalTokenCount: 125})
+	if f.calls != 1 {
+		t.Fatal("valid usage not settled")
+	}
+}
+func TestResearchPlatformExtractionAllowsOnlyCacheReads(t *testing.T) {
+	ctx := newPlatformTestContext()
+	if err := ctx.State().Set(platformClosingKey, "extract"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"read_document", "find_in_document", "research_checkpoint", "research_costs", "calculate"} {
+		if blocked, err := platformBeforeTool(ctx, researchTestTool(name), nil); err != nil || blocked != nil {
+			t.Fatalf("cache extraction blocked %s", name)
+		}
+	}
+	for _, name := range []string{"search_public_web", "open_document", "read_paper", "get_papers", "paper_outline", platformBudgetTool} {
+		if blocked, err := platformBeforeTool(ctx, researchTestTool(name), nil); err != nil || blocked["isError"] != true {
+			t.Fatalf("acquisition escaped extraction %s", name)
+		}
+	}
+	if err := ctx.State().Set(platformClosingKey, "finish"); err != nil {
+		t.Fatal(err)
+	}
+	if blocked, _ := platformBeforeTool(ctx, researchTestTool("read_document"), nil); blocked["isError"] != true {
+		t.Fatal("final checkpoint stage admitted read")
 	}
 }

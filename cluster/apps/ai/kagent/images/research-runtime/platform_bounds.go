@@ -20,10 +20,18 @@ const platformBudgetTool = "research_budget"
 const platformDeadlineKey = "platform:request_deadline"
 const platformLegacyKey = "platform:legacy_request"
 const platformClosingKey = "platform:closing"
+const platformReservationKey = "platform:reservation"
 const platformOutputBound = 8192
 
 type platformRunnable interface {
 	Run(adkagent.Context, any) (map[string]any, error)
+}
+
+type platformReservation struct {
+	ctx   adkagent.Context
+	tool  platformRunnable
+	turn  string
+	input int
 }
 
 // The callback owns reservation arguments and hides its tool from the model.
@@ -58,8 +66,9 @@ func platformBeforeModel(ctx adkagent.Context, req *adkmodel.LLMRequest) (*adkmo
 	// The private runtime has no image/audio tools. Do not estimate actual usage
 	// by dividing bytes; the durable ledger deliberately charges the full bound.
 	inputBound := len(encoded) + 4096 + 64*len(req.Contents)
+	turn := uuid.NewString()
 	result, err := reserve.Run(ctx, map[string]any{
-		"turn_id": uuid.NewString(), "input_token_bound": inputBound,
+		"turn_id": turn, "input_token_bound": inputBound,
 		"output_token_bound": platformOutputBound,
 	})
 	if err != nil {
@@ -83,19 +92,59 @@ func platformBeforeModel(ctx adkagent.Context, req *adkmodel.LLMRequest) (*adkmo
 		req.Tools = make(map[string]any)
 	}
 	req.Tools[platformDeadlineKey] = deadline
+	adaptive := platformAdaptive(ctx.UserContent())
+	if adaptive {
+		req.Tools[platformReservationKey] = platformReservation{ctx: ctx, tool: reserve, turn: turn, input: inputBound}
+		if req.Config.SystemInstruction == nil {
+			req.Config.SystemInstruction = &genai.Content{Role: "system"}
+		}
+		progress := fmt.Sprintf("Slice budget: %d further model turns; %d copied passages and %d saved checkpoints. After a small search batch, open, read and checkpoint useful claims before more searching. Search snippets/open metadata cannot support a checkpoint. Do not send empty claims.", platformNumber(payload["slice_turns_remaining"]), platformNumber(payload["saved_passages"]), platformNumber(payload["saved_checkpoints"]))
+		req.Config.SystemInstruction.Parts = append(req.Config.SystemInstruction.Parts, &genai.Part{Text: progress})
+	}
 	closing, _ := payload["closing"].(bool)
-	if err := ctx.State().Set(platformClosingKey, closing); err != nil {
+	stage := "acquire"
+	if closing {
+		stage = "finish"
+	}
+	if adaptive && closing {
+		stage = "extract"
+		if finalizing, _ := payload["finalizing"].(bool); finalizing {
+			stage = "finish"
+		}
+	}
+	if err := ctx.State().Set(platformClosingKey, stage); err != nil {
 		return nil, err
 	}
 	if closing {
-		platformFilterTools(req, true)
+		platformFilterStage(req, stage)
 		closingText := "Execution budget is closing. Do not search or read more documents. Call research_checkpoint with the useful claims and exact passages already read, qualifications and remaining gaps, then return the final slice JSON. Do not invent evidence to fill gaps."
+		if stage == "extract" {
+			closingText = "Acquisition is closed. You may still read_document or find_in_document on document IDs already opened; these reads use the cache. Read the most relevant passages now, then save supported claims with research_checkpoint. Do not search or open new URLs. Use exact returned passage_id values, not document IDs or URLs. An empty checkpoint is invalid; if no supported claim exists, finish blocked with finding empty and explain the gap."
+		} else if adaptive {
+			closingText = "The remaining model turns are reserved for saving evidence and finishing. Use research_checkpoint for claims with exact passage IDs and quotes already read, then return final slice JSON. No further retrieval. Do not fabricate or send an empty checkpoint: if none can be saved, return blocked with finding empty."
+		}
 		if req.Config.SystemInstruction == nil {
 			req.Config.SystemInstruction = &genai.Content{Role: "system"}
 		}
 		req.Config.SystemInstruction.Parts = append(req.Config.SystemInstruction.Parts, &genai.Part{Text: closingText})
 	}
 	return nil, nil
+}
+
+func platformAdaptive(content *genai.Content) bool {
+	if content == nil {
+		return false
+	}
+	var raw string
+	for _, part := range content.Parts {
+		if part != nil {
+			raw += part.Text
+		}
+	}
+	var request struct {
+		Adaptive bool `json:"adaptive_research"`
+	}
+	return json.Unmarshal([]byte(raw), &request) == nil && request.Adaptive
 }
 
 func platformRequestMode(content *genai.Content) (bool, bool) {
@@ -152,6 +201,33 @@ func platformPayload(result map[string]any) map[string]any {
 }
 
 func platformFilterTools(req *adkmodel.LLMRequest, closing bool) {
+	stage := "acquire"
+	if closing {
+		stage = "finish"
+	}
+	platformFilterStage(req, stage)
+}
+
+func platformAllowedTool(name, stage string) bool {
+	if name == platformBudgetTool {
+		return false
+	}
+	if stage == "acquire" {
+		return true
+	}
+	if name == "research_checkpoint" || name == "research_progress" {
+		return true
+	}
+	if stage == "extract" {
+		switch name {
+		case "read_document", "find_in_document", "calculate", "research_costs", "research_context":
+			return true
+		}
+	}
+	return false
+}
+
+func platformFilterStage(req *adkmodel.LLMRequest, stage string) {
 	if req.Config == nil {
 		return
 	}
@@ -163,10 +239,7 @@ func platformFilterTools(req *adkmodel.LLMRequest, closing bool) {
 		copy := *group
 		copy.FunctionDeclarations = nil
 		for _, declaration := range group.FunctionDeclarations {
-			if declaration == nil || declaration.Name == platformBudgetTool {
-				continue
-			}
-			if closing && declaration.Name != "research_checkpoint" && declaration.Name != "research_progress" {
+			if declaration == nil || !platformAllowedTool(declaration.Name, stage) {
 				continue
 			}
 			copy.FunctionDeclarations = append(copy.FunctionDeclarations, declaration)
@@ -182,9 +255,10 @@ func platformBeforeTool(ctx adkagent.Context, t tool.Tool, _ map[string]any) (ma
 	if t.Name() == platformBudgetTool {
 		return map[string]any{"isError": true, "error": "Runtime-only budget reservation; finish with existing evidence."}, nil
 	}
-	closing, _ := ctx.State().Get(platformClosingKey)
-	if closing == true && t.Name() != "research_checkpoint" && t.Name() != "research_progress" {
-		return map[string]any{"isError": true, "error": "Slice is closing; checkpoint existing evidence and finish."}, nil
+	value, _ := ctx.State().Get(platformClosingKey)
+	stage, _ := value.(string)
+	if stage != "" && !platformAllowedTool(t.Name(), stage) {
+		return map[string]any{"isError": true, "error": "This acquisition or retrieval phase is closed; use available cached passages, checkpoint supported claims and finish."}, nil
 	}
 	return nil, nil
 }
@@ -203,10 +277,12 @@ func (m platformModel) GenerateContent(ctx context.Context, req *adkmodel.LLMReq
 	return func(yield func(*adkmodel.LLMResponse, error) bool) {
 		legacy := req.Tools[platformLegacyKey] == true
 		deadline, ok := req.Tools[platformDeadlineKey].(time.Time)
+		reservation, settle := req.Tools[platformReservationKey].(platformReservation)
 		// Callback-to-wrapper metadata is consumed before the request reaches
 		// the provider or ADK postprocessing, where every entry must be a tool.
 		delete(req.Tools, platformLegacyKey)
 		delete(req.Tools, platformDeadlineKey)
+		delete(req.Tools, platformReservationKey)
 		if legacy {
 			for response, err := range m.LLM.GenerateContent(ctx, req, stream) {
 				if !yield(response, err) {
@@ -231,6 +307,10 @@ func (m platformModel) GenerateContent(ctx context.Context, req *adkmodel.LLMReq
 				return
 			}
 			if response != nil && !response.Partial {
+				if settle {
+					platformSettle(reservation, response.UsageMetadata)
+					settle = false
+				}
 				if response.UsageMetadata != nil {
 					u := response.UsageMetadata
 					logging.FromContext(ctx).InfoContext(ctx, "platform research generation", "prompt_tokens", u.PromptTokenCount, "output_tokens", u.CandidatesTokenCount, "finish_reason", response.FinishReason)
@@ -247,6 +327,24 @@ func (m platformModel) GenerateContent(ctx context.Context, req *adkmodel.LLMReq
 		if callCtx.Err() != nil {
 			yield(platformStopped("model_deadline"), nil)
 		}
+	}
+}
+
+// Only final provider usage can release a reservation. Missing or inconsistent
+// receipts leave the full upper bound charged; tool/model text is never usage.
+func platformSettle(r platformReservation, u *genai.GenerateContentResponseUsageMetadata) {
+	if u == nil || u.PromptTokenCount < 0 || u.ToolUsePromptTokenCount < 0 || u.CandidatesTokenCount < 0 || u.ThoughtsTokenCount < 0 {
+		return
+	}
+	input := int64(u.PromptTokenCount) + int64(u.ToolUsePromptTokenCount)
+	output := int64(u.CandidatesTokenCount) + int64(u.ThoughtsTokenCount)
+	total := int64(u.TotalTokenCount)
+	if total <= 0 || input+output != total || input > int64(r.input) || output > platformOutputBound {
+		return
+	}
+	result, err := r.tool.Run(r.ctx, map[string]any{"action": "settle", "turn_id": r.turn, "prompt_tokens": input, "output_tokens": output, "total_tokens": total})
+	if err != nil || platformPayload(result)["settled"] != true {
+		logging.FromContext(r.ctx).WarnContext(r.ctx, "platform research usage settlement not acknowledged; conservative reservation retained")
 	}
 }
 
