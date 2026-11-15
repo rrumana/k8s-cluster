@@ -27,3 +27,15 @@ patches:
       kind: Pod
       metadata:
         name: temporal-test-cluster-health
+  # The server's worker service has membership and metrics ports, but no RPC
+  # listener; the chart's generic headless Service otherwise targets a missing
+  # container port. Keep membership for discovery and metrics for scraping.
+  - target:
+      kind: Service
+      name: temporal-worker-headless
+    patch: |-
+      - op: test
+        path: /spec/ports/0/name
+        value: grpc-rpc
+      - op: remove
+        path: /spec/ports/0
