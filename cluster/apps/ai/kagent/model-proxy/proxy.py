@@ -253,8 +253,8 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError, RecursionError, socket.timeout):
             return self.reply(400, {"error": "invalid JSON request"})
 
-        # Admitted body parsing may have overlapped SIGTERM. Do not launch new
-        # upstream work after drain begins; already dispatched streams continue.
+        # Admitted calls may dispatch at the signal boundary. This recheck
+        # refuses body parsing that observes drain; dispatched streams continue.
         with QUEUE_LOCK:
             draining = self.server.draining.is_set()
         if draining:
