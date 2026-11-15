@@ -1124,12 +1124,15 @@ async fn run_incremental_packets(
                     ));
                 }
             },
-            Event::Finished((packet, _, _, Err(error))) if matches!(error.reason(), Some(IncomingError::Application(f)) if f.is_non_retryable() && f.type_name() == Some("INVALID_AGENT_OUTPUT")) =>
+            Event::Finished((packet, _, _, Err(error))) if matches!(error.reason(), Some(IncomingError::Application(f)) if f.is_non_retryable() && matches!(f.type_name(), Some("INVALID_AGENT_OUTPUT" | "SLICE_TIME_LIMIT"))) =>
             {
-                gaps.push(format!(
-                    "Research could not produce valid evidence: {}",
-                    packet.task
-                ));
+                let reason = if matches!(error.reason(), Some(IncomingError::Application(f)) if f.type_name() == Some("SLICE_TIME_LIMIT"))
+                {
+                    "Research reached its slice deadline; saved evidence was retained"
+                } else {
+                    "Research could not produce valid evidence"
+                };
+                gaps.push(format!("{reason}: {}", packet.task));
                 failed.insert(packet.id);
             }
             Event::Finished((_, _, _, Err(error))) => return Err(error.into()),
@@ -1254,6 +1257,11 @@ async fn run_cycle_v2(
     if !checkpoint(ctx, revision).await? {
         return Ok(None);
     }
+    ctx.state_mut(|s| {
+        if s.incremental && s.finalized_cycle.is_some_and(|cycle| cycle <= s.cycles) {
+            s.finalized_cycle = None;
+        }
+    });
     let mut edit_tasks = Vec::new();
     let mut rewrite_required = ctx.state(|s| s.soft_due && s.base_draft_id.is_some());
     if !ctx.state(|s| s.soft_due) {
@@ -1769,6 +1777,7 @@ fn terminal_service_error(status: reqwest::StatusCode, body: &[u8]) -> Option<&'
         Some("EVIDENCE_CONTEXT_LIMIT") => Some("EVIDENCE_CONTEXT_LIMIT"),
         Some("EDIT_CONFLICT") => Some("EDIT_CONFLICT"),
         Some("PLANNING_BUDGET_EXHAUSTED") => Some("PLANNING_BUDGET_EXHAUSTED"),
+        Some("SLICE_TIME_LIMIT") => Some("SLICE_TIME_LIMIT"),
         _ => None,
     }
 }
@@ -2052,6 +2061,25 @@ mod tests {
             terminal_service_error(
                 reqwest::StatusCode::SERVICE_UNAVAILABLE,
                 br#"{"error":{"code":"EVIDENCE_CONTEXT_LIMIT","retryable":false}}"#
+            ),
+            None
+        );
+    }
+    #[test]
+    fn slice_deadline_is_terminal_only_after_explicit_confirmation() {
+        let confirmed = br#"{"error":{"code":"SLICE_TIME_LIMIT","retryable":false}}"#;
+        assert_eq!(
+            terminal_service_error(reqwest::StatusCode::UNPROCESSABLE_ENTITY, confirmed),
+            Some("SLICE_TIME_LIMIT")
+        );
+        assert_eq!(
+            terminal_service_error(reqwest::StatusCode::SERVICE_UNAVAILABLE, confirmed),
+            None
+        );
+        assert_eq!(
+            terminal_service_error(
+                reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+                br#"{"error":{"code":"SLICE_TIME_LIMIT","retryable":true}}"#
             ),
             None
         );

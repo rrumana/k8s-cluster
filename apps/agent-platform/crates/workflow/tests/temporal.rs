@@ -1562,6 +1562,12 @@ impl IncrementalActivities {
                     stop_when: "enough".into(),
                     requirement_ids: vec!["r1".into()],
                 }];
+                if request.brief.instructions[0] == "followup-provisional" && request.cycle == 2 {
+                    let mut second = out.work_packets[0].clone();
+                    second.id = "p2".into();
+                    second.task = "second".into();
+                    out.work_packets.push(second);
+                }
             }
             Phase::Research if request.slice == 0 => {
                 out.slice_state = Some(SliceState::Continue);
@@ -1618,6 +1624,23 @@ impl IncrementalActivities {
                 out.findings = vec!["finding:one".into()];
             }
             Phase::Draft => {
+                if request.brief.instructions[0] == "followup-provisional"
+                    && request.snapshot_id.as_deref() == Some("provisional")
+                {
+                    let expected = self
+                        .0
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .rev()
+                        .find(|r| r.phase == Phase::Snapshot)
+                        .unwrap()
+                        .cycle;
+                    assert_eq!(
+                        request.cycle, expected,
+                        "provisional draft must use its snapshot cycle"
+                    );
+                }
                 out.draft_id = Some(format!("draft-{}", request.snapshot_id.as_deref().unwrap()));
                 out.draft_digest = Some("c".repeat(64));
             }
@@ -1630,6 +1653,28 @@ impl IncrementalActivities {
                 out.approved_digest = Some("c".repeat(64));
             }
             Phase::Review if request.snapshot_id.as_deref() == Some("provisional") => {
+                if request.brief.instructions[0] == "followup-provisional" {
+                    let expected = self
+                        .0
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .rev()
+                        .find(|r| r.phase == Phase::Snapshot)
+                        .unwrap()
+                        .cycle;
+                    assert_eq!(
+                        request.cycle, expected,
+                        "provisional review must use its snapshot cycle"
+                    );
+                }
+                out.review_action = Some(ReviewAction::Investigate);
+                out.feedback = vec!["check a missing comparison".into()];
+            }
+            Phase::Review
+                if request.brief.instructions[0] == "followup-provisional"
+                    && request.cycle == 1 =>
+            {
                 out.review_action = Some(ReviewAction::Investigate);
                 out.feedback = vec!["check a missing comparison".into()];
             }
@@ -2029,6 +2074,71 @@ async fn incremental_planning_timeout_confirms_cleanup() -> Result<(), Box<dyn s
                     .iter()
                     .any(|r| r.phase == Phase::Plan || r.phase == Phase::Publish)
             );
+            shutdown();
+            task.await??;
+            env.shutdown().await?;
+            Ok(())
+        })
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI; run with TEMPORAL_CLI set"]
+async fn incremental_followup_provisional_uses_new_cycle() -> Result<(), Box<dyn std::error::Error>>
+{
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let env = WorkflowEnvironment::start_local(
+                LocalWorkflowEnvironmentOptions::builder()
+                    .server_executable(EphemeralExe::ExistingPath(std::env::var("TEMPORAL_CLI")?))
+                    .startup_timeout(Duration::from_secs(30))
+                    .build(),
+            )
+            .await?;
+            let client = env.client().clone();
+            let runtime = Runtime::from_current_tokio(Default::default())?;
+            let queue = format!("followup-{}", uuid::Uuid::new_v4());
+            let activities = IncrementalActivities::default();
+            let records = activities.0.clone();
+            let options = WorkerOptions::new(&queue)
+                .register_workflow::<ResearchWorkflow>()?
+                .register_activities(activities)
+                .build();
+            let mut worker = Worker::new(&runtime, client.clone(), options)?;
+            let shutdown = worker.shutdown_handle();
+            let task = tokio::task::spawn_local(async move { worker.run().await });
+            let handle = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    NewRun {
+                        kind: RunKind::Research,
+                        brief: "followup-provisional".into(),
+                        profile: Profile::default(),
+                        noninteractive: false,
+                        incremental: true,
+                    },
+                    WorkflowStartOptions::new(&queue, format!("test-{}", uuid::Uuid::new_v4()))
+                        .build(),
+                )
+                .await?;
+            let result = tokio::time::timeout(
+                Duration::from_secs(30),
+                handle.get_result(Default::default()),
+            )
+            .await??;
+            assert_eq!(result.status, "completed");
+            let requests = records.lock().unwrap().clone();
+            assert!(
+                requests
+                    .iter()
+                    .any(|r| r.phase == Phase::Snapshot && r.cycle == 2)
+            );
+            assert!(requests.iter().any(|r| r.phase == Phase::Draft
+                && r.cycle == 2
+                && r.snapshot_id.as_deref() == Some("provisional")));
+            assert!(requests.iter().any(|r| r.phase == Phase::Review
+                && r.cycle == 2
+                && r.snapshot_id.as_deref() == Some("provisional")));
             shutdown();
             task.await??;
             env.shutdown().await?;
