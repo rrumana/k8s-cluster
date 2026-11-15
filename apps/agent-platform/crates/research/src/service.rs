@@ -3337,7 +3337,17 @@ fn parse_incremental_plan_envelope(text: &str) -> Result<(Value, bool)> {
             "phase artifact must be a JSON object",
         ));
     }
-    match parse_agent_json(text) {
+    let parsed = if trimmed.starts_with('{') {
+        serde_json::from_str(trimmed).map_err(|_| {
+            ServiceError(
+                StatusCode::BAD_GATEWAY,
+                "phase artifact must be a JSON object",
+            )
+        })
+    } else {
+        parse_agent_json(text)
+    };
+    match parsed {
         Ok(value) if value.is_object() => Ok((value, false)),
         Ok(_) => Err(ServiceError(
             StatusCode::BAD_GATEWAY,
@@ -4133,6 +4143,7 @@ mod tests {
             "{\"a\":{\"x\":1,\"x\":2}}}",
             "```json\n{}\n``` }",
             "prefix ```json\n{\"limitations\":[]}\n```",
+            "{} ```json\n{\"limitations\":[]}\n```",
         ] {
             assert!(
                 parse_incremental_plan_envelope(malformed).is_err(),
