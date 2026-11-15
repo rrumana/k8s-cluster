@@ -175,6 +175,8 @@ spec:
           value: kagent
         - name: KAGENT_PLAN_AGENT
           value: platform-research-planner
+        - name: KAGENT_PLAN_REVIEW_AGENT
+          value: platform-research-plan-reviewer
         - name: KAGENT_RESEARCH_AGENT
           value: platform-research-investigator
         - {name: KAGENT_OPENING_MESSAGE_DEDUP, value: 'true'}
