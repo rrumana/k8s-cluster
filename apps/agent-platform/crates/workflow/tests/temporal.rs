@@ -1543,6 +1543,17 @@ impl IncrementalActivities {
             }
             Phase::Clarify => out.searches_used = Some(0),
             Phase::Plan => {
+                if request.brief.instructions[0].starts_with("planning-exhausted")
+                    && request.cycle == 2
+                {
+                    return Err(temporalio_common::error::ApplicationFailure::builder(
+                        std::io::Error::other("fixture planning budget exhausted"),
+                    )
+                    .type_name("PLANNING_BUDGET_EXHAUSTED".to_owned())
+                    .non_retryable(true)
+                    .build()
+                    .into());
+                }
                 out.answer_contract = Some(AnswerContract {
                     requirements: vec![Requirement {
                         id: "r1".into(),
@@ -1552,6 +1563,10 @@ impl IncrementalActivities {
                     constraints: vec![],
                     unknowns: vec![],
                 });
+                if request.brief.instructions[0] == "coverage-followup" && request.cycle == 2 {
+                    assert_eq!(request.review_action, Some(ReviewAction::Investigate));
+                    assert!(request.review_issues.iter().any(|i| i.target == "r1"));
+                }
                 out.work_packets = vec![WorkPacket {
                     id: "p1".into(),
                     task: "first".into(),
@@ -1589,7 +1604,7 @@ impl IncrementalActivities {
                 }
                 assert_eq!(request.slice, 1);
                 assert_eq!(request.checkpoint.as_deref(), Some("checkpoint:one"));
-                if request.brief.instructions[0] != "fallback" {
+                if !request.adaptive_research && request.brief.instructions[0] != "fallback" {
                     assert!(
                         request
                             .feedback
@@ -1608,6 +1623,15 @@ impl IncrementalActivities {
                     out.gaps = vec!["Research remains in progress".into()];
                 }
             }
+            Phase::Finalize if request.coverage_wrapup => {
+                assert!(request.partial && request.wrapping_up);
+                assert_eq!(request.cycle, 1, "wrap-up must seal the reviewed cycle");
+                out.approved = true;
+                out.findings = request.findings.clone();
+                out.gaps = request.gaps.clone();
+                out.snapshot_id = Some("coverage-sealed".into());
+                out.snapshot_digest = Some("d".repeat(64));
+            }
             Phase::Finalize if request.fallback => {
                 assert!(request.partial);
                 out.approved = true;
@@ -1622,6 +1646,9 @@ impl IncrementalActivities {
                 out.snapshot_id = Some("sealed".into());
                 out.snapshot_digest = Some("b".repeat(64));
                 out.findings = vec!["finding:one".into()];
+                if request.brief.instructions[0] == "planning-exhausted-partial" {
+                    out.gaps = vec!["Research remains incomplete".into()];
+                }
             }
             Phase::Draft => {
                 if request.brief.instructions[0] == "followup-provisional"
@@ -1653,6 +1680,30 @@ impl IncrementalActivities {
                 out.approved_digest = Some("c".repeat(64));
             }
             Phase::Review if request.snapshot_id.as_deref() == Some("provisional") => {
+                if request.brief.instructions[0] == "revision-review" && request.brief.revision == 1
+                {
+                    use std::sync::atomic::Ordering;
+                    self.2.store(true, Ordering::SeqCst);
+                    while !self.1.load(Ordering::SeqCst) {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                    self.2.store(false, Ordering::SeqCst);
+                }
+                if request.brief.instructions[0] == "async-review" {
+                    tokio::time::timeout(Duration::from_secs(5), async {
+                        while !self
+                            .0
+                            .lock()
+                            .unwrap()
+                            .iter()
+                            .any(|r| r.phase == Phase::Research && r.slice == 1)
+                        {
+                            tokio::time::sleep(Duration::from_millis(20)).await;
+                        }
+                    })
+                    .await
+                    .map_err(|_| std::io::Error::other("continuation blocked behind review"))?;
+                }
                 if request.brief.instructions[0] == "followup-provisional" {
                     let expected = self
                         .0
@@ -1669,7 +1720,16 @@ impl IncrementalActivities {
                     );
                 }
                 out.review_action = Some(ReviewAction::Investigate);
-                out.feedback = vec!["check a missing comparison".into()];
+                out.feedback = vec![
+                    if request.brief.instructions[0] == "revision-review"
+                        && request.brief.revision == 1
+                    {
+                        "stale feedback marker"
+                    } else {
+                        "check a missing comparison"
+                    }
+                    .into(),
+                ];
             }
             Phase::Review
                 if request.brief.instructions[0] == "followup-provisional"
@@ -1679,7 +1739,10 @@ impl IncrementalActivities {
                 out.feedback = vec!["check a missing comparison".into()];
             }
             Phase::Review => {
-                assert_eq!(request.snapshot_id.as_deref(), Some("sealed"));
+                assert!(matches!(
+                    request.snapshot_id.as_deref(),
+                    Some("sealed" | "coverage-sealed")
+                ));
                 out.review_action = Some(ReviewAction::Accept);
                 out.approved = true;
                 out.approved_digest = Some("c".repeat(64));
@@ -1689,6 +1752,11 @@ impl IncrementalActivities {
                     request.snapshot_id.as_deref(),
                     Some(if request.brief.instructions[0] == "fallback" {
                         "provisional"
+                    } else if matches!(
+                        request.brief.instructions[0].as_str(),
+                        "coverage-exhausted" | "planning-exhausted-full"
+                    ) {
+                        "coverage-sealed"
                     } else {
                         "sealed"
                     })
@@ -1705,6 +1773,45 @@ impl IncrementalActivities {
                 out.approved = true;
             }
             _ => return Err(std::io::Error::other("unexpected incremental phase").into()),
+        }
+        if request.adaptive_research && request.phase == Phase::Finalize {
+            out.turns_used = Some(2);
+            out.tokens_available = Some(7_900_000);
+            out.searches_available = Some(
+                request
+                    .search_budget_remaining
+                    .unwrap_or(0)
+                    .saturating_sub(8),
+            );
+        }
+        if request.adaptive_research && request.phase == Phase::Clarify {
+            out.turns_used = Some(0);
+            out.tokens_available = Some(8_000_000);
+            out.searches_available = request.search_budget_remaining;
+        }
+        if request.adaptive_research && request.phase == Phase::Review {
+            use agent_core::protocol::{CoverageStatus, RequirementCoverage};
+            let unanswered = request.brief.instructions[0] == "coverage-exhausted"
+                || request.brief.instructions[0].starts_with("planning-exhausted")
+                || (request.brief.instructions[0] == "coverage-followup" && request.cycle == 1);
+            out.coverage = vec![RequirementCoverage {
+                requirement_id: "r1".into(),
+                status: if unanswered {
+                    CoverageStatus::Unanswered
+                } else {
+                    CoverageStatus::Answered
+                },
+                evidence_claim_ids: if unanswered {
+                    vec![]
+                } else {
+                    vec!["checkpoint:00000000-0000-0000-0000-000000000001#c1".into()]
+                },
+                explanation: if unanswered {
+                    "The comparison has not been researched.".into()
+                } else {
+                    "The supported fixture answers the question.".into()
+                },
+            }];
         }
         Ok(out)
     }
@@ -1757,21 +1864,17 @@ async fn incremental_slice_checkpoint_and_sealed_review() -> Result<(), Box<dyn 
             assert_eq!(result.status, "completed");
             let requests = records.lock().unwrap().clone();
             let phase_order: Vec<_> = requests.iter().map(|r| r.phase).collect();
+            assert_eq!(phase_order.first(), Some(&Phase::Clarify));
+            assert_eq!(phase_order.last(), Some(&Phase::Publish));
             assert_eq!(
-                phase_order,
-                vec![
-                    Phase::Clarify,
-                    Phase::Plan,
-                    Phase::Research,
-                    Phase::Snapshot,
-                    Phase::Draft,
-                    Phase::Review,
-                    Phase::Research,
-                    Phase::Finalize,
-                    Phase::Draft,
-                    Phase::Review,
-                    Phase::Publish
-                ]
+                requests
+                    .iter()
+                    .filter(|r| r.phase == Phase::Research)
+                    .count(),
+                2
+            );
+            assert!(
+                phase_order.contains(&Phase::Snapshot) && phase_order.contains(&Phase::Finalize)
             );
             shutdown();
             task.await??;
@@ -2139,6 +2242,268 @@ async fn incremental_followup_provisional_uses_new_cycle() -> Result<(), Box<dyn
             assert!(requests.iter().any(|r| r.phase == Phase::Review
                 && r.cycle == 2
                 && r.snapshot_id.as_deref() == Some("provisional")));
+            shutdown();
+            task.await??;
+            env.shutdown().await?;
+            Ok(())
+        })
+        .await
+}
+
+async fn feedback_case(
+    brief: &str,
+    reviews: u8,
+) -> Result<(agent_workflow::ResearchResult, Vec<PhaseRequest>), Box<dyn std::error::Error>> {
+    let env = WorkflowEnvironment::start_local(
+        LocalWorkflowEnvironmentOptions::builder()
+            .server_executable(EphemeralExe::ExistingPath(std::env::var("TEMPORAL_CLI")?))
+            .startup_timeout(Duration::from_secs(30))
+            .build(),
+    )
+    .await?;
+    let client = env.client().clone();
+    let runtime = Runtime::from_current_tokio(Default::default())?;
+    let queue = format!("feedback-{}", uuid::Uuid::new_v4());
+    let activities = IncrementalActivities::default();
+    let records = activities.0.clone();
+    let options = WorkerOptions::new(&queue)
+        .register_workflow::<ResearchWorkflow>()?
+        .register_activities(activities)
+        .build();
+    let mut worker = Worker::new(&runtime, client.clone(), options)?;
+    let shutdown = worker.shutdown_handle();
+    let task = tokio::task::spawn_local(async move { worker.run().await });
+    let handle = client
+        .start_workflow(
+            ResearchWorkflow::run,
+            NewRun {
+                kind: RunKind::Research,
+                brief: brief.into(),
+                profile: Profile {
+                    fanout: 1,
+                    budget_seconds: 600,
+                    review_cycles: reviews,
+                },
+                noninteractive: false,
+                incremental: true,
+            },
+            WorkflowStartOptions::new(&queue, format!("test-{}", uuid::Uuid::new_v4())).build(),
+        )
+        .await?;
+    let output = tokio::time::timeout(
+        Duration::from_secs(30),
+        handle.get_result(Default::default()),
+    )
+    .await??;
+    let requests = records.lock().unwrap().clone();
+    shutdown();
+    task.await??;
+    env.shutdown().await?;
+    Ok((output, requests))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI; run with TEMPORAL_CLI set"]
+async fn adaptive_review_does_not_block_continuation() -> Result<(), Box<dyn std::error::Error>> {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let (out, requests) = feedback_case("async-review", 2).await?;
+            assert_eq!(out.status, "completed");
+            assert!(
+                requests
+                    .iter()
+                    .any(|r| r.phase == Phase::Research && r.slice == 1 && r.adaptive_research)
+            );
+            Ok(())
+        })
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI; run with TEMPORAL_CLI set"]
+async fn adaptive_accepted_partial_drives_core_coverage_followup()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let (out, requests) = feedback_case("coverage-followup", 2).await?;
+            assert_eq!(out.status, "completed");
+            assert_eq!(
+                out.stop_reason,
+                Some(agent_core::protocol::ResearchStopReason::CoverageComplete)
+            );
+            assert!(requests.iter().any(|r| r.phase == Phase::Plan
+                && r.cycle == 2
+                && r.review_action == Some(agent_core::protocol::ReviewAction::Investigate)));
+            Ok(())
+        })
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI; run with TEMPORAL_CLI set"]
+async fn adaptive_exhausted_coverage_gets_new_partial_seal_and_review()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let (out, requests) = feedback_case("coverage-exhausted", 1).await?;
+            assert_eq!(out.status, "completed");
+            assert!(out.partial);
+            assert_eq!(
+                out.stop_reason,
+                Some(agent_core::protocol::ResearchStopReason::CoverageBudgetExhausted)
+            );
+            assert!(out.gaps.iter().any(|g| g == "Requirement r1: unanswered"));
+            assert!(
+                requests
+                    .iter()
+                    .any(|r| r.phase == Phase::Finalize && r.coverage_wrapup)
+            );
+            assert!(requests.iter().any(|r| r.phase == Phase::Review
+                && r.wrapping_up
+                && r.snapshot_id.as_deref() == Some("coverage-sealed")));
+            Ok(())
+        })
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI; run with TEMPORAL_CLI set"]
+async fn adaptive_planning_exhaustion_keeps_latest_valid_partial()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let (out, requests) = feedback_case("planning-exhausted-partial", 2).await?;
+            assert_eq!(out.status, "completed");
+            assert!(out.partial);
+            assert_eq!(
+                out.stop_reason,
+                Some(agent_core::protocol::ResearchStopReason::PlanningBudgetExhausted)
+            );
+            assert!(requests.iter().any(|r| r.phase == Phase::Finalize
+                && r.fallback
+                && r.snapshot_id.as_deref() == Some("sealed")));
+            Ok(())
+        })
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI; run with TEMPORAL_CLI set"]
+async fn adaptive_planning_exhaustion_wraps_approved_full_snapshot()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let (out, requests) = feedback_case("planning-exhausted-full", 2).await?;
+            assert_eq!(out.status, "completed");
+            assert!(out.partial);
+            assert_eq!(
+                out.stop_reason,
+                Some(agent_core::protocol::ResearchStopReason::PlanningBudgetExhausted)
+            );
+            assert!(
+                requests
+                    .iter()
+                    .any(|r| r.phase == Phase::Finalize && r.coverage_wrapup && r.cycle == 1)
+            );
+            Ok(())
+        })
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI; run with TEMPORAL_CLI set"]
+async fn adaptive_revision_discards_inflight_provisional_feedback()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            use std::sync::atomic::Ordering;
+            let env = WorkflowEnvironment::start_local(
+                LocalWorkflowEnvironmentOptions::builder()
+                    .server_executable(EphemeralExe::ExistingPath(std::env::var("TEMPORAL_CLI")?))
+                    .startup_timeout(Duration::from_secs(30))
+                    .build(),
+            )
+            .await?;
+            let client = env.client().clone();
+            let runtime = Runtime::from_current_tokio(Default::default())?;
+            let queue = format!("revision-feedback-{}", uuid::Uuid::new_v4());
+            let activities = IncrementalActivities::default();
+            let records = activities.0.clone();
+            let release = activities.1.clone();
+            let reviewing = activities.2.clone();
+            let options = WorkerOptions::new(&queue)
+                .register_workflow::<ResearchWorkflow>()?
+                .register_activities(activities)
+                .build();
+            let mut worker = Worker::new(&runtime, client.clone(), options)?;
+            let shutdown = worker.shutdown_handle();
+            let task = tokio::task::spawn_local(async move { worker.run().await });
+            let handle = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    NewRun {
+                        kind: RunKind::Research,
+                        brief: "revision-review".into(),
+                        profile: Profile::default(),
+                        noninteractive: false,
+                        incremental: true,
+                    },
+                    WorkflowStartOptions::new(&queue, format!("test-{}", uuid::Uuid::new_v4()))
+                        .build(),
+                )
+                .await?;
+            tokio::time::timeout(Duration::from_secs(15), async {
+                while !reviewing.load(Ordering::SeqCst) {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await?;
+            handle
+                .signal(
+                    ResearchWorkflow::revise_brief,
+                    Brief {
+                        revision: 2,
+                        instructions: vec!["revision-review".into(), "owner correction".into()],
+                    },
+                    WorkflowSignalOptions::default(),
+                )
+                .await?;
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    if let Ok((Some(brief), _, _)) = handle
+                        .query(
+                            ResearchWorkflow::status,
+                            (),
+                            WorkflowQueryOptions::default(),
+                        )
+                        .await
+                        && brief.revision == 2
+                    {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await?;
+            release.store(true, Ordering::SeqCst);
+            let result = tokio::time::timeout(
+                Duration::from_secs(20),
+                handle.get_result(Default::default()),
+            )
+            .await??;
+            assert_eq!(result.status, "completed");
+            assert_eq!(result.brief.revision, 2);
+            assert!(
+                records
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|r| r.brief.revision == 2)
+                    .all(|r| r
+                        .feedback
+                        .iter()
+                        .all(|f| !f.contains("stale feedback marker")))
+            );
             shutdown();
             task.await??;
             env.shutdown().await?;

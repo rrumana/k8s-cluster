@@ -281,7 +281,7 @@ def capture_checkpoint(stack, run_id, slice_no, release=True):
     result, _ = mcp({'jsonrpc':'2.0','id':2,'method':'tools/call','params':{'name':'read_document','arguments':{'document_id':'fixture'}}}, mcp_session)
     assert result['result']['isError'] is False, result
     checkpoint_id = str(uuid.uuid4())
-    result, _ = mcp({'jsonrpc':'2.0','id':3,'method':'tools/call','params':{'name':'research_checkpoint','arguments':{'checkpoint_id':checkpoint_id,'claims':[{'id':'c1','statement':'Fixture fact','supports':[{'passage_id':'pass_1','quote':'Fixture fact'}]}]}}}, mcp_session)
+    result, _ = mcp({'jsonrpc':'2.0','id':3,'method':'tools/call','params':{'name':'research_checkpoint','arguments':{'checkpoint_id':checkpoint_id,'claims':[{'id':'c1','statement':'Fixture fact','supports':[{'passage_id':'pass_'+'1'*64,'quote':'Fixture fact'}]}]}}}, mcp_session)
     assert result['result']['isError'] is False, result
     assert db_value(stack, f"SELECT count(*) FROM research_checkpoints WHERE id='{checkpoint_id}'") == '1'
     if release: control(stack, '/control/checkpoint-release', 'POST')
@@ -328,14 +328,17 @@ def incremental_deadline_case(stack):
 def incremental_case(stack):
     status, body = request(stack, '/runs', 'POST', {
         'kind':'research', 'brief':'E2E_INCREMENTAL: explain the narrow fixture question.',
-        'profile':{'fanout':2,'budget_seconds':300,'review_cycles':2}, 'incremental':True,
+        'profile':{'fanout':2,'budget_seconds':300,'review_cycles':1}, 'incremental':True,
     }, key=str(uuid.uuid4()))
     assert status == 201, (status, body)
     run_id = body['id']
     final = wait_for('incremental publication', lambda: (s if (s := run_state(stack, run_id))['status'] in ('completed','failed') else None), seconds=180)
     assert final['status'] == 'completed', final
     assert final.get('artifact_id'), final
-    assert db_value(stack, f"SELECT count(*) FROM research_snapshot_seals WHERE run_id='{run_id}'") == '1'
+    assert db_value(stack, f"SELECT count(*) FROM research_snapshot_seals s JOIN research_artifacts a ON a.run_id=s.run_id AND a.kind='report' AND a.content->>'snapshot_id'=s.snapshot_id::text WHERE s.run_id='{run_id}'") == '1'
+    status, artifact = request(stack, '/artifacts/' + final['artifact_id'])
+    assert status == 200 and artifact['partial'] is True and 'Requirement core_question: unanswered' in artifact['gaps'], (status, artifact)
+    assert db_value(stack, f"SELECT count(*) FROM research_phase_receipts WHERE run_id='{run_id}' AND request->>'phase'='review' AND response->'coverage'->0->>'status'='unanswered' AND response->'coverage'->0->'evidence_claim_ids'='[]'::jsonb") != '0'
     assert db_value(stack, f"SELECT count(*) FROM agent_operations WHERE run_id='{run_id}' AND status NOT IN ('completed','cancelled','failed')") == '0'
 
     status, body = request(stack, '/runs', 'POST', {
@@ -347,7 +350,7 @@ def incremental_case(stack):
     final = wait_for('typed review convergence', lambda: (s if (s := run_state(stack, review_run))['status'] in ('completed','failed') else None), seconds=180)
     assert final['status'] == 'completed', final
     assert db_value(stack, f"SELECT count(*) FROM research_phase_receipts WHERE run_id='{review_run}' AND request->>'phase'='review' AND response->>'review_action'='investigate'") == '1'
-    assert db_value(stack, f"SELECT count(*) FROM research_phase_receipts WHERE run_id='{review_run}' AND request->>'phase'='review' AND response->>'review_action'='accept'") == '1'
+    assert int(db_value(stack, f"SELECT count(*) FROM research_phase_receipts WHERE run_id='{review_run}' AND request->>'phase'='review' AND response->>'review_action'='accept'")) >= 1
     assert db_value(stack, f"SELECT count(*) FROM research_phase_receipts WHERE run_id='{review_run}' AND request->>'phase'='plan' AND request->>'cycle'='2' AND request->>'review_action'='investigate'") == '1'
     events = [e for e in control(stack)['events'] if e['run_id'] == review_run and e['phase'] == 'plan']
     expected_issue = {'id':'missing-comparison','kind':'missing_core_answer','severity':'blocking','target':'core_question','description':'The comparison lacks evidence.','repair':'Investigate the comparison.','acceptance':'The comparison has a source.'}
@@ -367,6 +370,19 @@ def incremental_case(stack):
     assert sum(e['phase']=='research' for e in events) == 1, events
     assert sum(e['phase']=='edit' for e in events) == 1, events
     assert db_value(stack, f"SELECT count(*) FROM research_phase_receipts WHERE run_id='{edit_run}' AND request->>'phase'='assemble' AND request->>'cycle'='2' AND response IS NOT NULL") == '1'
+
+    status, body = request(stack, '/runs', 'POST', {
+        'kind':'research', 'brief':'E2E_REVIEW_REPAIR: review the fixture evidence.',
+        'profile':{'fanout':1,'budget_seconds':300,'review_cycles':1}, 'incremental':True,
+    }, key=str(uuid.uuid4()))
+    assert status == 201, (status, body)
+    repair_run = str(uuid.UUID(body['id']))
+    final = wait_for('bounded review correction', lambda: (s if (s := run_state(stack, repair_run))['status'] in ('completed','failed') else None), seconds=180)
+    assert final['status'] == 'completed', final
+    assert db_value(stack, f"SELECT count(*) FROM agent_operations WHERE run_id='{repair_run}' AND step_key LIKE '%-review-format-retry'") == '1'
+    reviews = [e for e in control(stack)['events'] if e['run_id']==repair_run and e['phase']=='review']
+    repaired = [i for i,e in enumerate(reviews) if e['review_repair']]
+    assert len(repaired)==1 and repaired[0]>0 and reviews[repaired[0]-1]['review_binding_hash']==reviews[repaired[0]]['review_binding_hash'], reviews
     events = [e for e in control(stack)['events'] if e['run_id'] == run_id]
     assert any(e['phase'] == 'research' and e['agent'] == 'fixture-incremental-research' for e in events), events
     assert not any(e['phase'] == 'plan_audit' for e in events), events

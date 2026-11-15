@@ -59,7 +59,11 @@ pub struct PhaseRequest {
     #[serde(default, skip_serializing_if = "is_false")]
     pub incremental: bool,
     #[serde(default, skip_serializing_if = "is_false")]
+    pub adaptive_research: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
     pub fallback: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub coverage_wrapup: bool,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub slice: u16,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -138,6 +142,40 @@ pub enum ReviewIssueKind {
 pub enum ReviewSeverity {
     Blocking,
     Advisory,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RequirementCoverage {
+    pub requirement_id: String,
+    pub status: CoverageStatus,
+    pub evidence_claim_ids: Vec<String>,
+    pub explanation: String,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CoverageStatus {
+    Answered,
+    Partial,
+    Unanswered,
+    BlockedByOwner,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ResearchStopReason {
+    CoverageComplete,
+    SearchBudgetExhausted,
+    TurnBudgetExhausted,
+    TokenBudgetExhausted,
+    SynthesisReserve,
+    ReviewLimit,
+    BlockedByOwner,
+    NoActionableWork,
+    CoverageBudgetExhausted,
+    FallbackAfterFailure,
+    PlanningBudgetExhausted,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -227,6 +265,12 @@ pub struct PhaseResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub searches_used: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub searches_available: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns_used: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_available: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slice_state: Option<SliceState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkpoint: Option<String>,
@@ -240,6 +284,8 @@ pub struct PhaseResponse {
     pub answer_contract: Option<AnswerContract>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub review_issues: Vec<ReviewIssue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub coverage: Vec<RequirementCoverage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -257,6 +303,8 @@ pub struct ResearchResult {
     pub partial: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gaps: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<ResearchStopReason>,
 }
 
 fn is_false(value: &bool) -> bool {

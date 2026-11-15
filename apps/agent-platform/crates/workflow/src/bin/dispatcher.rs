@@ -268,8 +268,13 @@ async fn project_result(
         {
             return Err("publication result and immutable receipt differ".into());
         }
-        sqlx::query("INSERT INTO run_events(run_id,kind,payload) SELECT $1,'publication_verified',jsonb_build_object('revision',$2::bigint,'artifact_id',$3::text) WHERE NOT EXISTS(SELECT 1 FROM run_events WHERE run_id=$1 AND kind='publication_verified')")
-            .bind(id).bind(run.revision as i64).bind(&run.artifact_id).execute(&mut *tx).await?;
+        let mut payload =
+            serde_json::json!({"revision":run.revision,"artifact_id":run.artifact_id});
+        if let Some(reason) = result.stop_reason {
+            payload["stop_reason"] = serde_json::to_value(reason)?;
+        }
+        sqlx::query("INSERT INTO run_events(run_id,kind,payload) SELECT $1,'publication_verified',$2 WHERE NOT EXISTS(SELECT 1 FROM run_events WHERE run_id=$1 AND kind='publication_verified')")
+            .bind(id).bind(payload).execute(&mut *tx).await?;
         tx.commit().await?;
         return Ok(());
     }
@@ -469,6 +474,7 @@ mod tests {
                 approved_digest: None,
                 partial: false,
                 gaps: vec![],
+                stop_reason: None,
             };
             project_result(&db, id, outcome).await?;
             let row = sqlx::query("SELECT state FROM runs WHERE id=$1")

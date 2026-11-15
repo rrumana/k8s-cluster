@@ -37,15 +37,22 @@ pub struct ResearchWorkflow {
     clarified_revision: Option<u64>,
     noninteractive: bool,
     incremental: bool,
+    adaptive_research: bool,
     snapshot_id: Option<String>,
     snapshot_digest: Option<String>,
     answer_contract: Option<agent_core::protocol::AnswerContract>,
     review_issues: Vec<agent_core::protocol::ReviewIssue>,
     review_action: Option<agent_core::protocol::ReviewAction>,
     early_approval: Option<EarlyApproval>,
+    last_approved: Option<(EarlyApproval, PhaseResponse)>,
     provisional_cycle: Option<u8>,
     planning_spent: Duration,
     planning_started: Option<std::time::SystemTime>,
+    turns_used: u16,
+    searches_available: Option<u16>,
+    tokens_available: Option<u64>,
+    stop_reason: Option<agent_core::protocol::ResearchStopReason>,
+    previous_coverage: Option<(Vec<String>, Vec<agent_core::protocol::RequirementCoverage>)>,
 }
 
 #[derive(Clone)]
@@ -89,10 +96,12 @@ impl ResearchWorkflow {
         let adaptive = ctx.patched("adaptive-partial-research-v1");
         let scoped = adaptive && ctx.patched("clarified-scoped-research-v1");
         let incremental = scoped && input.incremental && ctx.patched("incremental-evidence-v1");
+        let adaptive_research = incremental && ctx.patched("incremental-feedback-v2");
         if scoped {
             ctx.state_mut(|s| {
                 s.scoped = true;
                 s.incremental = incremental;
+                s.adaptive_research = adaptive_research;
                 s.noninteractive = input.noninteractive;
                 s.search_cap = (input.profile.budget_seconds / 12).clamp(16, 512) as u16;
             });
@@ -143,14 +152,26 @@ impl ResearchWorkflow {
                         futures::pin_mut!(fallback);
                         temporalio_sdk::workflows::select! {
                             result = research => match result {
-                                Err(error) if terminal_failure_status(&error) != Some("planning_budget_exhausted") && ctx.state(|s| s.early_approval.is_some()) => fallback_early(ctx, &run_id).await.or(Err(error)),
+                                Err(error) if adaptive_research && terminal_failure_status(&error) == Some("planning_budget_exhausted") && ctx.state(|s| s.early_approval.is_some()) => {
+                                    ctx.state_mut(|s| s.stop_reason = Some(agent_core::protocol::ResearchStopReason::PlanningBudgetExhausted));
+                                    fallback_early(ctx, &run_id).await.or(Err(error))
+                                },
+                                Err(error) if adaptive_research && terminal_failure_status(&error) == Some("planning_budget_exhausted") && ctx.state(|s| s.last_approved.is_some()) => {
+                                    ctx.state_mut(|s| s.stop_reason = Some(agent_core::protocol::ResearchStopReason::PlanningBudgetExhausted));
+                                    planning_exhausted_wrapup(ctx, &run_id).await.or(Err(error))
+                                },
+                                Err(error) if terminal_failure_status(&error) != Some("planning_budget_exhausted") && ctx.state(|s| s.early_approval.is_some()) => {
+                                    if adaptive_research { ctx.state_mut(|s| s.stop_reason = Some(agent_core::protocol::ResearchStopReason::FallbackAfterFailure)); }
+                                    fallback_early(ctx, &run_id).await.or(Err(error))
+                                },
                                 Ok(value) if matches!(value.status.as_str(), "review_limit" | "review_unresolved") && ctx.state(|s| s.early_approval.is_some()) => {
+                                    if adaptive_research { ctx.state_mut(|s| s.stop_reason = Some(agent_core::protocol::ResearchStopReason::ReviewLimit)); }
                                     fallback_early(ctx, &run_id).await.or(Ok(value))
                                 },
                                 other => other,
                             },
                             _ = clock => unreachable!(),
-                            ready = fallback => { ready?; fallback_early(ctx, &run_id).await },
+                            ready = fallback => { ready?; if adaptive_research { ctx.state_mut(|s| s.stop_reason = Some(agent_core::protocol::ResearchStopReason::SynthesisReserve)); } fallback_early(ctx, &run_id).await },
                         }
                     } else {
                         temporalio_sdk::workflows::select! {
@@ -295,6 +316,46 @@ async fn fallback_early(
         Some(early.digest),
     ))
 }
+
+async fn planning_exhausted_wrapup(
+    ctx: &WorkflowContext<ResearchWorkflow>,
+    run_id: &str,
+) -> WorkflowResult<ResearchResult> {
+    let (approved, review) = ctx.state(|s| s.last_approved.clone()).ok_or_else(|| {
+        terminal_workflow_error("INVALID_ACTIVITY_RESPONSE", "approved coverage missing")
+    })?;
+    if !checkpoint(ctx, approved.revision).await? {
+        return Err(terminal_workflow_error(
+            "INVALID_ACTIVITY_RESPONSE",
+            "approved coverage revision changed",
+        ));
+    }
+    ctx.state_mut(|s| {
+        s.findings = approved.findings.clone();
+        s.gaps = approved.gaps.clone();
+        s.partial = !s.gaps.is_empty();
+        s.snapshot_id = Some(approved.snapshot.clone());
+        s.snapshot_digest = Some(approved.snapshot_digest.clone());
+        s.base_draft_id = Some(approved.draft.clone());
+        s.base_digest = Some(approved.digest.clone());
+        s.finalized_cycle = Some(approved.cycle);
+    });
+    coverage_wrapup(
+        ctx,
+        run_id,
+        approved.revision,
+        approved.draft,
+        approved.digest,
+        &review,
+    )
+    .await?
+    .ok_or_else(|| {
+        terminal_workflow_error(
+            "INVALID_ACTIVITY_RESPONSE",
+            "approved coverage revision changed",
+        )
+    })
+}
 fn result(
     ctx: &WorkflowContext<ResearchWorkflow>,
     status: &str,
@@ -310,6 +371,7 @@ fn result(
         approved_digest,
         partial: s.partial,
         gaps: s.gaps.clone(),
+        stop_reason: s.stop_reason,
     })
 }
 fn request(
@@ -337,7 +399,9 @@ fn request(
         work: None,
         search_budget_remaining: None,
         incremental: false,
+        adaptive_research: false,
         fallback: false,
+        coverage_wrapup: false,
         slice: 0,
         checkpoint: None,
         snapshot_id: None,
@@ -514,7 +578,12 @@ fn request_v2(
         value.partial = s.partial;
         if s.scoped {
             value.scoped_planning = true;
-            let remaining = s.search_cap.saturating_sub(s.searches_used);
+            let mut remaining = s.search_cap.saturating_sub(s.searches_used);
+            if s.adaptive_research
+                && let Some(available) = s.searches_available
+            {
+                remaining = remaining.min(available);
+            }
             value.search_budget_remaining = Some(if phase == Phase::Plan && s.cycles == 0 {
                 remaining.min((s.search_cap * 3 / 4).saturating_sub(s.searches_used))
             } else {
@@ -523,6 +592,7 @@ fn request_v2(
         }
         value.wrapping_up = s.soft_due;
         value.incremental = s.incremental;
+        value.adaptive_research = s.adaptive_research;
         value.snapshot_id = s.snapshot_id.clone();
         value.snapshot_digest = s.snapshot_digest.clone();
         value.answer_contract = s.answer_contract.clone();
@@ -596,7 +666,9 @@ fn cleanup_request(run_id: &str) -> PhaseRequest {
         work: None,
         search_budget_remaining: None,
         incremental: false,
+        adaptive_research: false,
         fallback: false,
+        coverage_wrapup: false,
         slice: 0,
         checkpoint: None,
         snapshot_id: None,
@@ -691,7 +763,31 @@ async fn clarification_preflight(
                 "invalid cumulative search accounting",
             ));
         }
-        ctx.state_mut(|s| s.searches_used = used);
+        if ctx.state(|s| {
+            s.adaptive_research
+                && (!response
+                    .turns_used
+                    .is_some_and(|turns| turns >= s.turns_used && turns <= 256)
+                    || !response
+                        .tokens_available
+                        .is_some_and(|available| available <= 8_000_000)
+                    || !response
+                        .searches_available
+                        .is_some_and(|available| available <= s.search_cap.saturating_sub(used)))
+        }) {
+            return Err(terminal_workflow_error(
+                "INVALID_ACTIVITY_RESPONSE",
+                "clarification omitted cumulative capacity",
+            ));
+        }
+        ctx.state_mut(|s| {
+            s.searches_used = used;
+            if s.adaptive_research {
+                s.turns_used = response.turns_used.unwrap();
+                s.searches_available = response.searches_available;
+                s.tokens_available = response.tokens_available;
+            }
+        });
         if response.questions.is_empty() {
             ctx.state_mut(|s| s.clarified_revision = Some(revision));
             return Ok(true);
@@ -736,7 +832,10 @@ async fn run_research_v2(
                 s.review_issues.clear();
                 s.review_action = None;
                 s.early_approval = None;
+                s.last_approved = None;
                 s.provisional_cycle = None;
+                s.previous_coverage = None;
+                s.stop_reason = None;
             });
             active_revision = Some(revision);
         }
@@ -909,6 +1008,53 @@ async fn run_scoped_packets(
     Ok(gaps)
 }
 
+struct ProvisionalReview {
+    snapshot: PhaseResponse,
+    draft: PhaseResponse,
+    review: PhaseResponse,
+}
+
+async fn provisional_review(
+    ctx: &WorkflowContext<ResearchWorkflow>,
+    snapshot_request: PhaseRequest,
+    mut draft_request: PhaseRequest,
+    mut review_request: PhaseRequest,
+) -> WorkflowResult<Option<ProvisionalReview>> {
+    let snapshot = ctx
+        .execute_activity(
+            ResearchActivities::call,
+            snapshot_request,
+            activity_options(),
+        )
+        .await?;
+    if snapshot.findings.is_empty() {
+        return Ok(None);
+    }
+    for request in [&mut draft_request, &mut review_request] {
+        request.findings = snapshot.findings.clone();
+        request.gaps = snapshot.gaps.clone();
+        request.partial = true;
+        request.snapshot_id = snapshot.snapshot_id.clone();
+        request.snapshot_digest = snapshot.snapshot_digest.clone();
+    }
+    ensure_v2_request_size(&draft_request)?;
+    let draft = ctx
+        .execute_activity(ResearchActivities::call, draft_request, activity_options())
+        .await?;
+    review_request.draft_id = draft.draft_id.clone();
+    review_request.base_digest = draft.draft_digest.clone();
+    review_request.proposals.clear();
+    ensure_v2_request_size(&review_request)?;
+    let review = ctx
+        .execute_activity(ResearchActivities::call, review_request, activity_options())
+        .await?;
+    Ok(Some(ProvisionalReview {
+        snapshot,
+        draft,
+        review,
+    }))
+}
+
 /// Poll durable packet slices without treating a timeout as a completed remote task.
 async fn run_incremental_packets(
     ctx: &WorkflowContext<ResearchWorkflow>,
@@ -917,6 +1063,9 @@ async fn run_incremental_packets(
     revision: u64,
     packets: Vec<agent_core::protocol::WorkPacket>,
 ) -> WorkflowResult<Vec<String>> {
+    if ctx.state(|s| s.adaptive_research) {
+        return run_feedback_packets(ctx, run_id, fanout, revision, packets).await;
+    }
     use agent_core::protocol::{SliceState, WorkPacket};
     use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -1250,6 +1399,384 @@ async fn run_incremental_packets(
     Ok(gaps)
 }
 
+/// New executions keep research scheduling live while an immutable snapshot is reviewed.
+async fn run_feedback_packets(
+    ctx: &WorkflowContext<ResearchWorkflow>,
+    run_id: &str,
+    fanout: usize,
+    revision: u64,
+    packets: Vec<agent_core::protocol::WorkPacket>,
+) -> WorkflowResult<Vec<String>> {
+    use agent_core::protocol::{SliceState, WorkPacket};
+    use std::{
+        collections::{BTreeMap, BTreeSet, VecDeque},
+        future::Future,
+        pin::Pin,
+    };
+    type Slice = (WorkPacket, u16, Option<String>, Option<String>);
+    let allowed = ctx.state(|s| {
+        let remaining = s
+            .search_cap
+            .saturating_sub(s.searches_used)
+            .min(s.searches_available.unwrap_or(s.search_cap));
+        if s.cycles == 0 {
+            remaining.min((s.search_cap * 3 / 4).saturating_sub(s.searches_used))
+        } else {
+            remaining
+        }
+    });
+    let ids: BTreeSet<_> = packets.iter().map(|p| p.id.clone()).collect();
+    if packets.len() > MAX_PLANNED_TASKS
+        || ids.len() != packets.len()
+        || packets
+            .iter()
+            .map(|p| u32::from(p.effort.search_limit()))
+            .sum::<u32>()
+            > u32::from(allowed)
+        || packets
+            .iter()
+            .any(|p| p.id.is_empty() || p.depends_on.iter().any(|d| d == &p.id || !ids.contains(d)))
+    {
+        return Err(terminal_workflow_error(
+            "INVALID_ACTIVITY_RESPONSE",
+            "invalid scoped plan",
+        ));
+    }
+    let mut pending: VecDeque<Slice> = packets.into_iter().map(|p| (p, 0, None, None)).collect();
+    let mut done = BTreeMap::<String, String>::new();
+    let mut failed = BTreeSet::<String>::new();
+    let mut gaps = Vec::new();
+    let mut running = Vec::new();
+    let mut snapshot_epoch = 0u64;
+    let mut attempted_review = false;
+    type ProvisionalFuture<'a> =
+        Pin<Box<dyn Future<Output = WorkflowResult<Option<ProvisionalReview>>> + 'a>>;
+    let mut provisional: Option<ProvisionalFuture<'_>> = None;
+    let mut provisional_epoch = 0u64;
+    loop {
+        let mut i = 0;
+        while i < pending.len() {
+            if pending[i].0.depends_on.iter().any(|d| failed.contains(d)) {
+                let (packet, _, _, _) = pending.remove(i).expect("valid index");
+                gaps.push(format!(
+                    "Skipped {}: prerequisite evidence was unavailable",
+                    packet.task
+                ));
+                failed.insert(packet.id);
+            } else {
+                i += 1;
+            }
+        }
+        while running.len() < fanout && !ctx.state(|s| s.soft_due || s.paused || s.cancelled) {
+            let Some(index) = pending
+                .iter()
+                .position(|(p, _, _, _)| p.depends_on.iter().all(|d| done.contains_key(d)))
+            else {
+                break;
+            };
+            let (packet, slice, prior, next_action) = pending.remove(index).expect("valid index");
+            let mut req = request_v2(
+                ctx,
+                run_id,
+                Phase::Research,
+                Some(packet.task.clone()),
+                None,
+            )?;
+            for dependency in &packet.depends_on {
+                if let Some(reference) = done.get(dependency)
+                    && !req.findings.contains(reference)
+                {
+                    req.findings.push(reference.clone());
+                }
+            }
+            req.work = Some(packet.clone());
+            req.slice = slice;
+            req.checkpoint = prior.clone();
+            req.next_action = next_action;
+            ensure_v2_request_size(&req)?;
+            running.push((
+                packet,
+                slice,
+                prior,
+                Box::pin(ctx.execute_activity(ResearchActivities::call, req, activity_options())),
+            ));
+        }
+        if ctx.state(|s| s.soft_due) {
+            for (packet, _, _, _) in pending.drain(..) {
+                gaps.push(format!(
+                    "Not started before synthesis reserve: {}",
+                    packet.task
+                ));
+            }
+            break;
+        }
+        if running.is_empty() && pending.is_empty() && provisional.is_none() {
+            break;
+        }
+        if running.is_empty() && !pending.is_empty() {
+            if ctx.state(|s| s.paused) {
+                if !checkpoint(ctx, revision).await? {
+                    return Ok(gaps);
+                }
+                continue;
+            }
+            return Err(terminal_workflow_error(
+                "INVALID_ACTIVITY_RESPONSE",
+                "scoped dependency graph has a cycle",
+            ));
+        }
+        enum Event<T> {
+            Due,
+            Tick,
+            Finished(T),
+            Provisional(Box<WorkflowResult<Option<ProvisionalReview>>>),
+        }
+        let event = {
+            let next = std::future::poll_fn(|cx| {
+                for (i, (_, _, _, future)) in running.iter_mut().enumerate() {
+                    if let std::task::Poll::Ready(value) = future.as_mut().poll(cx) {
+                        let (packet, slice, prior, _) = running.remove(i);
+                        return std::task::Poll::Ready((packet, slice, prior, value));
+                    }
+                }
+                std::task::Poll::Pending
+            })
+            .fuse();
+            let background = async {
+                match provisional.as_mut() {
+                    Some(future) => future.as_mut().await,
+                    None => futures::future::pending().await,
+                }
+            }
+            .fuse();
+            let timer = ctx.timer(Duration::from_secs(300)).fuse();
+            futures::pin_mut!(next, background, timer);
+            temporalio_sdk::workflows::select! {
+                due = ctx.wait_condition(|s| s.soft_due) => { due?; Event::Due },
+                _ = timer => Event::Tick,
+                value = next => Event::Finished(value),
+                value = background => Event::Provisional(Box::new(value)),
+            }
+        };
+        let mut refresh_snapshot = false;
+        let mut probe = false;
+        match event {
+            Event::Due => continue,
+            Event::Tick => probe = true,
+            Event::Finished((packet, slice, prior, Ok(value))) => {
+                probe = true;
+                match value.slice_state {
+                    Some(SliceState::Complete) => {
+                        let evidence = value
+                            .checkpoint
+                            .or(value.finding)
+                            .filter(|v| !v.trim().is_empty() && v.len() <= 128)
+                            .ok_or_else(|| {
+                                terminal_workflow_error(
+                                    "INVALID_ACTIVITY_RESPONSE",
+                                    "completed packet has no accepted evidence",
+                                )
+                            })?;
+                        refresh_snapshot = evidence.starts_with("checkpoint:")
+                            && pending
+                                .iter()
+                                .any(|(p, _, _, _)| p.depends_on.contains(&packet.id));
+                        done.insert(packet.id, evidence);
+                    }
+                    Some(SliceState::Continue) if slice < 2 => {
+                        let next = value
+                            .checkpoint
+                            .filter(|v| {
+                                !v.trim().is_empty()
+                                    && v.len() <= 128
+                                    && prior.as_deref() != Some(v.as_str())
+                            })
+                            .ok_or_else(|| {
+                                terminal_workflow_error(
+                                    "INVALID_ACTIVITY_RESPONSE",
+                                    "continuation checkpoint did not advance",
+                                )
+                            })?;
+                        let action = value
+                            .next_action
+                            .filter(|v| !v.trim().is_empty() && v.len() <= 2048)
+                            .ok_or_else(|| {
+                                terminal_workflow_error(
+                                    "INVALID_ACTIVITY_RESPONSE",
+                                    "continuation action missing",
+                                )
+                            })?;
+                        pending.push_back((packet, slice + 1, Some(next), Some(action)));
+                    }
+                    Some(SliceState::Continue | SliceState::NoProgress | SliceState::Blocked) => {
+                        gaps.push(format!(
+                            "Research stopped before completing: {}",
+                            packet.task
+                        ));
+                        failed.insert(packet.id);
+                    }
+                    None => {
+                        return Err(terminal_workflow_error(
+                            "INVALID_ACTIVITY_RESPONSE",
+                            "slice status missing",
+                        ));
+                    }
+                }
+            }
+            Event::Finished((packet, _, _, Err(error))) if matches!(error.reason(), Some(IncomingError::Application(f)) if f.is_non_retryable() && matches!(f.type_name(), Some("INVALID_AGENT_OUTPUT" | "SLICE_TIME_LIMIT"))) =>
+            {
+                let reason = if matches!(error.reason(), Some(IncomingError::Application(f)) if f.type_name() == Some("SLICE_TIME_LIMIT"))
+                {
+                    "Research reached its slice deadline; saved evidence was retained"
+                } else {
+                    "Research could not produce valid evidence"
+                };
+                gaps.push(format!("{reason}: {}", packet.task));
+                failed.insert(packet.id);
+                probe = true;
+            }
+            Event::Finished((_, _, _, Err(error))) => return Err(error.into()),
+            Event::Provisional(outcome) => {
+                provisional = None;
+                match *outcome {
+                    Ok(Some(output)) => {
+                        if ctx.state(|s| s.brief.as_ref().is_none_or(|b| b.revision != revision)) {
+                            return Ok(gaps);
+                        }
+                        attempted_review = true;
+                        if !valid_incremental_review(&output.review)
+                            || !valid_coverage(ctx, &output.review)
+                        {
+                            return Err(terminal_workflow_error(
+                                "INVALID_ACTIVITY_RESPONSE",
+                                "invalid provisional review",
+                            ));
+                        }
+                        if provisional_epoch == snapshot_epoch {
+                            ctx.state_mut(|s| {
+                                s.findings = output.snapshot.findings.clone();
+                                s.gaps = output.snapshot.gaps.clone();
+                                s.partial = true;
+                                s.snapshot_id = output.snapshot.snapshot_id.clone();
+                                s.snapshot_digest = output.snapshot.snapshot_digest.clone();
+                            });
+                        }
+                        let draft_id = output.draft.draft_id.clone().ok_or_else(|| {
+                            terminal_workflow_error(
+                                "INVALID_ACTIVITY_RESPONSE",
+                                "provisional draft missing",
+                            )
+                        })?;
+                        let draft_digest = output
+                            .draft
+                            .draft_digest
+                            .clone()
+                            .filter(|v| valid_digest(&Some(v.clone())))
+                            .ok_or_else(|| {
+                                terminal_workflow_error(
+                                    "INVALID_ACTIVITY_RESPONSE",
+                                    "provisional draft digest missing",
+                                )
+                            })?;
+                        let missing = actionable_coverage(ctx, &output.review);
+                        let (coverage_notes, mut coverage_issues) = coverage_feedback(&missing);
+                        for issue in &output.review.review_issues {
+                            if !coverage_issues
+                                .iter()
+                                .any(|i| i.kind == issue.kind && i.target == issue.target)
+                            {
+                                coverage_issues.push(issue.clone());
+                            }
+                        }
+                        ctx.state_mut(|s| {
+                            s.base_draft_id = Some(draft_id.clone());
+                            s.base_digest = Some(draft_digest.clone());
+                            s.provisional_cycle = Some(s.cycles + 1);
+                            if output.review.approved
+                                && output.review.approved_digest.as_deref()
+                                    == Some(draft_digest.as_str())
+                                && !output.snapshot.gaps.is_empty()
+                                && let (Some(snapshot), Some(snapshot_digest)) = (
+                                    output.snapshot.snapshot_id.clone(),
+                                    output.snapshot.snapshot_digest.clone(),
+                                )
+                            {
+                                s.early_approval = Some(EarlyApproval {
+                                    draft: draft_id,
+                                    digest: draft_digest,
+                                    snapshot,
+                                    snapshot_digest,
+                                    findings: output.snapshot.findings.clone(),
+                                    gaps: output.snapshot.gaps.clone(),
+                                    cycle: s.cycles + 1,
+                                    revision,
+                                });
+                            }
+                            if !output.review.approved {
+                                s.feedback.extend(output.review.feedback.clone());
+                                s.review_issues = output.review.review_issues.clone();
+                                s.review_action = output.review.review_action;
+                            } else if !missing.is_empty() {
+                                s.feedback.extend(coverage_notes);
+                                s.review_issues = coverage_issues;
+                                s.review_action =
+                                    Some(agent_core::protocol::ReviewAction::Investigate);
+                            }
+                        });
+                    }
+                    Ok(None) => {}
+                    Err(error)
+                        if terminal_failure_status(&error) == Some("invalid_agent_output") =>
+                    {
+                        attempted_review = true;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        if refresh_snapshot && !ctx.state(|s| s.soft_due) {
+            let snapshot = ctx
+                .execute_activity(
+                    ResearchActivities::call,
+                    request_v2(ctx, run_id, Phase::Snapshot, None, None)?,
+                    activity_options(),
+                )
+                .await?;
+            if done
+                .values()
+                .filter(|v| v.starts_with("checkpoint:"))
+                .any(|v| !snapshot.findings.contains(v))
+            {
+                return Err(terminal_workflow_error(
+                    "INVALID_ACTIVITY_RESPONSE",
+                    "snapshot omitted dependency checkpoint",
+                ));
+            }
+            snapshot_epoch += 1;
+            ctx.state_mut(|s| {
+                s.findings = snapshot.findings;
+                s.gaps = snapshot.gaps;
+                s.partial = true;
+                s.snapshot_id = snapshot.snapshot_id;
+                s.snapshot_digest = snapshot.snapshot_digest;
+            });
+        }
+        if probe
+            && !attempted_review
+            && provisional.is_none()
+            && (!pending.is_empty() || !running.is_empty())
+            && !ctx.state(|s| s.soft_due || s.paused)
+        {
+            let snapshot = request_v2(ctx, run_id, Phase::Snapshot, None, None)?;
+            let draft = request_v2(ctx, run_id, Phase::Draft, None, None)?;
+            let review = request_v2(ctx, run_id, Phase::Review, None, None)?;
+            provisional_epoch = snapshot_epoch;
+            provisional = Some(Box::pin(provisional_review(ctx, snapshot, draft, review)));
+        }
+    }
+    Ok(gaps)
+}
+
 async fn run_cycle_v2(
     ctx: &WorkflowContext<ResearchWorkflow>,
     run_id: &str,
@@ -1421,9 +1948,51 @@ async fn run_cycle_v2(
             "invalid cumulative search accounting",
         ));
     }
+    if ctx.state(|s| {
+        s.adaptive_research
+            && !finalized
+                .turns_used
+                .is_some_and(|used| used >= s.turns_used && used <= 256)
+    }) {
+        return Err(terminal_workflow_error(
+            "INVALID_ACTIVITY_RESPONSE",
+            "invalid cumulative turn accounting",
+        ));
+    }
+    if ctx.state(|s| {
+        s.adaptive_research
+            && !finalized.searches_available.is_some_and(|available| {
+                available
+                    <= s.search_cap
+                        .saturating_sub(finalized.searches_used.unwrap_or(s.searches_used))
+            })
+    }) {
+        return Err(terminal_workflow_error(
+            "INVALID_ACTIVITY_RESPONSE",
+            "invalid available search budget",
+        ));
+    }
+    if ctx.state(|s| {
+        s.adaptive_research
+            && !finalized
+                .tokens_available
+                .is_some_and(|available| available <= 8_000_000)
+    }) {
+        return Err(terminal_workflow_error(
+            "INVALID_ACTIVITY_RESPONSE",
+            "invalid available token budget",
+        ));
+    }
     ctx.state_mut(|s| {
         if let Some(used) = finalized.searches_used {
             s.searches_used = used;
+        }
+        if let Some(used) = finalized.turns_used {
+            s.turns_used = used;
+        }
+        if s.adaptive_research {
+            s.searches_available = finalized.searches_available;
+            s.tokens_available = finalized.tokens_available;
         }
         s.findings = finalized.findings;
         s.gaps = finalized.gaps;
@@ -1458,6 +2027,7 @@ async fn run_cycle_v2(
     let reusable = ctx.state(|s| {
         s.early_approval.clone().filter(|early| {
             s.incremental
+                && !s.adaptive_research
                 && s.snapshot_id.as_deref() == Some(early.snapshot.as_str())
                 && s.snapshot_digest.as_deref() == Some(early.snapshot_digest.as_str())
         })
@@ -1647,6 +2217,12 @@ async fn run_cycle_v2(
             return Ok(Some(result(ctx, "review_unresolved", None, None)));
         }
     }
+    if ctx.state(|s| s.adaptive_research) && !valid_coverage(ctx, &review) {
+        return Err(terminal_workflow_error(
+            "INVALID_ACTIVITY_RESPONSE",
+            "invalid requirement coverage",
+        ));
+    }
     if !checkpoint(ctx, revision).await? {
         return Ok(None);
     }
@@ -1664,12 +2240,137 @@ async fn run_cycle_v2(
         });
         return Ok(None);
     }
-    let digest = review.approved_digest.expect("validated review digest");
+    let digest = review
+        .approved_digest
+        .clone()
+        .expect("validated review digest");
     if ctx.state(|s| s.base_digest.as_deref() != Some(digest.as_str())) {
         return Err(terminal_workflow_error(
             "INVALID_ACTIVITY_RESPONSE",
             "review digest differs from draft",
         ));
+    }
+    if ctx.state(|s| s.adaptive_research) {
+        use agent_core::protocol::{CoverageStatus, ResearchStopReason, ReviewAction};
+        ctx.state_mut(|s| {
+            if let (Some(snapshot), Some(snapshot_digest)) =
+                (s.snapshot_id.clone(), s.snapshot_digest.clone())
+            {
+                let approved = EarlyApproval {
+                    draft: draft_id.clone(),
+                    digest: digest.clone(),
+                    snapshot,
+                    snapshot_digest,
+                    findings: s.findings.clone(),
+                    gaps: s.gaps.clone(),
+                    cycle: s.finalized_cycle.unwrap_or(s.cycles),
+                    revision,
+                };
+                s.last_approved = Some((approved.clone(), review.clone()));
+                if s.partial && !s.gaps.is_empty() {
+                    s.early_approval = Some(approved);
+                }
+            }
+        });
+        let missing = actionable_coverage(ctx, &review);
+        let core = ctx.state(|s| {
+            s.answer_contract
+                .as_ref()
+                .map(|c| {
+                    c.requirements
+                        .iter()
+                        .filter(|r| r.priority == "core")
+                        .map(|r| r.id.clone())
+                        .collect::<std::collections::BTreeSet<_>>()
+                })
+                .unwrap_or_default()
+        });
+        let blocked = review.coverage.iter().any(|c| {
+            core.contains(&c.requirement_id) && c.status == CoverageStatus::BlockedByOwner
+        });
+        if !missing.is_empty() {
+            let mut normalized = review.coverage.clone();
+            normalized.sort_by(|a, b| a.requirement_id.cmp(&b.requirement_id));
+            for entry in &mut normalized {
+                entry.evidence_claim_ids.sort();
+                entry.explanation.clear();
+            }
+            let current = ctx.state(|s| (s.findings.clone(), normalized));
+            let reason = ctx.state(|s| {
+                if s.soft_due {
+                    Some(ResearchStopReason::SynthesisReserve)
+                } else if s.cycles >= review_limit {
+                    Some(ResearchStopReason::ReviewLimit)
+                } else if s.searches_available.unwrap_or(0) < 8 {
+                    Some(ResearchStopReason::SearchBudgetExhausted)
+                } else if s.turns_used >= 256 {
+                    Some(ResearchStopReason::TurnBudgetExhausted)
+                } else if s.tokens_available.unwrap_or(0) <= 8192 {
+                    Some(ResearchStopReason::TokenBudgetExhausted)
+                } else if s.planning_spent >= Duration::from_secs(300) {
+                    Some(ResearchStopReason::PlanningBudgetExhausted)
+                } else if s.previous_coverage.as_ref() == Some(&current) {
+                    Some(ResearchStopReason::NoActionableWork)
+                } else {
+                    None
+                }
+            });
+            if let Some(reason) = reason {
+                ctx.state_mut(|s| s.stop_reason = Some(reason));
+                let required = canonical_coverage_gaps(ctx, &review);
+                if ctx.state(|s| !s.partial || required.iter().any(|gap| !s.gaps.contains(gap))) {
+                    return coverage_wrapup(
+                        ctx,
+                        run_id,
+                        revision,
+                        draft_id.clone(),
+                        digest.clone(),
+                        &review,
+                    )
+                    .await;
+                }
+            } else {
+                let (mut feedback, mut issues) = coverage_feedback(&missing);
+                feedback.extend(review.feedback.clone());
+                for issue in &review.review_issues {
+                    if !issues
+                        .iter()
+                        .any(|i| i.kind == issue.kind && i.target == issue.target)
+                    {
+                        issues.push(issue.clone());
+                    }
+                }
+                ctx.state_mut(|s| {
+                    s.previous_coverage = Some(current);
+                    s.feedback.extend(feedback);
+                    s.review_issues = issues;
+                    s.review_action = Some(ReviewAction::Investigate);
+                });
+                return Ok(None);
+            }
+        } else {
+            ctx.state_mut(|s| {
+                s.stop_reason = Some(if blocked {
+                    ResearchStopReason::BlockedByOwner
+                } else {
+                    ResearchStopReason::CoverageComplete
+                })
+            });
+            let required = canonical_coverage_gaps(ctx, &review);
+            if blocked
+                && ctx.state(|s| !s.partial || required.iter().any(|gap| !s.gaps.contains(gap)))
+            {
+                return coverage_wrapup(
+                    ctx,
+                    run_id,
+                    revision,
+                    draft_id.clone(),
+                    digest.clone(),
+                    &review,
+                )
+                .await;
+            }
+        }
     }
     let publish = request_v2(ctx, run_id, Phase::Publish, None, Some(draft_id))?;
     let published = ctx
@@ -1712,6 +2413,269 @@ fn valid_incremental_review(review: &PhaseResponse) -> bool {
             }
             None => false,
         }
+}
+
+fn valid_coverage(ctx: &WorkflowContext<ResearchWorkflow>, review: &PhaseResponse) -> bool {
+    use agent_core::protocol::CoverageStatus;
+    use std::collections::BTreeSet;
+    let contract = ctx.state(|s| s.answer_contract.clone());
+    let Some(contract) = contract else {
+        return false;
+    };
+    let expected = contract
+        .requirements
+        .iter()
+        .map(|r| r.id.clone())
+        .collect::<BTreeSet<_>>();
+    let mut seen = BTreeSet::new();
+    review.coverage.len() == expected.len()
+        && review.coverage.iter().all(|entry| {
+            let evidence_valid = entry.evidence_claim_ids.len() <= 64
+                && entry.evidence_claim_ids.iter().all(|token| {
+                    token.len() <= 650
+                        && token
+                            .strip_prefix("checkpoint:")
+                            .and_then(|v| v.split_once('#'))
+                            .is_some_and(|(id, claim)| {
+                                uuid::Uuid::parse_str(id).is_ok()
+                                    && !claim.trim().is_empty()
+                                    && claim.len() <= 512
+                            })
+                });
+            expected.contains(&entry.requirement_id)
+                && seen.insert(entry.requirement_id.clone())
+                && !entry.explanation.trim().is_empty()
+                && entry.explanation.len() <= 2048
+                && evidence_valid
+                && (!matches!(
+                    entry.status,
+                    CoverageStatus::Answered | CoverageStatus::Partial
+                ) || !entry.evidence_claim_ids.is_empty())
+                && (entry.status != CoverageStatus::BlockedByOwner
+                    || contract
+                        .unknowns
+                        .iter()
+                        .any(|u| u.blocks.contains(&entry.requirement_id)))
+        })
+}
+
+fn actionable_coverage(
+    ctx: &WorkflowContext<ResearchWorkflow>,
+    review: &PhaseResponse,
+) -> Vec<agent_core::protocol::RequirementCoverage> {
+    use agent_core::protocol::CoverageStatus;
+    let core = ctx.state(|s| {
+        s.answer_contract
+            .as_ref()
+            .map(|c| {
+                c.requirements
+                    .iter()
+                    .filter(|r| r.priority == "core")
+                    .map(|r| r.id.clone())
+                    .collect::<std::collections::BTreeSet<_>>()
+            })
+            .unwrap_or_default()
+    });
+    review
+        .coverage
+        .iter()
+        .filter(|entry| {
+            core.contains(&entry.requirement_id)
+                && matches!(
+                    entry.status,
+                    CoverageStatus::Partial | CoverageStatus::Unanswered
+                )
+        })
+        .cloned()
+        .collect()
+}
+
+fn coverage_feedback(
+    entries: &[agent_core::protocol::RequirementCoverage],
+) -> (Vec<String>, Vec<agent_core::protocol::ReviewIssue>) {
+    use agent_core::protocol::{ReviewIssue, ReviewIssueKind, ReviewSeverity};
+    let feedback = entries
+        .iter()
+        .map(|c| {
+            format!(
+                "Core requirement {} remains {:?}: {}",
+                c.requirement_id, c.status, c.explanation
+            )
+        })
+        .collect();
+    let issues = entries
+        .iter()
+        .map(|c| ReviewIssue {
+            id: format!("coverage-{}", c.requirement_id),
+            kind: ReviewIssueKind::MissingCoreAnswer,
+            severity: ReviewSeverity::Advisory,
+            target: c.requirement_id.clone(),
+            description: c.explanation.clone(),
+            repair: "Investigate the remaining evidence gap without changing the owner request."
+                .into(),
+            acceptance:
+                "The core requirement is answered by supported evidence or explicitly blocked."
+                    .into(),
+        })
+        .collect();
+    (feedback, issues)
+}
+
+fn canonical_coverage_gaps(
+    ctx: &WorkflowContext<ResearchWorkflow>,
+    review: &PhaseResponse,
+) -> Vec<String> {
+    use agent_core::protocol::CoverageStatus;
+    let core = ctx.state(|s| {
+        s.answer_contract
+            .as_ref()
+            .map(|c| {
+                c.requirements
+                    .iter()
+                    .filter(|r| r.priority == "core")
+                    .map(|r| r.id.clone())
+                    .collect::<std::collections::BTreeSet<_>>()
+            })
+            .unwrap_or_default()
+    });
+    review
+        .coverage
+        .iter()
+        .filter_map(|c| {
+            if !core.contains(&c.requirement_id) {
+                return None;
+            }
+            let status = match c.status {
+                CoverageStatus::Answered => return None,
+                CoverageStatus::Partial => "partial",
+                CoverageStatus::Unanswered => "unanswered",
+                CoverageStatus::BlockedByOwner => "blocked_by_owner",
+            };
+            Some(format!("Requirement {}: {status}", c.requirement_id))
+        })
+        .collect()
+}
+
+async fn coverage_wrapup(
+    ctx: &WorkflowContext<ResearchWorkflow>,
+    run_id: &str,
+    revision: u64,
+    draft_id: String,
+    digest: String,
+    review: &PhaseResponse,
+) -> WorkflowResult<Option<ResearchResult>> {
+    use agent_core::protocol::ResearchStopReason;
+    let required = canonical_coverage_gaps(ctx, review);
+    if required.is_empty() {
+        return Err(terminal_workflow_error(
+            "INVALID_ACTIVITY_RESPONSE",
+            "coverage gaps missing",
+        ));
+    }
+    let mut seal = request_v2(ctx, run_id, Phase::Finalize, None, Some(draft_id))?;
+    seal.cycle = ctx.state(|s| s.finalized_cycle.unwrap_or(s.cycles));
+    seal.coverage_wrapup = true;
+    seal.partial = true;
+    seal.wrapping_up = true;
+    seal.base_digest = Some(digest);
+    for gap in &required {
+        if !seal.gaps.contains(gap) {
+            seal.gaps.push(gap.clone());
+        }
+    }
+    ensure_v2_request_size(&seal)?;
+    let expected_findings = seal.findings.clone();
+    let sealed = ctx
+        .execute_activity(ResearchActivities::call, seal, activity_options())
+        .await?;
+    if sealed.findings != expected_findings
+        || required.iter().any(|gap| !sealed.gaps.contains(gap))
+        || sealed.snapshot_id.is_none()
+        || !valid_digest(&sealed.snapshot_digest)
+    {
+        return Err(terminal_workflow_error(
+            "INVALID_ACTIVITY_RESPONSE",
+            "coverage seal differs from evidence",
+        ));
+    }
+    if !checkpoint(ctx, revision).await? {
+        return Ok(None);
+    }
+    ctx.state_mut(|s| {
+        s.findings = sealed.findings;
+        s.gaps = sealed.gaps;
+        s.partial = true;
+        s.snapshot_id = sealed.snapshot_id;
+        s.snapshot_digest = sealed.snapshot_digest;
+        if !matches!(
+            s.stop_reason,
+            Some(ResearchStopReason::BlockedByOwner | ResearchStopReason::PlanningBudgetExhausted)
+        ) {
+            s.stop_reason = Some(ResearchStopReason::CoverageBudgetExhausted);
+        }
+    });
+    let mut draft_req = request_v2(ctx, run_id, Phase::Draft, None, None)?;
+    draft_req.wrapping_up = true;
+    draft_req.coverage_wrapup = true;
+    draft_req.proposals.clear();
+    ensure_v2_request_size(&draft_req)?;
+    let draft = ctx
+        .execute_activity(ResearchActivities::call, draft_req, activity_options())
+        .await?;
+    if !checkpoint(ctx, revision).await? {
+        return Ok(None);
+    }
+    let id = draft.draft_id.ok_or_else(|| {
+        terminal_workflow_error("INVALID_ACTIVITY_RESPONSE", "wrap-up draft missing")
+    })?;
+    let digest = draft
+        .draft_digest
+        .filter(|d| valid_digest(&Some(d.clone())))
+        .ok_or_else(|| {
+            terminal_workflow_error("INVALID_ACTIVITY_RESPONSE", "wrap-up digest missing")
+        })?;
+    ctx.state_mut(|s| {
+        s.base_draft_id = Some(id.clone());
+        s.base_digest = Some(digest.clone());
+        s.base_proposals.clear();
+    });
+    let mut review_req = request_v2(ctx, run_id, Phase::Review, None, Some(id.clone()))?;
+    review_req.wrapping_up = true;
+    let final_review = ctx
+        .execute_activity(ResearchActivities::call, review_req, activity_options())
+        .await?;
+    if !checkpoint(ctx, revision).await? {
+        return Ok(None);
+    }
+    if !valid_incremental_review(&final_review) || !valid_coverage(ctx, &final_review) {
+        return Err(terminal_workflow_error(
+            "INVALID_ACTIVITY_RESPONSE",
+            "invalid wrap-up review",
+        ));
+    }
+    if !final_review.approved || final_review.approved_digest.as_deref() != Some(digest.as_str()) {
+        return Ok(Some(result(ctx, "review_unresolved", None, None)));
+    }
+    let mut publish = request_v2(ctx, run_id, Phase::Publish, None, Some(id))?;
+    publish.wrapping_up = true;
+    let published = ctx
+        .execute_activity(ResearchActivities::call, publish, activity_options())
+        .await?;
+    if published.approved_digest.as_deref() != Some(digest.as_str()) {
+        return Err(terminal_workflow_error(
+            "INVALID_ACTIVITY_RESPONSE",
+            "wrap-up publication differs from approval",
+        ));
+    }
+    if !checkpoint(ctx, revision).await? {
+        return Ok(None);
+    }
+    Ok(Some(result(
+        ctx,
+        "completed",
+        published.artifact_id,
+        Some(digest),
+    )))
 }
 fn terminal_workflow_error(
     kind: &str,
@@ -2031,7 +2995,9 @@ mod tests {
             work: None,
             search_budget_remaining: None,
             incremental: false,
+            adaptive_research: false,
             fallback: false,
+            coverage_wrapup: false,
             slice: 0,
             checkpoint: None,
             snapshot_id: None,
