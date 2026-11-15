@@ -7,6 +7,8 @@ import tempfile
 import urllib.error
 import urllib.request
 
+# These direct activity calls intentionally exercise retained pre-v4 protocol
+# compatibility. New Temporal workflows are covered by tests/e2e_local.py.
 repo = Path(__file__).resolve().parents[5]
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
@@ -15,6 +17,8 @@ def load(name, path):
     return module
 stack_module = load('stack', repo / 'scripts/ai/agent-platform/dev/stack.py')
 checks = load('checks', repo / 'apps/agent-platform/tests/e2e_local.py')
+fixture_cache = Path.home() / '.cache/agent-platform/tmp'
+fixture_cache.mkdir(parents=True, exist_ok=True)
 original = (repo / 'scripts/ai/agent-platform/dev/mock_kagent.py').read_text()
 old = "                if 'plan' in agent: answer = {'tasks': ['Examine the evidence']}\n                elif 'research' in agent: answer = {'finding': 'Fixture finding with a traceable source.'}"
 new = '''                if 'repair' in agent:
@@ -46,7 +50,7 @@ def activity(stack, run_id, brief, key):
 def db(stack, query):
     return subprocess.check_output(['psql',stack.env['DATABASE_URL'],'-Atc',query],env=stack.env,text=True).strip()
 
-with tempfile.TemporaryDirectory(prefix='research-repair-fixture-') as tmp:
+with tempfile.TemporaryDirectory(prefix='research-repair-fixture-', dir=fixture_cache) as tmp:
     fixture = Path(tmp)
     rendered = original.replace(old, new)
     rendered = rendered.replace("'cancelled': False, 'message_id': msgid", "'cancelled': 'FAIL_TERMINAL' in payload, 'message_id': msgid")

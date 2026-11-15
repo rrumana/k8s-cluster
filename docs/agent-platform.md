@@ -18,7 +18,9 @@ flowchart LR
 ```
 
 The outbox commits dispatch intent with API state; Temporal persists execution.
-Durable operation identities reconcile ambiguous sends without blind resubmission.
+Durable operation identities reconcile ambiguous sends; verified opening-message
+deduplication permits retries with the exact original session, message and payload.
+Taskless cancellation releases capacity only after confirmed session deletion.
 Publication locks the run and fences newer instructions, status and pending commands.
 
 ## Research and Assistant
@@ -37,10 +39,27 @@ researcher has public-search/read tools. Review binds the exact draft digest and
 brief, but reports are **model-generated and unverified**: source URL checks and
 model review do not independently establish factual accuracy or citation support.
 Fixture mode is labeled `Test only`; unknown capability mode disables new work.
+Before planning, missing material owner choices appear as questions in the same
+composer. Answering continues the existing run; the research clock starts after
+this initial clarification. The planner must preserve supplied dimensions and
+comparison scope instead of inventing estimates.
+
 The planner chooses research and editing work from the brief, retained findings,
 current draft and review feedback. Each round permits up to 56 combined jobs;
 the default concurrency ceiling is fourteen within sixteen shared A2A permits.
-Slots are reused as jobs finish. Follow-up rounds may require no new research.
+Each evidence packet specifies its scope, exclusions, prerequisites and stopping
+criterion. Dependent jobs receive accepted prerequisite findings; failed prerequisites
+leave explicit gaps. Slots are reused as jobs finish. Follow-up rounds may require
+no new research.
+
+Query allowances are 8/24/48 for quick/standard/deep packets, independent of source
+count. The run ceiling is `clamp(budget_seconds / 12, 16, 512)` queries; the initial
+plan can allocate up to three quarters, leaving room for review follow-up. Unused
+allowance is reclaimed after a job terminates. A Rust MCP gateway authenticates the
+Substrate actor, binds it to its operation and enforces the allowance in PostgreSQL.
+Charged queries survive retries, reconnections and revisions. Exhaustion stops
+searching while reading known sources remains available. These ceilings are
+initial tunable safeguards, not recommended targets.
 The first report is one coherent writer generation; later editors propose exact
 changes to its body. Conflicting edits trigger one coherent revision with all
 proposals retained. Up to three reviews are allowed; publication requires approval
@@ -75,7 +94,8 @@ transport/provider errors retain bounded backoff within the run budget.
 
 ```mermaid
 flowchart LR
-    plan["Plan remaining work"] --> research["Investigate missing evidence"] --> draft["Write or edit current draft"] --> review["Review exact draft"]
+    clarify["Clarify missing owner choices"] --> plan["Plan remaining work"]
+    plan --> research["Investigate missing evidence"] --> draft["Write or edit current draft"] --> review["Review exact draft"]
     plan -->|"Existing evidence is sufficient"| draft
     review -->|"Approved"| publish["Publish / inbox"]
     review -->|"Targeted feedback; cycles remain"| plan
@@ -84,6 +104,8 @@ flowchart LR
 Open [Assistant](https://chat.rcrumana.xyz/agent-platform?pane=assistant) for Inbox,
 Memories and Schedules. Memories support create/list/confirm/delete; unconfirmed
 entries expire after 30 days and are not implicitly retrieved into chat/research.
+Search finds confirmed, unexpired memories; selecting an excerpt explicitly copies
+it for reuse. The Assistant pane does not yet run a conversational agent loop.
 Inbox items open their exact run/report and support read/dismiss; terminal failures
 are also recorded.
 
@@ -94,7 +116,9 @@ or cluster context. Enable operator qualification in [configuration](../cluster/
 Temporal Schedules start durable Tick workflows with duplicate/overlap fences;
 Run now starts one explicit occurrence. Pause/delete stop future admission,
 including late ticks; cancel an existing run through its own controls. Results go
-to the internal inbox, without scheduled external messages or writes.
+to the internal inbox, without scheduled external messages or writes. A brief needing
+owner clarification fails visibly and pauses its schedule; replace it with a clearer
+brief before resuming recurring work.
 
 ## Native Kagent and tools
 
@@ -113,11 +137,18 @@ Secrets or mutations.
 
 Public retrieval uses the free Bing, Mwmbl and Wikipedia engines in the
 [SearXNG configuration](../cluster/apps/ai/kagent/research/settings.yml).
-Identical searches are cached/coalesced; provider failure is reported as
-unavailable rather than a genuine empty result. Partial results remain usable.
+Fourteen distinct searches can wait in a FIFO queue; identical searches are
+cached/coalesced. Provider requests are serialized and start at least one second
+apart; document reads have separate capacity. Engine failures back off independently,
+so one failed engine does not suspend healthy ones. Empty partial results explicitly
+indicate incomplete coverage.
 Bounded backoff respects `Retry-After`, while unrelated sites can still be read
 independently. These free engines provide no quota or availability guarantee.
 Process-local search caches and cooldowns reset when the research MCP restarts.
+
+Eight Substrate workers supply actor placement capacity. The live model proxy
+keeps its sixteen-call ceiling and queues up to fourteen additional callers for
+up to five minutes. This does not increase model or provider throughput.
 
 Substrate runs isolated actors, routes model/MCP traffic through its egress
 boundary and snapshots workspaces to Ceph RGW. Conversations retain their runtime
@@ -199,17 +230,25 @@ and [Storage and backups](storage-backups.md).
 
 ## Temporary work notes — not operational documentation
 
-- Real research publication and one live Schedule/Tick/inbox lifecycle work;
-  model/source quality, strict whole-report word limits and prolonged recurrence need qualification.
-- Community Agent status-tool invocation works; expanded Discord member/role
-  delivery, shared context and negative-scope checks remain live acceptance work.
-- Rust inference admission exists but is not deployed; the shared LiteLLM credential
-  does not distinguish interactive/background traffic. Production RGW report storage,
-  independent evidence validation and implicit memory retrieval remain unfinished.
-- Retrieval still needs provider-quality and sustained-load qualification;
-  local cooldowns are not persisted across MCP restarts.
-- Initial capacity qualification target: 1–1.5 searches/second and 3 document
-  fetches/second with bounded burst queues. This is a projection from four
-  investigators to sixteen, not demonstrated provider capacity.
-- IPv6 is not deployed: nodes disable RA and Cilium uses IPv4. A stable,
-  allowlisted host-egress path needs separate qualification; no IP rotation is planned.
+- Qualify sustained search throughput and research quality across several briefs;
+  the 14-query burst is a short sample, not a provider quota. Free engines have no
+  availability guarantee. IPv6 remains separate work; no IP rotation is planned.
+- Next Assistant increment: reuse native Open WebUI conversations with owner-scoped
+  tools for confirmed memory search, own runs/inbox and a research-brief proposal.
+  Show selected context before handing it to public research. Keep current inbox,
+  memory and schedule controls in the existing pane.
+- Account integration: a separate owner-only OAuth broker, authorization code with
+  PKCE, incremental read scopes and Vault Transit-encrypted refresh tokens. Models
+  and Temporal receive connection IDs, never tokens. Refresh/disconnect use durable
+  version fences; external actions require approval of the exact proposed action.
+  See [OAuth security BCP](https://www.rfc-editor.org/rfc/rfc9700.html),
+  [provider guidance](https://developers.google.com/identity/protocols/oauth2/resources/best-practices)
+  and [Vault Transit](https://developer.hashicorp.com/vault/docs/secrets/transit).
+- Consolidate reproducible UI publishing through the repository packaging script;
+  verify source/bridge hashes and retain rollback provenance. Physically purge
+  expired unconfirmed memories only after defining retention for idempotency records.
+- Retain versioned Temporal branches and prompt formats while histories need replay.
+  The Rust inference proxy is tested but is not on the live model route; migrate
+  traffic explicitly before retiring the Python proxy or related fixtures.
+- Production report object storage, independent citation validation, strict report
+  word limits and broader Discord acceptance checks remain future work.

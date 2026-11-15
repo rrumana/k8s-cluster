@@ -21,6 +21,8 @@ def load(name, path):
 
 stack_module = load("stack", repo / "scripts/ai/agent-platform/dev/stack.py")
 checks = load("checks", repo / "apps/agent-platform/tests/e2e_local.py")
+fixture_cache = Path.home() / '.cache/agent-platform/tmp'
+fixture_cache.mkdir(parents=True, exist_ok=True)
 original = (repo / "scripts/ai/agent-platform/dev/mock_kagent.py").read_text()
 old = "answer = {'finding': 'Fixture finding with a traceable source.'}"
 new = ("answer = {'finding': 'Fixture finding with a traceable source.', "
@@ -29,7 +31,7 @@ new = ("answer = {'finding': 'Fixture finding with a traceable source.', "
 if old not in original:
     raise RuntimeError("mock Kagent fixture contract changed")
 
-with tempfile.TemporaryDirectory(prefix="agent-real-mode-fixture-") as temporary:
+with tempfile.TemporaryDirectory(prefix="agent-real-mode-fixture-", dir=fixture_cache) as temporary:
     fixture_dir = Path(temporary)
     (fixture_dir / "mock_kagent.py").write_text(original.replace(old, new))
     stack_module.HERE = fixture_dir

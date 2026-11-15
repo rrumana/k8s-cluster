@@ -9,6 +9,32 @@ use temporalio_sdk::{
     testing::{EphemeralExe, LocalWorkflowEnvironmentOptions, WorkflowEnvironment},
 };
 
+fn scoped_fixture(request: &PhaseRequest, mut response: PhaseResponse) -> PhaseResponse {
+    use agent_core::protocol::{Effort, WorkPacket};
+    if request.scoped_planning {
+        if request.phase == Phase::Plan {
+            response.work_packets = response
+                .tasks
+                .iter()
+                .enumerate()
+                .map(|(index, task)| WorkPacket {
+                    id: format!("packet-{index}"),
+                    task: task.clone(),
+                    scope: format!("Evidence for {task}"),
+                    exclusions: vec![],
+                    depends_on: vec![],
+                    effort: Effort::Quick,
+                    stop_when: "One relevant source".into(),
+                })
+                .collect();
+        }
+        if matches!(request.phase, Phase::Clarify | Phase::Finalize) {
+            response.searches_used = Some(0);
+        }
+    }
+    response
+}
+
 struct CancellationOnly;
 #[activities]
 impl CancellationOnly {
@@ -187,7 +213,7 @@ impl RevisionActivities {
                 response.findings = vec![format!("revision-{}", request.brief.revision)];
             }
         }
-        Ok(response)
+        Ok(scoped_fixture(&request, response))
     }
 }
 
@@ -290,7 +316,7 @@ impl InvalidOutputActivities {
             request.task.as_deref().unwrap_or("")
         );
         self.0.lock().unwrap().push(step);
-        match request.phase {
+        let result = match request.phase {
             Phase::Clarify => Ok(PhaseResponse::default()),
             Phase::Plan => Ok(PhaseResponse {
                 tasks: vec!["bad".into(), "slow".into()],
@@ -341,7 +367,8 @@ impl InvalidOutputActivities {
                 proposal_id: Some("proposal".into()),
                 ..Default::default()
             }),
-        }
+        };
+        result.map(|response| scoped_fixture(&request, response))
     }
 }
 
@@ -457,7 +484,7 @@ impl AdaptiveActivities {
                 } else if mode == "rolling" {
                     vec!["first".into(), "two".into(), "three".into(), "four".into()]
                 } else {
-                    vec!["ready".into(), "late".into()]
+                    vec!["late".into()]
                 }
             }
             Phase::Research => {
@@ -497,8 +524,8 @@ impl AdaptiveActivities {
                         "finding:four".into(),
                     ];
                 } else {
-                    out.findings = vec!["finding:ready".into()];
                     if mode == "review-followup" {
+                        out.findings = vec!["finding:ready".into()];
                         if req.cycle > 1 {
                             assert!(!req.feedback.is_empty());
                             out.gaps = vec!["review follow-up not researched".into()];
@@ -535,7 +562,7 @@ impl AdaptiveActivities {
             .lock()
             .unwrap()
             .push(format!("{mode}:{:?}:{task}:done", req.phase));
-        Ok(out)
+        Ok(scoped_fixture(&req, out))
     }
 }
 
@@ -568,7 +595,7 @@ async fn adaptive_rolling_soft_partial_hard_and_owner_cancel()
                 brief: mode.into(),
                 profile: Profile {
                     fanout: 2,
-                    budget_seconds: 60,
+                    budget_seconds: if mode == "rolling" { 600 } else { 60 },
                     review_cycles: 1,
                 },
             };
@@ -696,7 +723,7 @@ async fn adaptive_rolling_soft_partial_hard_and_owner_cancel()
             let soft_result =
                 tokio::time::timeout(Duration::from_secs(10), soft.get_result(Default::default()))
                     .await??;
-            assert_eq!(soft_result.status, "completed");
+            assert_eq!(soft_result.status, "insufficient_evidence");
             assert!(soft_result.partial);
             assert_eq!(soft_result.gaps, vec!["late"]);
             let resumed = tokio::time::timeout(
@@ -704,7 +731,7 @@ async fn adaptive_rolling_soft_partial_hard_and_owner_cancel()
                 paused.get_result(Default::default()),
             )
             .await??;
-            assert_eq!(resumed.status, "completed");
+            assert_eq!(resumed.status, "insufficient_evidence");
             assert!(resumed.partial);
             let followup_result = tokio::time::timeout(
                 Duration::from_secs(10),
@@ -825,7 +852,7 @@ impl RefinementActivities {
             }
             Phase::Cancel => out.approved = true,
         }
-        Ok(out)
+        Ok(scoped_fixture(&req, out))
     }
 }
 
@@ -990,6 +1017,7 @@ impl LargeFeedbackActivities {
         self.0.lock().unwrap().push(request.clone());
         let mut response = PhaseResponse::default();
         match request.phase {
+            Phase::Clarify => (),
             Phase::Plan if request.cycle == 1 => response.tasks = vec!["initial task".into()],
             Phase::Plan => (),
             Phase::Research => response.finding = Some("finding:one".into()),
@@ -1005,7 +1033,7 @@ impl LargeFeedbackActivities {
             Phase::Cancel => response.approved = true,
             _ => return Err(std::io::Error::other("unexpected phase").into()),
         }
-        Ok(response)
+        Ok(scoped_fixture(&request, response))
     }
 }
 #[tokio::test(flavor = "multi_thread")]

@@ -36,8 +36,8 @@ def wait_for(label, func, seconds=180):
     raise AssertionError(f'timed out waiting for {label}')
 
 
-def create(stack, brief):
-    status, body = request(stack, '/runs', 'POST', {'kind': 'research', 'brief': brief, 'profile': {'fanout': 2, 'budget_seconds': 300, 'review_cycles': 2}}, key=str(uuid.uuid4()))
+def create(stack, brief, profile=None):
+    status, body = request(stack, '/runs', 'POST', {'kind': 'research', 'brief': brief, 'profile': profile or {'fanout': 2, 'budget_seconds': 300, 'review_cycles': 2}}, key=str(uuid.uuid4()))
     assert status == 201, (status, body)
     return body['id']
 
@@ -63,7 +63,88 @@ def db_count(stack, id, table, extra):
     return int(subprocess.check_output(['psql', stack.env['DATABASE_URL'], '-Atc', query], env=stack.env))
 
 
+def db_value(stack, query):
+    # Queries are fixed local test statements; all interpolated IDs are UUIDs.
+    return subprocess.check_output(['psql', stack.env['DATABASE_URL'], '-XqAt', '-v', 'ON_ERROR_STOP=1', '-c', query], env=stack.env, text=True).strip()
+
+
+def scoped_cases(stack):
+    dag = create(stack, 'E2E_DAG: obtain complementary fixture evidence with a prerequisite.', {'fanout':2,'budget_seconds':600,'review_cycles':2})
+    final = wait_for('scoped DAG report', lambda: (state if (state := run_state(stack, dag))['status'] == 'completed' else None))
+    status, report = request(stack, '/artifacts/' + final['artifact_id'])
+    assert status == 200 and report['test_only'] is True and report['digest'] == final['approved_digest']
+    plan = json.loads(db_value(stack, f"SELECT response::text FROM research_phase_receipts WHERE run_id='{dag}' AND request->>'phase'='plan' ORDER BY created_at LIMIT 1"))
+    assert len(plan['work_packets']) == 3 and plan['work_packets'][2]['depends_on'] == ['baseline'], plan
+    assert db_value(stack, f"SELECT count(*) FROM agent_operations WHERE run_id='{dag}' AND agent_name='fixture-scoped-research' AND status='completed'") == '3'
+    assert db_value(stack, f"SELECT count(*)=3 AND sum(used)=0 AND min(search_limit)=8 AND max(search_limit)=8 FROM research_search_budgets WHERE run_id='{dag}'") == 't'
+    assert db_value(stack, f"SELECT response->>'searches_used' FROM research_phase_receipts WHERE run_id='{dag}' AND request->>'phase'='finalize' ORDER BY created_at LIMIT 1") == '0'
+    assert db_value(stack, f"SELECT EXISTS(SELECT 1 FROM research_phase_receipts dependent CROSS JOIN research_phase_receipts baseline WHERE dependent.run_id='{dag}' AND baseline.run_id=dependent.run_id AND dependent.request->'work'->>'id'='dependent' AND baseline.request->'work'->>'id'='baseline' AND dependent.request->'findings' ? (baseline.response->>'finding'))") == 't'
+    events = [event for event in control(stack)['events'] if event['run_id'] == dag]
+    downstream = [event for event in events if event['packet_id'] == 'dependent']
+    assert len(downstream) == 1 and downstream[0]['depends_on'] == ['baseline'] and downstream[0]['prerequisite_findings'] >= 1
+    assert all(event['search_limit'] == 8 for event in events if event['phase'] == 'research')
+    assert db_value(stack, f"SELECT count(*) FROM run_events WHERE run_id='{dag}' AND kind='research_started'") == '1'
+    print('PASS: scoped three-packet DAG, accepted prerequisite evidence, actual budget reservations and zero charged mock searches, exact reviewed publication', flush=True)
+
+    clarification = create(stack, 'E2E_CLARIFY: compare fixture choices without inventing an owner preference.')
+    path = '/runs/' + clarification + '/clarification'
+    pending = wait_for('owner clarification questions', lambda: request(stack, path)[1])
+    assert len(pending['questions']) == 2 and pending['revision'] == 1
+    status, progress = request(stack, '/runs/' + clarification + '/progress')
+    assert status == 200 and progress['awaiting_input'] is True and progress['clock_started'] is False
+    stack.restart_worker()
+    time.sleep(1)
+    assert request(stack, path)[1]['id'] == pending['id'], 'restart changed the durable question set'
+    waiting = [event for event in control(stack)['events'] if event['run_id'] == clarification]
+    assert waiting and all(event['phase'] == 'clarify' for event in waiting), waiting
+    assert db_value(stack, f"SELECT count(*) FROM research_search_budgets WHERE run_id='{clarification}'") == '0'
+    assert db_value(stack, f"SELECT count(*) FROM run_events WHERE run_id='{clarification}' AND kind='research_started'") == '0'
+    answer = {'answer':'Use fixture scope A and compare the same baseline footprint.'}
+    key = str(uuid.uuid4())
+    answer_path = path + '/' + pending['id']
+    for _ in range(2):
+        status, answered = request(stack, answer_path, 'POST', answer, key=key)
+        assert status == 200 and answered['state']['revision'] == 2, (status, answered)
+    final = wait_for('answered scoped research', lambda: (state if (state := run_state(stack, clarification))['status'] == 'completed' else None))
+    assert final['revision'] == 2 and final['instructions'][-1] == answer['answer'] and final.get('artifact_id'), final
+    assert db_value(stack, f"SELECT count(*) FROM outbox WHERE run_id='{clarification}' AND operation='command'") == '1'
+    assert db_value(stack, f"SELECT count(*) FROM run_events WHERE run_id='{clarification}' AND kind='research_started'") == '1'
+    assert db_value(stack, f"SELECT min(e.created_at)>=max(c.answered_at) FROM run_events e CROSS JOIN research_clarifications c WHERE e.run_id='{clarification}' AND e.kind='research_started' AND c.run_id=e.run_id") == 't'
+    events = [event for event in control(stack)['events'] if event['run_id'] == clarification and event['revision'] == 2]
+    assert {event['phase'] for event in events} >= {'clarify','plan','research','draft','review'}, events
+    assert all(event['owner_clarifications'] == 1 for event in events), 'durable owner Q&A not supplied to every scoped phase'
+    assert request(stack, path) == (200, None)
+    print('PASS: durable unanswered clarification survives worker restart, no investigators/clock before answer, one idempotent owner signal, Q&A propagated into scoped report', flush=True)
+
+
+def planner_retry_cases(stack):
+    for marker, terminal in [('E2E_PLANNER_RETRY','completed'),('E2E_PLANNER_FAIL','failed')]:
+        run_id = create(stack, marker + (' E2E_HOLD' if terminal == 'completed' else '') + ': exercise one bounded isolated planner recovery.')
+        if terminal == 'completed':
+            wait_for('retried planner accepted and review held', lambda: db_value(stack, f"SELECT count(*) FROM research_phase_receipts WHERE run_id='{run_id}' AND request->>'phase'='review'") == '1' and control(stack)['held_review'] > 0)
+            saved = json.loads(db_value(stack, f"SELECT json_build_object('key',idempotency_key,'request',request,'response',response)::text FROM research_phase_receipts WHERE run_id='{run_id}' AND request->>'phase'='plan' ORDER BY created_at LIMIT 1"))
+            for _ in range(3):
+                req = urllib.request.Request(stack.env['RESEARCH_ACTIVITY_URL'], method='POST', headers={'Authorization':'Bearer '+stack.env['RESEARCH_ACTIVITY_TOKEN'],'Idempotency-Key':saved['key'],'Content-Type':'application/json'}, data=json.dumps(saved['request']).encode())
+                with urllib.request.urlopen(req, timeout=15) as response:
+                    assert response.status == 200 and json.loads(response.read()) == saved['response']
+            assert db_value(stack, f"SELECT count(*) FROM agent_operations WHERE run_id='{run_id}' AND step_key LIKE '%-planner-retry-1'") == '1'
+            assert len([event for event in control(stack)['events'] if event['run_id'] == run_id and event['phase'] == 'plan']) == 2
+            control(stack, '/control/release', 'POST')
+        final = wait_for(marker, lambda: (state if (state := run_state(stack, run_id))['status'] == terminal else None), seconds=120)
+        assert db_value(stack, f"SELECT count(*) FROM agent_operations WHERE run_id='{run_id}' AND step_key LIKE '%-planner-retry-1' AND status='completed'") == '1'
+        assert db_value(stack, f"SELECT count(*) FROM agent_operations WHERE run_id='{run_id}' AND status NOT IN ('completed','cancelled','failed')") == '0'
+        assert db_value(stack, f"SELECT count(*) FROM permits WHERE holder IN (SELECT id FROM agent_operations WHERE run_id='{run_id}')") == '0'
+        attempts = [event for event in control(stack)['events'] if event['run_id'] == run_id and event['phase'] == 'plan']
+        assert len(attempts) == 2 and not attempts[0]['has_artifact'] and attempts[1]['planner_retry'], attempts
+        if terminal == 'completed': assert final.get('artifact_id') and attempts[1]['has_artifact']
+        else:
+            assert final.get('artifact_id') is None and not attempts[1]['has_artifact']
+            assert not any(event['run_id'] == run_id and event['phase'] == 'research' for event in control(stack)['events'])
+        print(f'PASS: {marker} makes one durable retry; terminal {terminal}, no leaked permits or repeated submissions', flush=True)
+
+
 def run(stack):
+    scoped_cases(stack)
     # An offline dispatcher must leave the request durable and queued.
     stack.stop('dispatcher')
     id = create(stack, 'E2E_HOLD: test source attribution and revisions')
@@ -120,3 +201,5 @@ def run(stack):
     assert cancelled.get('artifact_id') is None, cancelled
     assert control(stack)['cancelled'] > 0, 'remote cancellation was not confirmed'
     print('PASS: remote task cancellation and terminal run state', flush=True)
+    control(stack, '/control/reset-hold', 'POST')
+    planner_retry_cases(stack)

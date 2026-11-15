@@ -75,6 +75,7 @@ class Fixture:
         self.sessions = {}
         self.tasks = {}
         self.calls = []
+        self.events = []
         self.release = False
 
     def response(self, path, body):
@@ -105,8 +106,30 @@ class Fixture:
                 elif 'review' in agent:
                     answer = {'approved': True, 'draft_id': recursive(prompt, 'draft_id'), 'draft_digest': recursive(prompt, 'draft_digest'), 'feedback': []}
                 else: raise ValueError('unknown test agent')
+                # Preserve the legacy fixture branch above for direct old-protocol
+                # repair/reference tests; new workflows use the scoped contract.
+                if prompt.get('prompt_version') == 4 and 'plan' in agent:
+                    if prompt.get('phase') == 'clarify':
+                        answer = {'questions': ['Which fixture scope should stay constant?', 'Which fixture baseline should be compared?'] if 'E2E_CLARIFY' in payload and not prompt.get('owner_clarifications') else []}
+                    else:
+                        tasks = answer.get('tasks', [])
+                        packets = [{'id': f'work-{i+1}', 'task': task, 'scope': f'Exclusive fixture evidence boundary {i+1}', 'exclusions': ['Global synthesis belongs to the writer'], 'depends_on': [], 'effort': 'quick', 'stop_when': 'One fixture source resolves this bounded evidence question'} for i, task in enumerate(tasks)]
+                        if 'E2E_DAG' in payload:
+                            packets = [
+                                {'id':'baseline','task':'Establish fixture baseline','scope':'Baseline evidence only','exclusions':['Upgrade evidence and global totals'],'depends_on':[],'effort':'quick','stop_when':'Fixture baseline source recorded'},
+                                {'id':'upgrade','task':'Check fixture upgrade evidence','scope':'Incremental upgrade evidence only','exclusions':['Baseline cost and global totals'],'depends_on':[],'effort':'quick','stop_when':'Fixture upgrade source recorded'},
+                                {'id':'dependent','task':'Check fixture compatibility','scope':'Compatibility using accepted baseline evidence','exclusions':['Re-estimating baseline or upgrade costs'],'depends_on':['baseline'],'effort':'quick','stop_when':'Accepted baseline and fixture compatibility source agree'},
+                            ]
+                        answer = dict(answer, work_packets=packets)
+                if prompt.get('prompt_version') == 4 and prompt.get('phase') == 'plan' and ('E2E_PLANNER_FAIL' in payload or ('E2E_PLANNER_RETRY' in payload and not prompt.get('validation_feedback'))):
+                    answer = None  # Confirmed completed task with zero artifacts.
+                work = prompt.get('work_packet') or {}
+                if work.get('depends_on') and not prompt.get('findings'):
+                    raise ValueError('dependent investigator did not receive accepted evidence')
+                # Structured fixture metadata only: never store prompt/thought text.
+                self.events.append({'run_id':prompt.get('run_id'), 'phase':prompt.get('phase'), 'revision':recursive(prompt.get('brief', {}),'revision'), 'agent':agent, 'packet_id':work.get('id'), 'depends_on':work.get('depends_on', []), 'prerequisite_findings':len(prompt.get('findings', [])), 'owner_clarifications':len(prompt.get('owner_clarifications', [])), 'search_limit':prompt.get('search_limit'), 'planner_retry':bool(prompt.get('validation_feedback')), 'has_artifact':answer is not None})
                 task_id = 'task-' + msgid
-                self.tasks[task_id] = {'session': sid, 'answer': answer, 'held': 'cancel' if 'E2E_CANCEL' in payload else ('review' if 'E2E_HOLD' in payload and 'review' in agent else ''), 'agent': agent, 'cancelled': False, 'message_id': msgid}
+                self.tasks[task_id] = {'session': sid, 'answer': answer, 'held': 'cancel' if 'E2E_CANCEL' in payload and prompt.get('phase') != 'clarify' else ('review' if 'E2E_HOLD' in payload and 'review' in agent else ''), 'agent': agent, 'cancelled': False, 'message_id': msgid}
                 return field(1, self.task(task_id))
             if path.endswith('/GetTask'):
                 return self.task(text(one(req, 2)))
@@ -122,9 +145,9 @@ class Fixture:
         t = self.tasks[task_id]
         state = 5 if t['cancelled'] else (2 if t['held'] == 'cancel' or (t['held'] == 'review' and not self.release) else 3)
         status = field(1, state)
-        artifact = field(1, 'fixture-result') + field(4, field(1, json.dumps(t['answer'])))
+        artifact = field(4, field(1, 'fixture-result') + field(4, field(1, json.dumps(t['answer'])))) if t['answer'] is not None else b''
         message = field(1, t['message_id']) + field(2, t['session'])
-        return field(1, task_id) + field(2, t['session']) + field(3, status) + field(4, artifact) + field(5, message)
+        return field(1, task_id) + field(2, t['session']) + field(3, status) + artifact + field(5, message)
 
 
 fixture = Fixture()
@@ -135,12 +158,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/healthz': self.send(200, b'ok', 'text/plain'); return
         if self.path == '/control':
-            with fixture.lock: data = json.dumps({'calls': fixture.calls, 'tasks': len(fixture.tasks), 'held_review': sum(t['held'] == 'review' for t in fixture.tasks.values()), 'held_cancel': sum(t['held'] == 'cancel' for t in fixture.tasks.values()), 'cancelled': sum(t['cancelled'] for t in fixture.tasks.values())}).encode()
+            with fixture.lock: data = json.dumps({'calls': fixture.calls, 'events':fixture.events, 'tasks': len(fixture.tasks), 'held_review': sum(t['held'] == 'review' for t in fixture.tasks.values()), 'held_cancel': sum(t['held'] == 'cancel' for t in fixture.tasks.values()), 'cancelled': sum(t['cancelled'] for t in fixture.tasks.values())}).encode()
             self.send(200, data, 'application/json'); return
         self.send(404, b'', 'text/plain')
     def do_POST(self):
-        if self.path == '/control/release':
-            with fixture.lock: fixture.release = True
+        if self.path in ('/control/release', '/control/reset-hold'):
+            with fixture.lock:
+                fixture.release = self.path == '/control/release'
+                if not fixture.release:
+                    for task in fixture.tasks.values():
+                        if task['held'] == 'review': task['held'] = ''
             self.send(204, b'', 'text/plain'); return
         data = self.rfile.read(int(self.headers.get('Content-Length', '0')))
         try:
