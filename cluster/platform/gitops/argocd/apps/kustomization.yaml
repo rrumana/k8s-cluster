@@ -59,6 +59,8 @@ resources:
   - linkerd-viz-app.yaml
   - shared-ingress-app.yaml
   - ai-shared-app.yaml
+  - temporal-app.yaml
+  - agent-platform-app.yaml
   - media-shared-app.yaml
   - productivity-shared-app.yaml
   - other-shared-app.yaml

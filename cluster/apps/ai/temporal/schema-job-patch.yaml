@@ -1,0 +1,30 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: temporal-schema-1-8-0-1
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: manage-schema-default-store
+          env:
+            - name: SQL_USER
+              value: temporal_migrator
+            - name: SQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: temporal-postgres-migrator
+                  key: password
+        - name: manage-schema-visibility-store
+          env:
+            - name: SQL_USER
+              value: temporal_visibility_migrator
+            - name: SQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: temporal-visibility-postgres-migrator
+                  key: password

@@ -1,0 +1,70 @@
+use agent_kagent::{Client, Config, session::ResourceReference};
+use agent_research::{
+    Executor,
+    service::{Roles, Service},
+};
+use sqlx::{
+    ConnectOptions,
+    postgres::{PgConnectOptions, PgPoolOptions},
+};
+use std::time::Duration;
+fn required(name: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let value = std::env::var(name)?;
+    if value.trim().is_empty() {
+        return Err(format!("{name} must be configured").into());
+    }
+    Ok(value)
+}
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let options: PgConnectOptions = required("DATABASE_URL")?.parse()?;
+    let db = PgPoolOptions::new()
+        .max_connections(2)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect_with(options.disable_statement_logging())
+        .await?;
+    let client = Client::new(Config {
+        endpoint: required("KAGENT_URL")?,
+        token_path: required("KAGENT_TOKEN_PATH")?.into(),
+        ca_cert_path: std::env::var("KAGENT_CA_PATH").ok().map(Into::into),
+        request_timeout: Duration::from_secs(10),
+    })?;
+    let namespace = required("KAGENT_AGENT_NAMESPACE")?;
+    let role = |key: &str| -> Result<ResourceReference, Box<dyn std::error::Error>> {
+        Ok(ResourceReference {
+            namespace: namespace.clone(),
+            name: required(key)?,
+        })
+    };
+    let roles = Roles {
+        plan: role("KAGENT_PLAN_AGENT")?,
+        research: role("KAGENT_RESEARCH_AGENT")?,
+        draft: role("KAGENT_DRAFT_AGENT")?,
+        review: role("KAGENT_REVIEW_AGENT")?,
+    };
+    let test_mode = match std::env::var("TEST_MODE").as_deref() {
+        Ok("true") => true,
+        Ok("false") | Err(_) => false,
+        _ => return Err("TEST_MODE must be true or false".into()),
+    };
+    let service = Service::new(
+        db.clone(),
+        Executor::new(db, client),
+        roles,
+        &required("RESEARCH_ACTIVITY_TOKEN")?,
+        test_mode,
+    )?;
+    let reconciler = service.clone();
+    tokio::spawn(async move {
+        loop {
+            let _ = reconciler.reconcile().await;
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+    });
+    let listener = tokio::net::TcpListener::bind(
+        std::env::var("LISTEN_ADDRESS").unwrap_or("127.0.0.1:8082".into()),
+    )
+    .await?;
+    axum::serve(listener, service.router()).await?;
+    Ok(())
+}

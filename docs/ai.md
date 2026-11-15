@@ -275,3 +275,9 @@ for restoring the pinned worker archives to the retained snapshot bucket; it
 checks existing checksums before uploading. Database bootstrap SQL and the
 [offline PKI generator](../scripts/ai/kagent/generate-pki.py) remain recovery
 inputs; credential values belong in Vault.
+
+## Agent platform migration
+
+The staged Rust/Temporal implementation, database preparation, UI overlay, and
+remaining production gates are documented in [Agent platform](agent-platform.md).
+Existing chat and research deployments remain the active paths until qualification.

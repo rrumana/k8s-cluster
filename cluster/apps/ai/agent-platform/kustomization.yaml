@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: agent-platform
+resources:
+  - credentials-bootstrap.yaml
+  - externalsecrets.yaml
+  - migration.yaml
+  - workloads.yaml
+  - networkpolicy.yaml
+configMapGenerator:
+  - name: agent-platform-config
+    envs: [config.env]
+  - name: agent-platform-preview-fixture
+    files: [mock_kagent.py]
+generatorOptions:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: agent-platform
+      app.kubernetes.io/managed-by: argocd
+    includeSelectors: false
+images:
+  - name: agent-platform-image
+    newName: harbor.rcrumana.xyz/apps-private/agent-platform
+    digest: sha256:eee206a6bf889ffe170e90e482fa1a70b82ea494365558ef2c3dc4d92565c477

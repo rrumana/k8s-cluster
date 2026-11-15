@@ -1,0 +1,49 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg-ai-restore
+  labels:
+    app.kubernetes.io/name: pg-ai-restore
+spec:
+  description: Isolated local recovery drill; never point applications here.
+  imageName: harbor.rcrumana.xyz/mirror/cloudnative-pg/postgresql:18.6
+  imagePullSecrets:
+    - name: harbor-pull-creds
+  instances: 1
+  enableSuperuserAccess: true
+  storage:
+    storageClass: ceph-block-app-replicated
+    size: 50Gi
+    resizeInUseVolumes: false
+  walStorage:
+    storageClass: ceph-block-app-replicated
+    size: 30Gi
+    resizeInUseVolumes: false
+  bootstrap:
+    recovery:
+      source: pg-ai-local
+  externalClusters:
+    - name: pg-ai-local
+      barmanObjectStore:
+        destinationPath: s3://backups/cnpg
+        endpointURL: https://s3.rcrumana.xyz
+        serverName: pg-ai
+        s3Credentials:
+          accessKeyId:
+            name: pg-ai-backup-s3
+            key: ACCESS_KEY_ID
+          secretAccessKey:
+            name: pg-ai-backup-s3
+            key: ACCESS_SECRET_KEY
+          region:
+            name: pg-ai-backup-s3
+            key: AWS_DEFAULT_REGION
+        wal:
+          maxParallel: 2
+  # No backup stanza: the drill must not archive into the source pg-ai prefix.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 512Mi
+    limits:
+      memory: 4Gi

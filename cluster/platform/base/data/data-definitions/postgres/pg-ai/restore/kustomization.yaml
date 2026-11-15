@@ -1,0 +1,7 @@
+# Manual isolated recovery exercise; never include in the production base.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: databases
+resources:
+  - cluster.yaml
+  - networkpolicy.yaml

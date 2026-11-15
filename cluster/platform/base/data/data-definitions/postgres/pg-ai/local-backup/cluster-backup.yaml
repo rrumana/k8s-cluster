@@ -1,0 +1,32 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg-ai
+  annotations:
+    # Removing the hold activates continuous archiving: only select this overlay
+    # after real RGW credentials and prefix permissions have been verified.
+    cnpg.io/skipWalArchiving: null
+spec:
+  backup:
+    retentionPolicy: "14d"
+    target: prefer-standby
+    barmanObjectStore:
+      destinationPath: s3://backups/cnpg
+      endpointURL: https://s3.rcrumana.xyz
+      serverName: pg-ai
+      s3Credentials:
+        accessKeyId:
+          name: pg-ai-backup-s3
+          key: ACCESS_KEY_ID
+        secretAccessKey:
+          name: pg-ai-backup-s3
+          key: ACCESS_SECRET_KEY
+        region:
+          name: pg-ai-backup-s3
+          key: AWS_DEFAULT_REGION
+      data:
+        compression: gzip
+        jobs: 2
+      wal:
+        compression: gzip
+        maxParallel: 2

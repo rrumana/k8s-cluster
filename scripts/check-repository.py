@@ -11,7 +11,7 @@ from urllib.parse import unquote, urlsplit
 GUIDES = {
     "architecture.md", "operations.md", "recovery.md", "security-access.md",
     "storage-backups.md", "data-services.md", "ai.md", "media.md",
-    "observability.md", "delivery.md",
+    "observability.md", "delivery.md", "agent-platform.md",
 }
 PROSE_SUFFIXES = {".md", ".markdown", ".rst", ".adoc", ".txt"}
 SCRATCH_ROOTS = {".tmp", "artifacts", "__pycache__"}

@@ -1,0 +1,12 @@
+[workspace]
+members = ["crates/core", "crates/api", "crates/workflow", "crates/store", "crates/kagent", "crates/discord", "crates/research", "crates/model-proxy"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+rust-version = "1.92"
+
+[profile.release]
+lto = "thin"
+strip = true

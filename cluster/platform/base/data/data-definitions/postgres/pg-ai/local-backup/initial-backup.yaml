@@ -1,0 +1,12 @@
+# Apply explicitly after WAL archiving and credentials are healthy.
+# This request is intentionally excluded from the activation kustomization.
+apiVersion: postgresql.cnpg.io/v1
+kind: Backup
+metadata:
+  name: pg-ai-local-initial
+  namespace: databases
+spec:
+  method: barmanObjectStore
+  cluster:
+    name: pg-ai
+  target: prefer-standby

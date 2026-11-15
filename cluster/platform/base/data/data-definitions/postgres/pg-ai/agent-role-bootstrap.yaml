@@ -1,0 +1,234 @@
+# Seed durable credentials once; existing Vault values are preserved.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: temporal-postgres-runtime
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+spec:
+  length: 32
+  digits: 10
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+  encoding: hex
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: temporal-postgres-runtime
+  annotations:
+    argocd.argoproj.io/sync-wave: "-29"
+spec:
+  refreshInterval: 1h
+  updatePolicy: IfNotExists
+  deletionPolicy: None
+  secretStoreRefs:
+    - name: vault
+      kind: ClusterSecretStore
+  selector:
+    generatorRef:
+      apiVersion: generators.external-secrets.io/v1alpha1
+      kind: Password
+      name: temporal-postgres-runtime
+  data:
+    - match:
+        secretKey: password
+        remoteRef:
+          remoteKey: apps/ai/temporal-postgresql-runtime
+          property: password
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: temporal-postgres-migrator
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+spec:
+  length: 32
+  digits: 10
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+  encoding: hex
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: temporal-postgres-migrator
+  annotations:
+    argocd.argoproj.io/sync-wave: "-29"
+spec:
+  refreshInterval: 1h
+  updatePolicy: IfNotExists
+  deletionPolicy: None
+  secretStoreRefs:
+    - name: vault
+      kind: ClusterSecretStore
+  selector:
+    generatorRef:
+      apiVersion: generators.external-secrets.io/v1alpha1
+      kind: Password
+      name: temporal-postgres-migrator
+  data:
+    - match:
+        secretKey: password
+        remoteRef:
+          remoteKey: apps/ai/temporal-postgresql-migrator
+          property: password
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: temporal-visibility-postgres-runtime
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+spec:
+  length: 32
+  digits: 10
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+  encoding: hex
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: temporal-visibility-postgres-runtime
+  annotations:
+    argocd.argoproj.io/sync-wave: "-29"
+spec:
+  refreshInterval: 1h
+  updatePolicy: IfNotExists
+  deletionPolicy: None
+  secretStoreRefs:
+    - name: vault
+      kind: ClusterSecretStore
+  selector:
+    generatorRef:
+      apiVersion: generators.external-secrets.io/v1alpha1
+      kind: Password
+      name: temporal-visibility-postgres-runtime
+  data:
+    - match:
+        secretKey: password
+        remoteRef:
+          remoteKey: apps/ai/temporal-visibility-postgresql-runtime
+          property: password
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: temporal-visibility-postgres-migrator
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+spec:
+  length: 32
+  digits: 10
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+  encoding: hex
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: temporal-visibility-postgres-migrator
+  annotations:
+    argocd.argoproj.io/sync-wave: "-29"
+spec:
+  refreshInterval: 1h
+  updatePolicy: IfNotExists
+  deletionPolicy: None
+  secretStoreRefs:
+    - name: vault
+      kind: ClusterSecretStore
+  selector:
+    generatorRef:
+      apiVersion: generators.external-secrets.io/v1alpha1
+      kind: Password
+      name: temporal-visibility-postgres-migrator
+  data:
+    - match:
+        secretKey: password
+        remoteRef:
+          remoteKey: apps/ai/temporal-visibility-postgresql-migrator
+          property: password
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: agent-platform-postgres-runtime
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+spec:
+  length: 32
+  digits: 10
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+  encoding: hex
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: agent-platform-postgres-runtime
+  annotations:
+    argocd.argoproj.io/sync-wave: "-29"
+spec:
+  refreshInterval: 1h
+  updatePolicy: IfNotExists
+  deletionPolicy: None
+  secretStoreRefs:
+    - name: vault
+      kind: ClusterSecretStore
+  selector:
+    generatorRef:
+      apiVersion: generators.external-secrets.io/v1alpha1
+      kind: Password
+      name: agent-platform-postgres-runtime
+  data:
+    - match:
+        secretKey: password
+        remoteRef:
+          remoteKey: apps/ai/agent-platform-postgresql-runtime
+          property: password
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: agent-platform-postgres-migrator
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+spec:
+  length: 32
+  digits: 10
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+  encoding: hex
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: agent-platform-postgres-migrator
+  annotations:
+    argocd.argoproj.io/sync-wave: "-29"
+spec:
+  refreshInterval: 1h
+  updatePolicy: IfNotExists
+  deletionPolicy: None
+  secretStoreRefs:
+    - name: vault
+      kind: ClusterSecretStore
+  selector:
+    generatorRef:
+      apiVersion: generators.external-secrets.io/v1alpha1
+      kind: Password
+      name: agent-platform-postgres-migrator
+  data:
+    - match:
+        secretKey: password
+        remoteRef:
+          remoteKey: apps/ai/agent-platform-postgresql-migrator
+          property: password

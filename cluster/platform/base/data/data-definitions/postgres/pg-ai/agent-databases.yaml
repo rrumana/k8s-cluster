@@ -1,0 +1,53 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: temporal
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  name: temporal
+  owner: temporal_migrator
+  cluster:
+    name: pg-ai
+  ensure: present
+  allowConnections: true
+  databaseReclaimPolicy: retain
+  schemas:
+    - name: public
+      owner: temporal_migrator
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: temporal-visibility
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  name: temporal_visibility
+  owner: temporal_visibility_migrator
+  cluster:
+    name: pg-ai
+  ensure: present
+  allowConnections: true
+  databaseReclaimPolicy: retain
+  schemas:
+    - name: public
+      owner: temporal_visibility_migrator
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: agent-platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  name: agent_platform
+  owner: agent_platform_migrator
+  cluster:
+    name: pg-ai
+  ensure: present
+  allowConnections: true
+  databaseReclaimPolicy: retain
+  schemas:
+    - name: public
+      owner: agent_platform_migrator

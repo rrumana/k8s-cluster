@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: agent-platform
+  namespace: argocd
+  annotations: {argocd.argoproj.io/sync-wave: "21"}
+spec:
+  project: default
+  source:
+    repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
+    targetRevision: main
+    path: cluster/apps/ai/agent-platform
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: agent-platform
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [CreateNamespace=true]
+    retry:
+      limit: 3
+      refresh: true
+      backoff: {duration: 10s, factor: 2, maxDuration: 1m}
