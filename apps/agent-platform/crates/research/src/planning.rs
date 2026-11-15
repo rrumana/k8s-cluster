@@ -1,6 +1,6 @@
 //! Scoped planning is versioned independently from in-flight research prompts.
 use super::*;
-use agent_core::protocol::WorkPacket;
+use agent_core::protocol::{AnswerContract, WorkPacket};
 use std::collections::{BTreeMap, BTreeSet};
 
 fn malformed() -> ServiceError {
@@ -33,6 +33,15 @@ impl Service {
         {
             prompt["validation_feedback"]["scope_audit"] = json!(feedback);
         }
+        if request.incremental {
+            let original_task = self.finish_operation(original).await?;
+            if let Ok(candidate) = task_json(&original_task) {
+                prompt["candidate_plan"] = candidate;
+                prompt["validation_feedback"]["instruction"] = json!(
+                    "Repair only the identified defects in candidate_plan. Preserve unaffected packet IDs, scopes, owner constraints and answer requirements. Recheck affected dependencies and cost ownership. Do not restart clarification or expand the research question. Return the complete corrected JSON object; this is the only automatic correction."
+                );
+            }
+        }
         let retry = OperationRequest {
             run_id,
             step_key: format!("{}-planner-retry-1", original.step_key),
@@ -56,6 +65,8 @@ impl Service {
         if fenced || current.status != Status::Running || !same_brief(&current, request) {
             return Err(conflict());
         }
+        self.ensure_planning_admission(&mut tx, run_id, request.incremental)
+            .await?;
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO agent_operations(id,run_id,step_key,session_request_id,message_id,status,agent_namespace,agent_name,request_sha256,instruction_revision) VALUES($1,$2,$3,$4,$5,'prepared',$6,$7,$8,$9) ON CONFLICT(run_id,step_key) DO NOTHING")
             .bind(id).bind(run_id).bind(&retry.step_key).bind(format!("session-{id}")).bind(format!("message-{id}"))
@@ -86,7 +97,11 @@ impl Service {
                     AuditOutcome::Feedback(_) => Err(invalid_output()),
                     AuditOutcome::Questions(questions) => Ok(PhaseResponse {
                         questions,
-                        ..Default::default()
+                        ..if request.incremental {
+                            response
+                        } else {
+                            Default::default()
+                        }
                     }),
                 }
             }
@@ -102,7 +117,11 @@ impl Service {
         planner: &OperationRequest,
         response: &PhaseResponse,
     ) -> Result<AuditOutcome> {
-        if request.phase != Phase::Plan || !request.scoped_planning {
+        // The incremental planner has an executable contract checked by
+        // parse_incremental_plan. A second serial model deliberation delayed
+        // evidence collection and repeatedly reopened answered scope questions.
+        // Preserve the old auditor only for workflows using its original protocol.
+        if request.incremental || request.phase != Phase::Plan || !request.scoped_planning {
             return Ok(AuditOutcome::Approved);
         }
         let source: Value = serde_json::from_str(&planner.message)
@@ -158,6 +177,8 @@ impl Service {
         if fenced || current.status != Status::Running || !same_brief(&current, request) {
             return Err(conflict());
         }
+        self.ensure_planning_admission(&mut tx, run_id, request.incremental)
+            .await?;
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO agent_operations(id,run_id,step_key,session_request_id,message_id,status,agent_namespace,agent_name,request_sha256,instruction_revision) VALUES($1,$2,$3,$4,$5,'prepared',$6,$7,$8,$9) ON CONFLICT(run_id,step_key) DO NOTHING")
             .bind(id).bind(run_id).bind(&audit.step_key).bind(format!("session-{id}")).bind(format!("message-{id}"))
@@ -225,11 +246,14 @@ fn audit_verdict(value: &Value) -> Result<AuditOutcome> {
     })
 }
 pub(super) fn questions(value: &Value) -> Result<Vec<String>> {
+    questions_limited(value, 4)
+}
+pub(super) fn questions_limited(value: &Value, limit: usize) -> Result<Vec<String>> {
     let questions = value
         .get("questions")
         .and_then(Value::as_array)
         .ok_or_else(malformed)?;
-    if questions.len() > 4 {
+    if questions.len() > limit {
         return Err(malformed());
     }
     questions
@@ -337,6 +361,9 @@ pub(super) async fn reserve_search_budget(
     if !accepted {
         return Err(conflict());
     }
+    if request.incremental {
+        return reserve_packet_budget(tx, run_id, step, request, budget_seconds).await;
+    }
     for dependency in &work.depends_on {
         let reference: Option<String> = sqlx::query_scalar("SELECT response->>'finding' FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='research' AND request->'brief'=$2 AND (request->>'cycle')::int=$3 AND request->'work'->>'id'=$4 AND response->>'finding' IS NOT NULL LIMIT 1")
             .bind(run_id).bind(json!(request.brief)).bind(request.cycle as i32).bind(dependency).fetch_optional(&mut **tx).await?;
@@ -380,6 +407,113 @@ pub(super) async fn reserve_search_budget(
         "INSERT INTO research_search_budgets(operation_id,run_id,search_limit) VALUES($1,$2,$3)",
     )
     .bind(id)
+    .bind(run_id)
+    .bind(limit)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+async fn reserve_packet_budget(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    run_id: Uuid,
+    step: &str,
+    request: &PhaseRequest,
+    budget_seconds: u32,
+) -> Result<()> {
+    let work = request.work.as_ref().ok_or_else(invalid)?;
+    if request.slice >= 3 {
+        return Err(invalid());
+    }
+    let operation: Uuid =
+        sqlx::query_scalar("SELECT id FROM agent_operations WHERE run_id=$1 AND step_key=$2")
+            .bind(run_id)
+            .bind(step)
+            .fetch_one(&mut **tx)
+            .await?;
+    let mapped = sqlx::query("SELECT run_id,revision,cycle,packet_id,slice FROM research_packet_operations WHERE operation_id=$1")
+        .bind(operation).fetch_optional(&mut **tx).await?;
+    if let Some(row) = mapped {
+        return if row.get::<Uuid, _>("run_id") == run_id
+            && row.get::<i64, _>("revision") == request.brief.revision as i64
+            && row.get::<i32, _>("cycle") == i32::from(request.cycle)
+            && row.get::<String, _>("packet_id") == work.id
+            && row.get::<i32, _>("slice") == i32::from(request.slice)
+        {
+            Ok(())
+        } else {
+            Err(conflict())
+        };
+    }
+    if request.slice > 0 {
+        let prior = sqlx::query("SELECT o.status,o.id FROM research_packet_operations p JOIN agent_operations o ON o.id=p.operation_id WHERE p.run_id=$1 AND p.revision=$2 AND p.cycle=$3 AND p.packet_id=$4 AND p.slice=$5")
+            .bind(run_id).bind(request.brief.revision as i64).bind(i32::from(request.cycle)).bind(&work.id).bind(i32::from(request.slice - 1)).fetch_optional(&mut **tx).await?.ok_or_else(conflict)?;
+        if !matches!(
+            prior.get::<String, _>("status").as_str(),
+            "completed" | "failed" | "cancelled"
+        ) {
+            return Err(conflict());
+        }
+        let checkpoint = request
+            .checkpoint
+            .as_deref()
+            .and_then(|s| s.strip_prefix("checkpoint:"))
+            .and_then(|s| Uuid::parse_str(s).ok())
+            .ok_or_else(conflict)?;
+        let valid: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM research_checkpoints WHERE id=$1 AND operation_id=$2)",
+        )
+        .bind(checkpoint)
+        .bind(prior.get::<Uuid, _>("id"))
+        .fetch_one(&mut **tx)
+        .await?;
+        if !valid {
+            return Err(conflict());
+        }
+        let continuation: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_phase_receipts WHERE run_id=$1 AND request->'brief'=$2 AND request->>'phase'='research' AND (request->>'cycle')::int=$3 AND request->'work'->>'id'=$4 AND COALESCE((request->>'slice')::int,0)=$5 AND response->>'slice_state'='continue' AND response->>'checkpoint'=$6 AND response->>'next_action'=$7)")
+            .bind(run_id).bind(json!(request.brief)).bind(i32::from(request.cycle)).bind(&work.id).bind(i32::from(request.slice-1)).bind(request.checkpoint.as_deref()).bind(request.next_action.as_deref()).fetch_one(&mut **tx).await?;
+        if !continuation {
+            return Err(conflict());
+        }
+    } else if request.checkpoint.is_some() {
+        return Err(invalid());
+    }
+    for dependency in &work.depends_on {
+        let references: Vec<String> = sqlx::query_scalar("SELECT 'checkpoint:' || c.id::text FROM research_packet_operations p JOIN agent_operations o ON o.id=p.operation_id JOIN research_checkpoints c ON c.operation_id=o.id WHERE p.run_id=$1 AND p.revision=$2 AND p.cycle=$3 AND p.packet_id=$4 AND o.status='completed' AND jsonb_array_length(COALESCE(c.content->'claims','[]'::jsonb))>0 AND EXISTS(SELECT 1 FROM research_phase_receipts r WHERE r.run_id=p.run_id AND r.request->'brief'=$5 AND r.request->>'phase'='research' AND (r.request->>'cycle')::int=p.cycle AND r.request->'work'->>'id'=p.packet_id AND COALESCE((r.request->>'slice')::int,0)=p.slice AND r.response->>'slice_state'='complete')")
+            .bind(run_id).bind(request.brief.revision as i64).bind(i32::from(request.cycle)).bind(dependency).bind(json!(request.brief)).fetch_all(&mut **tx).await?;
+        if !references.iter().any(|r| request.findings.contains(r)) {
+            return Err(conflict());
+        }
+    }
+    let limit = i32::from(work.effort.search_limit());
+    let previous: Option<i32> = sqlx::query_scalar("SELECT search_limit FROM research_packet_budgets WHERE run_id=$1 AND revision=$2 AND cycle=$3 AND packet_id=$4")
+        .bind(run_id).bind(request.brief.revision as i64).bind(i32::from(request.cycle)).bind(&work.id).fetch_optional(&mut **tx).await?;
+    match previous {
+        Some(old) if old != limit => return Err(conflict()),
+        None => {
+            if request.slice != 0 {
+                return Err(conflict());
+            }
+            // Each packet's allocation is charged once; renewal cannot reset it.
+            // Keep allocations conservative until a whole packet is completed.
+            let allocated: i64 = sqlx::query_scalar("SELECT COALESCE(sum(search_limit),0)::bigint FROM research_packet_budgets WHERE run_id=$1")
+                .bind(run_id).fetch_one(&mut **tx).await?;
+            if allocated + i64::from(limit) > i64::from((budget_seconds / 12).clamp(16, 512)) {
+                return Err(conflict());
+            }
+            sqlx::query("INSERT INTO research_packet_budgets(run_id,revision,cycle,packet_id,search_limit,turn_limit,token_limit) VALUES($1,$2,$3,$4,$5,24,1000000)")
+                .bind(run_id).bind(request.brief.revision as i64).bind(i32::from(request.cycle)).bind(&work.id).bind(limit).execute(&mut **tx).await?;
+        }
+        _ => {}
+    }
+    sqlx::query("INSERT INTO research_packet_operations(operation_id,run_id,revision,cycle,packet_id,slice) VALUES($1,$2,$3,$4,$5,$6)")
+        .bind(operation).bind(run_id).bind(request.brief.revision as i64).bind(i32::from(request.cycle)).bind(&work.id).bind(i32::from(request.slice)).execute(&mut **tx).await?;
+    // Retain the actor/session authentication row. The gateway charges the shared
+    // packet row instead of this legacy per-operation allowance in this mode.
+    sqlx::query(
+        "INSERT INTO research_search_budgets(operation_id,run_id,search_limit) VALUES($1,$2,$3)",
+    )
+    .bind(operation)
     .bind(run_id)
     .bind(limit)
     .execute(&mut **tx)
@@ -458,6 +592,217 @@ pub(super) fn prompt_v5(mut value: Value) -> Value {
     value
 }
 
+/// Explicit opt-in keeps old in-flight prompts byte-for-byte stable.
+pub(super) fn prompt_v6(mut value: Value, request: &PhaseRequest) -> Value {
+    value["prompt_version"] = json!(6);
+    value["incremental"] = json!(true);
+    value["answer_contract"] = json!(request.answer_contract);
+    let contract = json!({"requirements":[{"id":"core_question","question":"Question the final answer must resolve","priority":"core|supporting"}],"constraints":[{"text":"Explicit owner constraint","source_instruction":1,"quote":"exact substring of that 1-based brief instruction"}],"unknowns":[{"id":"unknown_dimension","description":"Unspecified variable; do not invent a value","blocks":["core_question"]}]});
+    match request.phase {
+        Phase::Clarify => {
+            value["instruction"] = json!(
+                "Identify material owner choices together in one concise pass. Ask only when a choice prevents useful research; publicly researchable facts belong to investigators. Do not re-ask recorded answers. Already-answered clarifications, explicit variables, per-unit costs and conditional comparisons usually allow research to begin. Unspecified dimensions are unknown, not permission to invent values. Return questions=[] when useful independent research can proceed. At most eight concise grouped questions; no plan or research here."
+            );
+            value["output_limits"]["questions_max"] = json!(8);
+        }
+        Phase::Plan => {
+            value["output_contract"]["answer_contract"] = contract;
+            value["output_contract"]["questions"] = json!([]);
+            value["output_contract"]["work_packets"][0]["requirement_ids"] =
+                json!(["core_question"]);
+            value["work_packet_limits"]["instruction"] = json!(
+                "Use concise packet labels, a distinct scope and concrete stop condition. The normal first allocation is two to four complementary workstreams, up to six only when necessary. Record remaining rabbit holes as unknowns; do not allocate to fill slots. Limits are ceilings."
+            );
+            value["instruction"] = json!(
+                "Build the smallest useful executable research plan. Return a compact answer_contract with stable requirement IDs, core/supporting priorities, owner constraints citing exact substrings of the 1-based brief instructions, and explicit unknown variables. Never invent owner dimensions, assumptions or preferences. Preserve an existing answer_contract and all already-answered choices. Map each packet to requirement_ids. Start with two to four complementary evidence workstreams; six is a ceiling, not a target. Give each cost component exactly one owner and separate gross package costs from incremental upgrades. Unit pricing can be researched before final quantities; use dependencies only when evidence gathering truly requires a prerequisite, not when final synthesis does. The writer owns global totals and comparisons. Prefer quick/standard allocations with evidence-based renewals; deep requires a concrete broad gap. In follow-ups use retained findings and exact review issues; request scoped edits when evidence exists. Preserve unaffected candidate_plan packets if supplied. Unknown choices remain variables with blocks indicating which conclusions depend on them; continue unaffected evidence gathering. Ask a question only if no useful core research can proceed, and then return no work or edits. Return JSON only, with brief scope and stopping criteria rather than restating the entire request."
+            );
+        }
+        Phase::Research => {
+            value["slice"] = json!(request.slice);
+            value["checkpoint"] = json!(request.checkpoint);
+            value["next_action"] = json!(request.next_action);
+            value["output_contract"] = json!({"slice_state":"complete|continue|no_progress|blocked","finding":"summary of evidence actually collected; empty if none","sources":[],"limitations":[],"stop_reason":"specific reason","next_action":"specific remaining valuable gap, or empty"});
+            value["slice_limits"] = json!({"target_seconds":300,"max_seconds":600,"model_turns":8,"maximum_slices":3,"checkpoint_interval":"after useful evidence, before ending; never wait for the final artifact"});
+            value["instruction"] = json!(
+                "Research only the supplied work packet, using retained findings and checkpoint context rather than restarting. Aim to finish a useful evidence slice in five minutes. Read sources, then immediately call research_checkpoint to persist claims with exact passage IDs and quotes, limitations and unresolved questions. The gateway retains actual passages. A source receipt proves retrieval, not that a claim is true; preserve contradictory evidence and provenance. Do not wait until the end to save evidence. Use search and calculation tools within enforced budgets; no repeated blocked queries or guessed URLs. After repeated failures or no new evidence, checkpoint what exists and stop. Complete means the packet's stop criterion is met. Continue requires useful new evidence and a specific valuable next_action; blocked/no_progress do not promise a result. At the closing warning use only existing material, save a checkpoint, and return final JSON. Unknown quantities remain variables; research comparable unit costs without inventing a quantity. Numeric estimates need gross/incremental basis, units, geography/date, inclusions/exclusions, and source evidence. Use calculate for arithmetic rather than guessing totals. Assign each checkpoint claim a stable id. For cost comparisons call research_costs with typed estimate rows, or attach estimates directly to research_checkpoint; use claim_ids pointing to claims in that checkpoint, integer USD cents, gross/incremental basis, baseline/upgrade scenario, quantity=null when unknown, and explicit inclusions/exclusions. The service computes and archives the arithmetic; do not supply calculated totals yourself."
+            );
+        }
+        Phase::Review => {
+            value["output_contract"]["review_action"] = json!("accept|investigate|edit|unresolved");
+            value["output_contract"]["review_issues"] = json!([{"id":"stable_issue_id","kind":"unsupported_claim|scope_violation|double_count|missing_core_answer|citation_mismatch|optional_improvement","severity":"blocking|advisory","target":"requirement or claim ID","description":"specific defect","repair":"bounded action","acceptance":"observable condition that resolves the issue"}]);
+            value["instruction"] = json!(
+                "Review only the exact draft digest and evidence snapshot. Separate publication validity from core-question coverage. Return typed issues with stable IDs, affected targets, specific repairs and acceptance conditions. Do not reopen a resolved issue unless you identify what still fails. Unsupported claims, invented citations, wrong arithmetic or violated owner constraints block publication. A clearly disclosed missing answer reduces usefulness; in partial mode it does not itself invalidate an honest supported report. Missing material evidence before wrap-up routes to investigate; existing evidence needing explanation/citation/arithmetic routes to edit. Optional improvements are advisory and never block approval. At wrapping_up, request only achievable validity repairs, otherwise approve a valid partial report with explicit gaps. approved=true requires review_action=accept and no blocking issues. approved=false requires a specific investigate/edit/unresolved action and actionable feedback. Preserve draft_id/draft_digest exactly; output JSON only."
+            );
+        }
+        Phase::Draft | Phase::Edit => {
+            value["answer_requirements"] = json!(request.answer_contract);
+            value["evidence_policy"] = json!(
+                "Address each core requirement explicitly. Preserve unresolved variables and missing coverage; never fill gaps with invented estimates. Distinguish retrieved passages from semantically supported claims and derived calculations. Compare like-for-like cost bases, identify overhead/tax already included, and keep quantitative inputs with units, provenance and assumptions. A provisional draft is a coherent answer from this exact snapshot, not a claim that all investigation has finished."
+            );
+        }
+        _ => {}
+    }
+    value
+}
+
+pub(super) fn parse_incremental_plan(
+    value: &Value,
+    request: &PhaseRequest,
+) -> Result<PhaseResponse> {
+    let mut response = PhaseResponse::default();
+    let questions = value.get("questions").cloned().unwrap_or_else(|| json!([]));
+    response.questions = questions_limited(&json!({"questions":questions}), 8)?;
+    if !response.questions.is_empty() {
+        if value
+            .get("work_packets")
+            .and_then(Value::as_array)
+            .is_none_or(|v| !v.is_empty())
+            || value
+                .get("edit_tasks")
+                .and_then(Value::as_array)
+                .is_some_and(|v| !v.is_empty())
+        {
+            return Err(malformed());
+        }
+        return Ok(response);
+    }
+    let contract: AnswerContract = serde_json::from_value(
+        value
+            .get("answer_contract")
+            .cloned()
+            .ok_or_else(malformed)?,
+    )
+    .map_err(|_| malformed())?;
+    validate_contract(&contract, request)?;
+    response.work_packets = packets(value, request)?;
+    if response.work_packets.len() > 6 {
+        return Err(malformed());
+    }
+    let ids: BTreeSet<_> = contract
+        .requirements
+        .iter()
+        .map(|r| r.id.as_str())
+        .collect();
+    for packet in &response.work_packets {
+        if packet.requirement_ids.is_empty()
+            || packet.requirement_ids.len() > ids.len()
+            || packet
+                .requirement_ids
+                .iter()
+                .any(|id| !ids.contains(id.as_str()))
+        {
+            return Err(malformed());
+        }
+    }
+    response.tasks = response
+        .work_packets
+        .iter()
+        .map(|p| p.task.clone())
+        .collect();
+    response.edit_tasks = strings(value.get("edit_tasks")).ok_or_else(malformed)?;
+    response.rewrite_required = value
+        .get("rewrite_required")
+        .and_then(Value::as_bool)
+        .ok_or_else(malformed)?;
+    if response.tasks.len() + response.edit_tasks.len() > request.max_tasks.unwrap_or(56) as usize
+        || response
+            .edit_tasks
+            .iter()
+            .any(|s| s.trim().is_empty() || s.len() > 512 || s.chars().any(char::is_control))
+        || (request.draft_id.is_none()
+            && (response.tasks.is_empty()
+                || !response.edit_tasks.is_empty()
+                || response.rewrite_required))
+    {
+        return Err(malformed());
+    }
+    if request.draft_id.is_none() {
+        for requirement in contract
+            .requirements
+            .iter()
+            .filter(|r| r.priority == "core")
+        {
+            if !response
+                .work_packets
+                .iter()
+                .any(|p| p.requirement_ids.contains(&requirement.id))
+                && !contract
+                    .unknowns
+                    .iter()
+                    .any(|u| u.blocks.contains(&requirement.id))
+            {
+                return Err(malformed());
+            }
+        }
+    }
+    response.answer_contract = Some(contract);
+    Ok(response)
+}
+
+fn validate_contract(contract: &AnswerContract, request: &PhaseRequest) -> Result<()> {
+    let valid = |s: &str, limit: usize| {
+        !s.trim().is_empty() && s.len() <= limit && !s.chars().any(char::is_control)
+    };
+    let slug = |s: &str| {
+        valid(s, 48)
+            && s.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+    };
+    if contract.requirements.is_empty()
+        || contract.requirements.len() > 32
+        || contract.constraints.len() > 64
+        || contract.unknowns.len() > 32
+    {
+        return Err(malformed());
+    }
+    let mut ids = BTreeSet::new();
+    for r in &contract.requirements {
+        if !slug(&r.id)
+            || !ids.insert(r.id.as_str())
+            || !valid(&r.question, 1024)
+            || !matches!(r.priority.as_str(), "core" | "supporting")
+        {
+            return Err(malformed());
+        }
+    }
+    if !contract.requirements.iter().any(|r| r.priority == "core") {
+        return Err(malformed());
+    }
+    for c in &contract.constraints {
+        if !valid(&c.text, 1024)
+            || c.quote.trim().is_empty()
+            || c.quote.len() > 2048
+            || c.source_instruction == 0
+            || !request
+                .brief
+                .instructions
+                .get((c.source_instruction - 1) as usize)
+                .is_some_and(|s| s.contains(&c.quote))
+        {
+            return Err(malformed());
+        }
+    }
+    let mut unknowns = BTreeSet::new();
+    for u in &contract.unknowns {
+        if !slug(&u.id)
+            || !unknowns.insert(u.id.as_str())
+            || !valid(&u.description, 1024)
+            || u.blocks.len() > ids.len()
+            || u.blocks.iter().any(|r| !ids.contains(r.as_str()))
+        {
+            return Err(malformed());
+        }
+    }
+    if request
+        .answer_contract
+        .as_ref()
+        .is_some_and(|old| old != contract)
+    {
+        return Err(malformed());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -503,6 +848,64 @@ mod tests {
     }
     fn packet(id: &str, deps: Vec<&str>) -> Value {
         json!({"id":id,"task":format!("Evidence for {id}"),"scope":format!("Only {id}"),"exclusions":[],"depends_on":deps,"effort":"standard","stop_when":"Two relevant primary sources establish the answer"})
+    }
+    fn incremental_plan_fixture() -> (PhaseRequest, Value) {
+        let mut req = request();
+        req.incremental = true;
+        req.brief.instructions =
+            vec!["Compare a new house with rooftop solar. Basement area is unspecified.".into()];
+        let mut work = packet("prices", vec![]);
+        work["requirement_ids"] = json!(["cost"]);
+        let value = json!({"questions":[],"work_packets":[work],"edit_tasks":[],"rewrite_required":false,
+            "answer_contract":{"requirements":[{"id":"cost","question":"What are comparable construction costs?","priority":"core"}],"constraints":[{"text":"Solar must be rooftop mounted","source_instruction":1,"quote":"rooftop solar"}],"unknowns":[{"id":"basement_area","description":"Unspecified; research unit prices and leave the total conditional","blocks":["cost"]}]}});
+        (req, value)
+    }
+    #[test]
+    fn incremental_plan_preserves_owner_quotes_and_unknown_variables() {
+        let (req, value) = incremental_plan_fixture();
+        let response = parse_incremental_plan(&value, &req).unwrap();
+        assert_eq!(response.work_packets.len(), 1);
+        assert_eq!(
+            response.answer_contract.unwrap().unknowns[0].id,
+            "basement_area"
+        );
+        for quote in ["ground-mounted solar", "2,000 square feet"] {
+            let mut invented = value.clone();
+            invented["answer_contract"]["constraints"][0]["quote"] = json!(quote);
+            assert!(parse_incremental_plan(&invented, &req).is_err());
+        }
+        let mut missing = value.clone();
+        missing["work_packets"][0]["requirement_ids"] = json!(["nonexistent"]);
+        assert!(parse_incremental_plan(&missing, &req).is_err());
+    }
+    #[test]
+    fn incremental_followup_cannot_move_the_completion_criteria() {
+        let (mut req, value) = incremental_plan_fixture();
+        req.answer_contract = parse_incremental_plan(&value, &req)
+            .unwrap()
+            .answer_contract;
+        req.draft_id = Some(Uuid::new_v4().to_string());
+        let mut changed = value.clone();
+        changed["answer_contract"]["requirements"][0]["question"] =
+            json!("An unrelated optional rabbit hole");
+        assert!(parse_incremental_plan(&changed, &req).is_err());
+        let mut edits = value;
+        edits["work_packets"] = json!([]);
+        edits["edit_tasks"] = json!(["Explain the supported price basis"]);
+        assert!(parse_incremental_plan(&edits, &req).is_ok());
+    }
+    #[test]
+    fn planning_versions_and_clarification_bounds_remain_explicit() {
+        let (req, _) = incremental_plan_fixture();
+        let old = prompt_v5(prompt_v4(&req, None, 4, "2026-11-15", false, &[], &[]).unwrap());
+        let fingerprint = old.to_string();
+        let new = prompt_v6(old.clone(), &req);
+        assert_eq!(old.to_string(), fingerprint);
+        assert_eq!(old["prompt_version"], 5);
+        assert_eq!(new["prompt_version"], 6);
+        let grouped = json!({"questions":["a","b","c","d","e","f"]});
+        assert!(questions(&grouped).is_err());
+        assert_eq!(questions_limited(&grouped, 8).unwrap().len(), 6);
     }
     #[test]
     fn dependencies_duplicates_and_allocations_are_checked() {
@@ -668,6 +1071,7 @@ mod tests {
         .unwrap();
         let mut run = Run::new(NewRun {
             noninteractive: false,
+            incremental: false,
             kind: RunKind::Research,
             brief: "A comparison needing an owner dimension".into(),
             profile: Profile {
