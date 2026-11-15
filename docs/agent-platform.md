@@ -73,7 +73,7 @@ and checkpoint references plus gaps to an immutable ID/digest.
 | Renewal | At most three slices per packet; 600s dispatch limit and eight reserved model turns per slice |
 | Packet/run model budget | 24 turns / 1M reserved tokens per packet; 256 turns / 8M per run across revisions |
 | Retrieval | 8/24/48 searches per quick/standard/deep packet; 48 external tool admissions per slice |
-| Overall execution | Up to two hours; at most three report-review cycles |
+| Overall execution | Up to two hours; three final review cycles, plus early provisional review per round |
 
 Reservations conservatively charge input plus output bounds and are not refunded.
 The run search ceiling is `clamp(budget_seconds / 12, 16, 512)`; initial allocation
@@ -88,6 +88,14 @@ issues; checkpoint presence is not a completion percentage. Provisional drafts a
 explicitly unpublished. Review binds an exact draft and snapshot; finalization must
 confirm remote quiescence and seal that same snapshot before publication. A sealed
 snapshot alone does not approve a draft.
+
+The three-cycle limit counts final review cycles, not every reviewer call: early
+provisional reviews can also occur in each round. Snapshot packaging currently
+accepts at most 168 combined finding/checkpoint references. Excess returns an
+explicit `evidence_context_limit`, retaining earlier evidence and receipts rather
+than silently removing sources. Workflow payloads (1 MiB), expanded model contexts
+(7 MiB serialized) and inference token budgets have separate bounds. None is a
+quota of useful sources or evidence that all source material fits a model window.
 
 For two-hour runs, new investigation stops at 100 minutes, reserving 20 minutes for
 synthesis/review; shorter runs reserve half their budget. An already-approved partial
