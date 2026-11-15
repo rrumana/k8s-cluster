@@ -273,9 +273,9 @@ Use the [local runner](../scripts/ai/agent-platform/dev/run.sh) for isolated moc
 and [proactive smoke](../scripts/ai/agent-platform/proactive-smoke.py) for one actual
 Schedule/Tick/research/inbox path with confirmed cleanup. The
 [housing benchmark](../scripts/ai/agent-platform/housing-benchmark.py) prepares only
-the hash-locked original question, without prior Q&A or operator prompt additions.
-Clarifications use the harness's live question/answer flow; the runner never fills
-answers or suppresses questions. Explicit execution follows release qualification.
+the original question unchanged, without adding prior Q&A or operator instructions.
+Clarifications and later instructions use the normal application flow; the runner
+observes them without supplying answers. Explicit execution follows release qualification.
 Read-only capture and offline evaluation separate provenance/arithmetic from manual
 scope, coverage, contradiction and factual-support review. Assisted diagnostic runs
 do not qualify as an unassisted baseline; preserve original archives and label them

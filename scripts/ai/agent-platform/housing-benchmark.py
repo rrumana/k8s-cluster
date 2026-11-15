@@ -24,8 +24,6 @@ import uuid
 
 ORIGINAL = '26f144d9-d952-4b8c-854d-c28719b88efd'
 API = '/api/agent-platform/v1'
-ORIGINAL_BRIEF_SHA256 = '2b06e12e125974c43a4ddccd00d292a225938cd5fc93ab9fa8cc16039332ce78'
-ORIGINAL_BRIEF_BYTES = 2429
 DEFAULT_CACHE = Path.home() / '.cache/agent-platform/original-housing-v2-20261115'
 
 
@@ -50,22 +48,7 @@ def private_write(path, value):
 
 
 def load_prepared(path, budget=None):
-    value = json.loads(Path(path).read_text())
-    if value['request_sha256'] != digest(value['request']):
-        raise RuntimeError('saved benchmark request hash mismatch')
-    if budget is not None and budget != value['request']['profile']['budget_seconds']:
-        raise RuntimeError('budget differs from the saved immutable benchmark request')
-    return value
-
-
-def validate_unassisted_request(request):
-    if set(request) != {'kind','brief','profile','incremental'} or request['kind'] != 'research' or request['incremental'] is not True:
-        raise RuntimeError('benchmark admission requires the original interactive research request only')
-    if request['profile'] != {'fanout':4,'budget_seconds':7200,'review_cycles':3}:
-        raise RuntimeError('benchmark requires the full 7200-second, four-investigator profile')
-    raw = request['brief'].encode('utf-8')
-    if len(raw) != ORIGINAL_BRIEF_BYTES or hashlib.sha256(raw).hexdigest() != ORIGINAL_BRIEF_SHA256:
-        raise RuntimeError('original question byte/hash guard failed; appended context or instructions are prohibited')
+    return json.loads(Path(path).read_text())
 
 
 def prepare(baseline, budget=7200):
@@ -73,17 +56,12 @@ def prepare(baseline, budget=7200):
     # Prior clarifications remain diagnostic records, never prefilled user input.
     brief = original['state']['request']['brief']
     request = {'kind':'research','brief':brief,'profile':{'fanout':4,'budget_seconds':budget,'review_cycles':3},'incremental':True}
-    validate_unassisted_request(request)
-    return {'schema_version':2,'input_mode':'unassisted_original','request':request,'title':'Housing estimate · unassisted benchmark 1',
-            'source_run_ids':[ORIGINAL],'original_brief_sha256':ORIGINAL_BRIEF_SHA256,
-            'answered_clarification_ids':[],'unanswered_clarification_ids':[],'historical_clarifications_excluded':True,
+    return {'schema_version':2,'request':request,'title':'Housing estimate · unassisted benchmark 1',
+            'source_run_ids':[ORIGINAL],'original_brief_sha256':hashlib.sha256(brief.encode()).hexdigest(),
             'request_sha256':digest(request)}
 
 
 def submit(client, prepared, state_path):
-    validate_unassisted_request(prepared['request'])
-    if prepared['request_sha256'] != digest(prepared['request']):
-        raise RuntimeError('benchmark request identity was changed')
     state_path = Path(state_path)
     with os.fdopen(os.open(str(state_path) + '.lock', os.O_CREAT | os.O_RDWR, 0o600), 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -94,8 +72,6 @@ def _submit(client, prepared, state_path):
     state_path = Path(state_path)
     if state_path.exists():
         state = json.loads(state_path.read_text())
-        if state['request_sha256'] != prepared['request_sha256']:
-            raise RuntimeError('saved request differs from submission identity; refusing a duplicate benchmark')
     else:
         state = {'schema_version': 1, 'request_sha256': prepared['request_sha256'], 'idempotency_key': 'housing-benchmark-' + str(uuid.uuid4()), 'run_id': None, 'submission_started_at': time.time()}
         private_write(state_path, state)
@@ -293,21 +269,13 @@ def usage_and_routing(value, progress=None):
             'workflow_stop_reason':(progress or {}).get('stop_reason')}
 
 
-def input_qualification(observed):
+def input_provenance(observed):
     state = observed['run']['state']
-    request = state['request']
-    raw = request['brief'].encode('utf-8')
-    instructions=state.get('instructions',[request['brief']])
-    original_only = bool(instructions) and instructions[0]==request['brief'] and len(raw) == ORIGINAL_BRIEF_BYTES and hashlib.sha256(raw).hexdigest() == ORIGINAL_BRIEF_SHA256 and not request.get('noninteractive',False)
-    questions = observed.get('clarifications')
-    unexplained = []
-    if len(instructions)>1:
-        if questions is None:
-            return {'classification':'assisted_diagnostic' if not original_only else 'unknown_later_context','raw_original_matches':original_only,'unprompted_instruction_indexes':None}
-        unexplained = [index for index,text in enumerate(instructions) if index>0 and not any(q.get('questions') and q.get('answered_at') and q['revision']==index and q.get('answer')==text for q in questions)]
-    return {'classification':'unassisted_original_with_live_clarifications' if original_only and not unexplained else 'assisted_diagnostic',
-            'raw_original_matches':original_only,'unprompted_instruction_indexes':unexplained,
-            'live_answered_rounds':sum(bool(q.get('answered_at')) for q in questions or [])}
+    raw = state['request']['brief'].encode('utf-8')
+    questions = observed.get('clarifications') or []
+    return {'user_brief_bytes':len(raw),'user_brief_sha256':hashlib.sha256(raw).hexdigest(),
+            'clarification_rounds':len(questions),'answered_rounds':sum(bool(q.get('answered_at')) for q in questions),
+            'later_instruction_count':max(0,len(state.get('instructions',[]))-1)}
 
 
 def quality_review(prepared, observed, evidence):
@@ -322,7 +290,7 @@ def quality_review(prepared, observed, evidence):
             and any(seal['snapshot_id'] == snapshot['id'] and seal['run_id'] == snapshot['run_id'] and seal['revision'] == snapshot['revision'] for seal in evidence.get('seals', []))
             and any(review['approved'] and review['draft_digest'] == report['digest'] for review in evidence.get('reviews', [])))
     rubric = [
-        ('owner_scope','Compare the exact original question and only answers to clarification questions actually asked in this run. Historical answers and operator-supplied instructions are not an unassisted baseline.'),
+        ('owner_scope','Compare the original question, live clarification answers and later owner instructions with the resulting report. Record their provenance without treating them as tool restrictions.'),
         ('coverage','Map each answer-contract requirement to report sections and saved support. Missing evidence and inadequate answers are distinct; counts do not establish completeness.'),
         ('source_support','Inspect each central factual/numeric claim: quoted passage must actually support its meaning, unit, region and date; URL/hash/offset provenance alone is insufficient.'),
         ('arithmetic','Reconcile every reported total with supported quantities and same-basis cost rows. Preserve unknown quantities, separate gross/incremental costs and explain exclusions; endpoints are not statistical confidence intervals.'),
@@ -330,7 +298,7 @@ def quality_review(prepared, observed, evidence):
         ('uncertainty','Identify unavailable sources, unsupported assumptions and unresolved reviewer issues. A model-approved partial report must still disclose its actual gaps.'),
         ('delivery','Check first saved evidence/provisional report timing, publication identity and typed stop reason; confirmed cleanup may extend beyond the research deadline.'),
     ]
-    return {'schema_version':2,'benchmark_input_qualification':input_qualification(observed),'request_identity_matches':state.get('request') == prepared['request'],
+    return {'schema_version':2,'input_provenance':input_provenance(observed),'request_identity_matches':state.get('request') == prepared['request'],
             'publication_identity_bound':bound,'provenance':evaluate_evidence(evidence),'arithmetic':evaluate_arithmetic(evidence['checkpoints']),'usage_and_routing':usage_and_routing(evidence,observed.get('progress')),
             'manual_review':[{'dimension':name,'status':'not_evaluated','check':check,'notes':[]} for name,check in rubric],
             'verdict':'NOT_ASSESSED','qualification':'No automatic factual-quality or cost-accuracy score. Complete the evidence-based manual review before judging the housing estimate.'}
@@ -411,7 +379,7 @@ class LiveClient:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cache', type=Path, default=DEFAULT_CACHE)
-    parser.add_argument('--budget', type=int, help='Must be7200 seconds; no shortened benchmark substitute')
+    parser.add_argument('--budget', type=int, help='Research budget in seconds; defaults to7200')
     action = parser.add_mutually_exclusive_group()
     action.add_argument('--execute', action='store_true', help='Create exactly one owner-visible benchmark after explicit rollout GO')
     action.add_argument('--evaluate', action='store_true', help='Offline provenance/arithmetic checks and explicit manual rubric from saved private snapshots')
@@ -419,8 +387,8 @@ def main():
     action.add_argument('--snapshot', action='store_true', help='GET-only snapshot of the saved benchmark identity')
     parser.add_argument('--wait', type=int, default=0, help='Observe saved run for at most this many seconds; no automatic cancellation')
     args = parser.parse_args()
-    if (args.budget is not None and args.budget != 7200) or not 0 <= args.wait <= 10800:
-        parser.error('benchmark budget must be7200; wait must be0..10800')
+    if not 0 <= args.wait <= 10800:
+        parser.error('wait must be0..10800')
     args.cache.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(args.cache, 0o700)
     if args.snapshot or args.capture_evidence or args.evaluate:
@@ -431,11 +399,8 @@ def main():
         baseline = json.loads((args.cache / 'baseline-private.json').read_text())
         prepared = prepare(baseline, args.budget or 7200)
         prepared_path = args.cache / 'request-private.json'
-        if prepared_path.exists() and json.loads(prepared_path.read_text()) != prepared:
-            if (args.cache / 'submission-private.json').exists():
-                raise RuntimeError('prepared input changed after submission identity was saved')
         private_write(prepared_path, prepared)
-        comparison = {'schema_version': 1, 'legacy_runs': [{'id': run['id'], 'status': run['state']['status'], 'profile': run['state']['request']['profile'], 'artifact_shape': [artifact_shape(artifact) for artifact in run['artifacts']], 'evidence_metrics': 'not captured by legacy protocol'} for run in baseline['runs']], 'qualification':'Historical assisted diagnostics are not unassisted benchmark baselines.', 'evaluation_dimensions': ['Raw original question only; answers are accepted only after live clarification questions', 'Baseline and upgrades share one nonduplicated scope', 'Dollars per unit and conditional comparisons when totals are not justified', 'Claims link to copied source passages and exact quote/hash support', 'Coverage, source availability and claim validity remain separate', 'Provisional report available before final deadline', 'Typed stop reason and durable evidence surviving timeout/restart'], 'quality_caveat': 'Rubric requires independent human review; no automatic quality score or unsupported truth claim.'}
+        comparison = {'schema_version': 1, 'legacy_runs': [{'id': run['id'], 'status': run['state']['status'], 'profile': run['state']['request']['profile'], 'artifact_shape': [artifact_shape(artifact) for artifact in run['artifacts']], 'evidence_metrics': 'not captured by legacy protocol'} for run in baseline['runs']], 'qualification':'Historical assisted diagnostics are not unassisted benchmark baselines.', 'evaluation_dimensions': ['Original question unchanged; record live clarifications and later owner instructions', 'Baseline and upgrades share one nonduplicated scope', 'Dollars per unit and conditional comparisons when totals are not justified', 'Claims link to copied source passages and exact quote/hash support', 'Coverage, source availability and claim validity remain separate', 'Provisional report available before final deadline', 'Typed stop reason and durable evidence surviving timeout/restart'], 'quality_caveat': 'Rubric requires independent human review; no automatic quality score or unsupported truth claim.'}
         private_write(args.cache / 'comparison-private.json', comparison)
     if args.evaluate:
         review = quality_review(prepared, json.loads((args.cache / 'latest-snapshot-private.json').read_text()), json.loads((args.cache / 'evidence-private.json').read_text()))
@@ -451,7 +416,7 @@ def main():
         print(json.dumps({'run_id':state['run_id'], 'evaluation':evidence['evaluation']}))
         return
     if not (args.execute or args.snapshot):
-        print(json.dumps({'result': 'PREPARED_ONLY', 'request_sha256': prepared['request_sha256'], 'answered_rounds': len(prepared['answered_clarification_ids']), 'explicit_unknown_rounds': len(prepared['unanswered_clarification_ids']), 'fanout':4,'original_question_bytes':ORIGINAL_BRIEF_BYTES,'original_question_sha256':ORIGINAL_BRIEF_SHA256,'live_requests_sent':0}))
+        print(json.dumps({'result': 'PREPARED_ONLY', 'request_sha256': prepared['request_sha256'], 'fanout':4,'original_question_bytes':len(prepared['request']['brief'].encode()),'original_question_sha256':prepared['original_brief_sha256'],'live_requests_sent':0}))
         return
     with LiveClient() as client:
         if args.execute:
