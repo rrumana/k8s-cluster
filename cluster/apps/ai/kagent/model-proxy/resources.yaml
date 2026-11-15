@@ -33,11 +33,15 @@ spec:
       annotations:
         homelab.rcrumana.xyz/credential-revision: "20261111-v2"
         linkerd.io/inject: enabled
+        # Native sidecars stop after the application has drained its streams.
+        config.linkerd.io/proxy-enable-native-sidecar: "true"
+        config.linkerd.io/shutdown-grace-period: 3600s
         # App bearer auth and NetworkPolicy guard inbound actor traffic;
         # Linkerd supplies the authenticated identity to the shared gateway.
         config.linkerd.io/default-inbound-policy: all-unauthenticated
     spec:
       serviceAccountName: kagent-model
+      terminationGracePeriodSeconds: 3660
       automountServiceAccountToken: false
       nodeSelector: {homelab.rcrumana.xyz/node-plane: storage}
       securityContext:
@@ -59,7 +63,7 @@ spec:
             requests: {cpu: 50m, memory: 512Mi}
             # Sixteen bounded JSON bodies plus decoded/re-encoded copies.
             limits: {cpu: '1', memory: 2Gi}
-          readinessProbe: {httpGet: {path: /healthz, port: http}}
+          readinessProbe: {httpGet: {path: /readyz, port: http}}
           livenessProbe: {httpGet: {path: /healthz, port: http}}
           volumeMounts: [{name: code, mountPath: /app, readOnly: true}]
       volumes: [{name: code, configMap: {name: kagent-model-code}}]

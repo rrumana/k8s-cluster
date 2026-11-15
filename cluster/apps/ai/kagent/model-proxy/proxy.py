@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import select
+import signal
 import socket
 import threading
 import time
@@ -20,18 +21,23 @@ MAX_INFLIGHT = 16
 MODEL_SLOTS = threading.BoundedSemaphore(MAX_INFLIGHT)
 MAX_WAITERS = 14
 MAX_QUEUE_WAIT_SECONDS = 300
+MAX_UPSTREAM_SECONDS = 3600
+DRAIN_TIMEOUT_SECONDS = 3600
 QUEUE = deque()
 QUEUE_LOCK = threading.Condition()
 DEFAULT_OUTPUT = 65536
 MAX_OUTPUT = 131072
 
 
-def admit_model(connection):
+def admit_model(connection, server):
     """FIFO bounded admission; disconnected queued callers never dispatch."""
     poller = select.poll()
     poller.register(connection.fileno(), select.POLLHUP | select.POLLERR | getattr(select, 'POLLRDHUP', 0))
     with QUEUE_LOCK:
+        if server.draining.is_set():
+            return 'draining'
         if not QUEUE and MODEL_SLOTS.acquire(blocking=False):
+            server.active[connection] = None
             return 'admitted'
         if len(QUEUE) >= MAX_WAITERS:
             return 'full'
@@ -40,10 +46,13 @@ def admit_model(connection):
         deadline = time.monotonic() + MAX_QUEUE_WAIT_SECONDS
         try:
             while True:
+                if server.draining.is_set():
+                    return 'draining'
                 if poller.poll(0):
                     return 'disconnected'
                 if QUEUE[0] is ticket and MODEL_SLOTS.acquire(blocking=False):
                     QUEUE.popleft()
+                    server.active[connection] = None
                     QUEUE_LOCK.notify_all()
                     return 'admitted'
                 remaining = deadline - time.monotonic()
@@ -56,9 +65,11 @@ def admit_model(connection):
                 QUEUE_LOCK.notify_all()
 
 
-def release_model():
+def release_model(server=None, connection=None):
     with QUEUE_LOCK:
         MODEL_SLOTS.release()
+        if server is not None:
+            server.active.pop(connection, None)
         QUEUE_LOCK.notify_all()
 
 
@@ -86,10 +97,43 @@ def apply_agent_budget(body):
 
 
 class Server(ThreadingHTTPServer):
-    daemon_threads = True
+    # Keep admitted streams alive when serve_forever exits during shutdown.
+    daemon_threads = False
     request_queue_size = 32
     # Leave room for health checks and bounded refusals when model slots are full.
     slots = threading.BoundedSemaphore(32)
+
+    def __init__(self, *args, **kwargs):
+        self.draining = threading.Event()
+        self.active = {}
+        self.drain_thread = None
+        super().__init__(*args, **kwargs)
+
+    def begin_drain(self):
+        with QUEUE_LOCK:
+            if self.draining.is_set():
+                return
+            self.draining.set()
+            QUEUE_LOCK.notify_all()
+        self.drain_thread = threading.Thread(target=self.finish_drain, name='model-proxy-drain')
+        self.drain_thread.start()
+
+    def finish_drain(self):
+        deadline = time.monotonic() + DRAIN_TIMEOUT_SECONDS
+        with QUEUE_LOCK:
+            while self.active:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    # Bound shutdown even for a stalled request-body reader.
+                    for downstream, upstream in list(self.active.items()):
+                        for connection in (downstream, upstream):
+                            if connection is not None:
+                                try: connection.shutdown(socket.SHUT_RDWR)
+                                except OSError: pass
+                    break
+                QUEUE_LOCK.wait(remaining)
+        # HTTPServer.shutdown must run outside the serving/signal thread.
+        self.shutdown()
 
     def process_request(self, request, address):
         if not self.slots.acquire(blocking=False):
@@ -152,7 +196,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/healthz":
-            return self.reply(200, {"ready": True})
+            return self.reply(200, {"healthy": True})
+        if self.path == "/readyz":
+            ready = not self.server.draining.is_set()
+            return self.reply(200 if ready else 503, {"ready": ready})
         if not self.authenticated():
             return self.reply(401, {"error": "unauthorized"})
         if self.path != "/v1/models":
@@ -164,15 +211,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(401, {"error": "unauthorized"})
         if self.path != "/v1/chat/completions":
             return self.reply(404, {"error": "unknown endpoint"})
-        admission = admit_model(self.connection)
+        admission = admit_model(self.connection, self.server)
         if admission == 'disconnected':
             return
         if admission != 'admitted':
+            if admission == 'draining':
+                return self.reply(503, {"error": "model proxy is draining"})
             return self.reply(429, {"error": "model admission queue unavailable"})
         try:
             self.forward()
         finally:
-            release_model()
+            release_model(self.server, self.connection)
 
     def forward(self):
         try:
@@ -204,7 +253,14 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError, RecursionError, socket.timeout):
             return self.reply(400, {"error": "invalid JSON request"})
 
-        upstream = http.client.HTTPConnection(UPSTREAM_HOST, UPSTREAM_PORT, timeout=3600)
+        # Admitted body parsing may have overlapped SIGTERM. Do not launch new
+        # upstream work after drain begins; already dispatched streams continue.
+        with QUEUE_LOCK:
+            draining = self.server.draining.is_set()
+        if draining:
+            return self.reply(503, {"error": "model proxy is draining"})
+        deadline = time.monotonic() + MAX_UPSTREAM_SECONDS
+        upstream = http.client.HTTPConnection(UPSTREAM_HOST, UPSTREAM_PORT, timeout=MAX_UPSTREAM_SECONDS)
         stop = threading.Event()
         watcher = None
         started = False
@@ -215,10 +271,15 @@ class Handler(BaseHTTPRequestHandler):
                 "Accept": "text/event-stream" if body.get("stream") else "application/json",
             })
             upstream_socket = upstream.sock
+            with QUEUE_LOCK:
+                self.server.active[self.connection] = upstream_socket
 
             def cancel_on_disconnect():
-                while not stop.wait(0.25):
+                while not stop.wait(min(0.25, max(0, deadline - time.monotonic()))):
                     try:
+                        if time.monotonic() >= deadline:
+                            upstream_socket.shutdown(socket.SHUT_RDWR)
+                            return
                         ready, _, _ = select.select([self.connection], [], [], 0)
                         if ready and not self.connection.recv(1, socket.MSG_PEEK):
                             upstream_socket.shutdown(socket.SHUT_RDWR)
@@ -254,7 +315,19 @@ class Handler(BaseHTTPRequestHandler):
                 watcher.join(timeout=1)
 
 
-if __name__ == "__main__":
+def run_server(host="0.0.0.0", port=8000):
     if not CLIENT_KEY or not MASTER_KEY:
         raise RuntimeError("model credentials are missing")
-    Server(("0.0.0.0", 8000), Handler).serve_forever()
+    server = Server((host, port), Handler)
+    signal.signal(signal.SIGTERM, lambda *_: server.begin_drain())
+    signal.signal(signal.SIGINT, lambda *_: server.begin_drain())
+    try:
+        server.serve_forever(poll_interval=0.1)
+    finally:
+        server.server_close()
+        if server.drain_thread:
+            server.drain_thread.join()
+
+
+if __name__ == "__main__":
+    run_server()

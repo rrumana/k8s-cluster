@@ -157,6 +157,9 @@ Process-local search caches and cooldowns reset when the research MCP restarts.
 Eight Substrate workers supply actor placement capacity. The live model proxy
 keeps its sixteen-call ceiling and queues up to fourteen additional callers for
 up to five minutes. This does not increase model or provider throughput.
+During shutdown it rejects new/queued calls and drains accepted streams for up to
+one hour. Separate readiness/liveness probes and native Linkerd sidecar ordering
+preserve that drain window; the Pod termination grace is 3660 seconds.
 
 Substrate runs isolated actors, routes model/MCP traffic through its egress
 boundary and snapshots workspaces to Ceph RGW. Conversations retain their runtime
