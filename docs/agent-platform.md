@@ -175,5 +175,10 @@ and [Storage and backups](storage-backups.md).
   independent evidence validation and implicit memory retrieval remain unfinished.
 - Retrieval still needs provider-quality and sustained-load qualification;
   local cooldowns are not persisted across MCP restarts.
+- Initial capacity qualification target: 1–1.5 searches/second and 3 document
+  fetches/second with bounded burst queues. This is a projection from four
+  investigators to sixteen, not demonstrated provider capacity.
+- Terminal agent output validation needs nonretryable errors or bounded repair;
+  retrying an unchanged malformed final artifact cannot complete a research phase.
 - IPv6 is not deployed: nodes disable RA and Cilium uses IPv4. A stable,
   allowlisted host-egress path needs separate qualification; no IP rotation is planned.
