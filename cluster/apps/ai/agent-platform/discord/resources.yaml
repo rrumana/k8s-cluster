@@ -42,7 +42,6 @@ spec:
             - configMapRef: {name: agent-platform-config}
             - configMapRef: {name: agent-platform-discord-config}
             - secretRef: {name: agent-platform-database-runtime}
-            - secretRef: {name: agent-platform-api}
             - secretRef: {name: agent-platform-discord}
           securityContext:
             allowPrivilegeEscalation: false
@@ -66,28 +65,6 @@ spec:
           projected:
             sources:
               - serviceAccountToken: {path: token, audience: kagent-invocation, expirationSeconds: 3600}
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata: {name: agent-platform-discord-api}
-spec:
-  podSelector: {matchLabels: {app: agent-platform-api}}
-  policyTypes: [Ingress]
-  ingress:
-    - from:
-        - podSelector: {matchLabels: {app: agent-platform-discord}}
-      ports: [{port: 8080, protocol: TCP}]
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata: {name: agent-platform-discord-api-egress}
-spec:
-  podSelector: {matchLabels: {app: agent-platform-discord}}
-  policyTypes: [Egress]
-  egress:
-    - to:
-        - podSelector: {matchLabels: {app: agent-platform-api}}
-      ports: [{port: 8080, protocol: TCP}]
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

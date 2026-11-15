@@ -24,4 +24,4 @@ labels:
 images:
 - name: agent-platform-image
   newName: harbor.rcrumana.xyz/apps-private/agent-platform
-  digest: sha256:f593e7248cc11be8e4f78168ee9fe31fec9c333da0131b631bbd30b1bb6c458a
+  digest: sha256:10810ddccf629978583a5c4327b2b90cb0e55553c2b0fcfdf69af02519d819c8

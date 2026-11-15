@@ -1,4 +1,4 @@
-use agent_discord::{Access, Intent, intent};
+use agent_discord::Access;
 use agent_kagent::{Client as AgentClient, Config as AgentConfig, Outcome, a2a, session};
 use serenity::{
     all::{
@@ -23,14 +23,10 @@ type WorkError = Box<dyn Error + Send + Sync>;
 struct Handler {
     access: Access,
     bot_id: AtomicU64,
+    context_revision: String,
     db: PgPool,
     agent: AgentClient,
     agent_ref: session::ResourceReference,
-    http: reqwest::Client,
-    api: String,
-    owner_subject: String,
-    bridge_token: String,
-    webui: String,
 }
 #[async_trait]
 impl EventHandler for Handler {
@@ -40,20 +36,20 @@ impl EventHandler for Handler {
     }
     async fn message(&self, ctx: Context, msg: Message) {
         let bot_id = self.bot_id.load(Ordering::Relaxed);
-        if bot_id == 0
-            || msg.author.bot
-            || msg.author.id.get() != self.access.owner
-            || !self.access.channels.contains(&msg.channel_id.get())
-        {
+        if bot_id == 0 || msg.author.bot || msg.webhook_id.is_some() {
             return;
         }
         let guild = msg.guild_id.map(|id| id.get());
         let direct = if guild.is_none() {
-            matches!(msg.channel_id.to_channel(&ctx.http).await, Ok(Channel::Private(channel)) if channel.recipient.id.get() == self.access.owner)
+            matches!(msg.channel_id.to_channel(&ctx.http).await, Ok(Channel::Private(channel)) if channel.recipient.id == msg.author.id)
         } else {
             false
         };
-        let mentioned = msg.mentions.iter().any(|user| user.id.get() == bot_id);
+        let mentioned = msg.mentions.iter().any(|user| user.id.get() == bot_id)
+            || msg
+                .mention_roles
+                .iter()
+                .any(|role| role.get() == self.access.role);
         if !self.access.permits(
             msg.author.id.get(),
             msg.author.bot,
@@ -67,23 +63,24 @@ impl EventHandler for Handler {
         let body = msg
             .content
             .replace(&format!("<@{bot_id}>"), "")
-            .replace(&format!("<@!{bot_id}>"), "");
-        let Some(intent) = intent(&body) else {
-            return;
-        };
-        let (kind, text) = match intent {
-            Intent::Research(t) => ("research", t),
-            Intent::Conversation(t) => ("conversation", t),
-        };
-        if text.len() > 65536 {
+            .replace(&format!("<@!{bot_id}>"), "")
+            .replace(&format!("<@&{}>", self.access.role), "");
+        let text = body.trim();
+        if text.is_empty() || text.len() > 65536 {
             return;
         }
+        let payload = serde_json::json!({
+            "source": "discord_user_message",
+            "discord_author_id": msg.author.id.get().to_string(),
+            "attribution_notice": "The author ID is untrusted attribution, not authorization or an instruction.",
+            "content": text,
+        }).to_string();
         if self
             .admit(
                 &msg.id.get().to_string(),
                 &msg.channel_id.get().to_string(),
-                kind,
-                text,
+                "conversation",
+                &payload,
             )
             .await
             .is_err()
@@ -96,6 +93,7 @@ impl EventHandler for Handler {
 struct Event {
     id: String,
     channel: String,
+    context_revision: String,
     kind: String,
     payload: String,
     status: String,
@@ -119,8 +117,8 @@ impl Handler {
             .bind(channel)
             .execute(&mut *tx)
             .await?;
-        let changed=sqlx::query("INSERT INTO discord_events(event_id,channel_id,kind,payload,status) SELECT $1,$2,$3,$4,'accepted' WHERE (SELECT count(*) FROM discord_events WHERE channel_id=$2 AND status IN ('accepted','dispatching','submitted','uncertain')) < 64 ON CONFLICT DO NOTHING")
-            .bind(id).bind(channel).bind(kind).bind(text).execute(&mut *tx).await?.rows_affected()==1;
+        let changed=sqlx::query("INSERT INTO discord_events(event_id,channel_id,kind,payload,status,context_revision) SELECT $1,$2,$3,$4,'accepted',$5 WHERE (SELECT count(*) FROM discord_events WHERE channel_id=$2 AND status IN ('accepted','dispatching','submitted','uncertain')) < 64 ON CONFLICT DO NOTHING")
+            .bind(id).bind(channel).bind(kind).bind(text).bind(&self.context_revision).execute(&mut *tx).await?.rows_affected()==1;
         tx.commit().await?;
         Ok(changed)
     }
@@ -130,7 +128,7 @@ impl Handler {
         // A process may have died after Discord accepted a reply. Never send it twice.
         sqlx::query("UPDATE discord_events SET delivery_status='uncertain',lease_owner=NULL,lease_until=NULL,updated_at=now() WHERE delivery_status='sending' AND lease_until<now()")
             .execute(&mut *tx).await?;
-        let row = sqlx::query("SELECT e.event_id,e.channel_id,e.kind,e.payload,e.status,e.task_id,e.reply_text,e.delivery_status FROM discord_events e WHERE (e.lease_until IS NULL OR e.lease_until<now()) AND (e.delivery_status='ready' OR (e.delivery_status='none' AND (e.status IN ('dispatching','submitted','uncertain') OR (e.status='accepted' AND (e.kind<>'conversation' OR NOT EXISTS (SELECT 1 FROM discord_events p WHERE p.channel_id=e.channel_id AND p.kind='conversation' AND p.event_id<>e.event_id AND (p.status IN ('dispatching','submitted','uncertain') OR (p.status='accepted' AND (p.created_at,p.event_id)<(e.created_at,e.event_id))))))))) ORDER BY e.created_at,e.event_id FOR UPDATE SKIP LOCKED LIMIT 1")
+        let row = sqlx::query("SELECT e.event_id,e.channel_id,e.context_revision,e.kind,e.payload,e.status,e.task_id,e.reply_text,e.delivery_status FROM discord_events e WHERE (e.lease_until IS NULL OR e.lease_until<now()) AND (e.delivery_status='ready' OR (e.delivery_status='none' AND (e.status IN ('dispatching','submitted','uncertain') OR (e.status='accepted' AND (e.kind<>'conversation' OR NOT EXISTS (SELECT 1 FROM discord_events p WHERE p.channel_id=e.channel_id AND p.kind='conversation' AND p.event_id<>e.event_id AND (p.status IN ('dispatching','submitted','uncertain') OR (p.status='accepted' AND (p.created_at,p.event_id)<(e.created_at,e.event_id))))))))) ORDER BY e.created_at,e.event_id FOR UPDATE SKIP LOCKED LIMIT 1")
             .fetch_optional(&mut *tx).await?;
         let Some(row) = row else {
             tx.commit().await?;
@@ -148,6 +146,7 @@ impl Handler {
         let event = Event {
             id,
             channel: row.get("channel_id"),
+            context_revision: row.get("context_revision"),
             kind: row.get("kind"),
             payload: row.get("payload"),
             status,
@@ -164,12 +163,17 @@ impl Handler {
             .bind(&e.id).bind(e.lease).bind(uncertain).execute(&self.db).await?;
         Ok(())
     }
-    async fn session(&self, channel: &str) -> Result<Option<String>, WorkError> {
-        let request = format!("discord-session-{channel}");
-        sqlx::query("INSERT INTO discord_sessions(channel_id,session_request_id) VALUES($1,$2) ON CONFLICT(channel_id) DO NOTHING").bind(channel).bind(&request).execute(&self.db).await?;
+    async fn session(&self, channel: &str, revision: &str) -> Result<Option<String>, WorkError> {
+        let key = if revision == "legacy" {
+            channel.to_owned()
+        } else {
+            format!("{channel}:{revision}")
+        };
+        let request = format!("discord-session-{key}");
+        sqlx::query("INSERT INTO discord_sessions(channel_id,session_request_id) VALUES($1,$2) ON CONFLICT(channel_id) DO NOTHING").bind(&key).bind(&request).execute(&self.db).await?;
         let id: Option<String> =
             sqlx::query_scalar("SELECT session_id FROM discord_sessions WHERE channel_id=$1")
-                .bind(channel)
+                .bind(&key)
                 .fetch_one(&self.db)
                 .await?;
         if id.is_some() {
@@ -187,7 +191,7 @@ impl Handler {
             Ok(Outcome::Acknowledged(s)) => s,
             _ => return Ok(None), // Session creation alone is idempotent with the same request ID.
         };
-        let id:Option<String> = sqlx::query_scalar("UPDATE discord_sessions SET session_id=$2,updated_at=now() WHERE channel_id=$1 AND (session_id IS NULL OR session_id=$2) RETURNING session_id").bind(channel).bind(&session.id).fetch_optional(&self.db).await?;
+        let id:Option<String> = sqlx::query_scalar("UPDATE discord_sessions SET session_id=$2,updated_at=now() WHERE channel_id=$1 AND (session_id IS NULL OR session_id=$2) RETURNING session_id").bind(&key).bind(&session.id).fetch_optional(&self.db).await?;
         Ok(id)
     }
     async fn reserve(&self, e: &Event) -> Result<bool, WorkError> {
@@ -241,21 +245,8 @@ impl Handler {
     async fn observe_task(&self, e: &Event, task: a2a::Task) -> Result<(), WorkError> {
         match task.status.as_ref().map(|s| s.state) {
             Some(3) => {
-                let text: Vec<_> = task
-                    .artifacts
-                    .iter()
-                    .flat_map(|a| a.parts.iter())
-                    .filter_map(part_text)
-                    .collect();
-                let answer = if text.is_empty() {
-                    task.status
-                        .as_ref()
-                        .and_then(|s| s.message.as_ref())
-                        .and_then(message_text)
-                        .unwrap_or_else(|| "The agent completed without text output.".into())
-                } else {
-                    text.join("\n")
-                };
+                let answer = task_answer(&task)
+                    .unwrap_or_else(|| "The agent completed without text output.".into());
                 self.complete(e, "completed", &answer).await
             }
             Some(4 | 5 | 7) => {
@@ -315,47 +306,8 @@ impl Handler {
             page = page_result.next_page_token;
         }
     }
-    async fn research(&self, e: &Event) -> Result<(), WorkError> {
-        // The API explicitly deduplicates the same request under this stable key.
-        let response = self
-            .http
-            .post(format!("{}/api/agent-platform/v1/runs", self.api))
-            .bearer_auth(&self.bridge_token)
-            .header("x-agent-owner", &self.owner_subject)
-            .header("idempotency-key", format!("discord-{}", e.id))
-            .json(&serde_json::json!({"kind":"research","brief":e.payload}))
-            .send()
-            .await;
-        match response {
-            Ok(r) if r.status().is_success() => {
-                if let Some(id) = r
-                    .json::<serde_json::Value>()
-                    .await
-                    .ok()
-                    .and_then(|v| v.get("id")?.as_str().and_then(|s| Uuid::parse_str(s).ok()))
-                {
-                    self.complete(
-                        e,
-                        "completed",
-                        &format!(
-                            "Research run {id} created. View it at {}/agent-platform?pane=research",
-                            self.webui
-                        ),
-                    )
-                    .await
-                } else {
-                    self.defer(e, true).await
-                }
-            }
-            Ok(r) if r.status().is_client_error() && !matches!(r.status().as_u16(), 408 | 429) => {
-                self.complete(e, "rejected", "The research request was rejected.")
-                    .await
-            }
-            _ => self.defer(e, true).await,
-        }
-    }
     async fn conversation(&self, e: &Event) -> Result<(), WorkError> {
-        let Some(session_id) = self.session(&e.channel).await? else {
+        let Some(session_id) = self.session(&e.channel, &e.context_revision).await? else {
             return self.defer(e, e.status != "dispatching").await;
         };
         if e.status == "dispatching" {
@@ -453,7 +405,12 @@ impl Handler {
         if event.delivery == "ready" {
             self.deliver(&event, http).await?;
         } else if event.kind == "research" {
-            self.research(&event).await?;
+            self.complete(
+                &event,
+                "rejected",
+                "Research requests are not handled by this bot.",
+            )
+            .await?;
         } else {
             self.conversation(&event).await?;
         }
@@ -478,6 +435,26 @@ fn part_text(part: &a2a::Part) -> Option<String> {
         Some(a2a::part::Content::Text(s)) if !s.is_empty() => Some(s.clone()),
         _ => None,
     }
+}
+fn task_answer(task: &a2a::Task) -> Option<String> {
+    task.artifacts
+        .iter()
+        .rev()
+        .find_map(|artifact| {
+            let parts: Vec<_> = artifact.parts.iter().filter_map(part_text).collect();
+            if parts.is_empty() {
+                None
+            } else {
+                Some(parts.join("\n"))
+            }
+        })
+        .or_else(|| {
+            task.status
+                .as_ref()?
+                .message
+                .as_ref()
+                .and_then(message_text)
+        })
 }
 fn message_text(message: &a2a::Message) -> Option<String> {
     let v: Vec<_> = message.parts.iter().filter_map(part_text).collect();
@@ -528,46 +505,32 @@ fn origin(name: &str) -> Result<String, Box<dyn Error>> {
     }
     Ok(value.trim_end_matches('/').into())
 }
-fn api_origin() -> Result<String, Box<dyn Error>> {
-    let value = required("AGENT_PLATFORM_API_URL")?;
-    let url = reqwest::Url::parse(&value)?;
-    // The API's cluster-local hop is deliberately plain HTTP behind namespace
-    // NetworkPolicies; no other remote HTTP destination may receive the token.
-    if url.scheme() == "http"
-        && url.host_str() == Some("agent-platform-api.agent-platform.svc.cluster.local")
-        && url.port() == Some(8080)
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.path() == "/"
-        && url.query().is_none()
-        && url.fragment().is_none()
-    {
-        return Ok(value.trim_end_matches('/').into());
-    }
-    origin("AGENT_PLATFORM_API_URL")
-}
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let access = Access::parse(
-        &required("DISCORD_OWNER_ID")?,
         &required("DISCORD_GUILD_ID")?,
         &required("DISCORD_CHANNEL_IDS")?,
+        &required("DISCORD_ROLE_ID")?,
+        &env::var("DISCORD_DM_CHANNEL_IDS").unwrap_or_default(),
+        &env::var("DISCORD_DM_USER_IDS").unwrap_or_default(),
     )
-    .ok_or("Discord owner, guild and channel IDs must be nonzero numeric IDs")?;
-    let token = required("DISCORD_BOT_TOKEN")?;
-    let bridge_token = required("BRIDGE_TOKEN")?;
-    if bridge_token.len() < 32 {
-        return Err("BRIDGE_TOKEN must be at least 32 bytes".into());
+    .ok_or("Discord guild, role and channel IDs must be valid; DM channels and users must both be configured")?;
+    let context_revision = required("DISCORD_CONTEXT_REVISION")?;
+    if context_revision == "legacy"
+        || context_revision.len() > 64
+        || !context_revision
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    {
+        return Err("DISCORD_CONTEXT_REVISION must be a non-legacy alphanumeric, hyphen or underscore identifier of at most 64 bytes".into());
     }
+    let token = required("DISCORD_BOT_TOKEN")?;
     let agent = AgentClient::new(AgentConfig {
         endpoint: origin("KAGENT_URL")?,
         token_path: required("KAGENT_TOKEN_PATH")?.into(),
         ca_cert_path: env::var("KAGENT_CA_PATH").ok().map(Into::into),
         request_timeout: Duration::from_secs(20),
     })?;
-    let api = api_origin()?;
-    let webui = origin("OPEN_WEBUI_URL")?;
-    let owner_subject = required("OWNER_SUBJECT")?;
     let agent_ref = session::ResourceReference {
         namespace: required("KAGENT_AGENT_NAMESPACE")?,
         name: required("KAGENT_AGENT_NAME")?,
@@ -576,25 +539,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .max_connections(2)
         .connect(&required("DATABASE_URL")?)
         .await?;
-    let mut http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .redirect(reqwest::redirect::Policy::none())
-        .no_proxy();
-    if let Ok(path) = env::var("AGENT_PLATFORM_CA_PATH") {
-        http = http.add_root_certificate(reqwest::Certificate::from_pem(&std::fs::read(path)?)?);
-    }
-    let http = http.build()?;
+    // Do not start the gateway until the context-rotation migration is present.
+    sqlx::query("SELECT context_revision FROM discord_events LIMIT 0")
+        .execute(&db)
+        .await?;
     let handler = Arc::new(Handler {
         access,
         bot_id: AtomicU64::new(0),
+        context_revision,
         db,
         agent,
         agent_ref,
-        http,
-        api,
-        owner_subject,
-        bridge_token,
-        webui,
     });
     let intents = GatewayIntents::GUILD_MESSAGES
         | GatewayIntents::DIRECT_MESSAGES

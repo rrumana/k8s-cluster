@@ -34,6 +34,9 @@ async fn uncertain_send_reconciles_and_channel_remains_serialized() -> Result<()
     ))
     .execute(&db)
     .await?;
+    sqlx::raw_sql(include_str!("../../../migrations/0008_discord_context.sql"))
+        .execute(&db)
+        .await?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let sent = Arc::new(AtomicUsize::new(0));
@@ -130,20 +133,33 @@ async fn uncertain_send_reconciles_and_channel_remains_serialized() -> Result<()
                         state: 3,
                         ..Default::default()
                     }),
-                    artifacts: vec![a2a::Artifact {
-                        parts: vec![
-                            a2a::Part {
-                                content: Some(a2a::part::Content::Text("private thought".into())),
-                                metadata: Some(metadata),
+                    artifacts: vec![
+                        a2a::Artifact {
+                            parts: vec![a2a::Part {
+                                content: Some(a2a::part::Content::Text(
+                                    "intermediate tool narration".into(),
+                                )),
                                 ..Default::default()
-                            },
-                            a2a::Part {
-                                content: Some(a2a::part::Content::Text("final answer".into())),
-                                ..Default::default()
-                            },
-                        ],
-                        ..Default::default()
-                    }],
+                            }],
+                            ..Default::default()
+                        },
+                        a2a::Artifact {
+                            parts: vec![
+                                a2a::Part {
+                                    content: Some(a2a::part::Content::Text(
+                                        "private thought".into(),
+                                    )),
+                                    metadata: Some(metadata),
+                                    ..Default::default()
+                                },
+                                a2a::Part {
+                                    content: Some(a2a::part::Content::Text("final answer".into())),
+                                    ..Default::default()
+                                },
+                            ],
+                            ..Default::default()
+                        },
+                    ],
                 })
             } else {
                 panic!("unexpected endpoint")
@@ -161,20 +177,21 @@ async fn uncertain_send_reconciles_and_channel_remains_serialized() -> Result<()
         request_timeout: Duration::from_secs(2),
     })?;
     let handler = Handler {
-        access: Access::parse("1", "2", "3").unwrap(),
+        access: Access::parse("2", "3", "5", "", "").unwrap(),
         bot_id: AtomicU64::new(0),
+        context_revision: "community-v1".into(),
         db: db.clone(),
         agent: client,
         agent_ref: session::ResourceReference {
             namespace: "agents".into(),
             name: "discord-agent".into(),
         },
-        http: reqwest::Client::new(),
-        api: "http://localhost".into(),
-        owner_subject: "owner".into(),
-        bridge_token: "x".repeat(32),
-        webui: "https://example.org".into(),
     };
+    sqlx::query("INSERT INTO discord_sessions(channel_id,session_request_id,session_id) VALUES ('3','discord-session-3','old-session')").execute(&db).await?;
+    assert_eq!(
+        handler.session("3", "legacy").await?.as_deref(),
+        Some("old-session")
+    );
     assert!(handler.admit("100", "3", "conversation", "first").await?);
     assert!(!handler.admit("100", "3", "conversation", "first").await?);
     assert!(handler.admit("101", "3", "conversation", "second").await?);
@@ -185,6 +202,12 @@ async fn uncertain_send_reconciles_and_channel_remains_serialized() -> Result<()
         .await
         .map_err(|_| "dispatch failed")?;
     assert_eq!(sent.load(Ordering::SeqCst), 1);
+    let session_keys: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM discord_sessions WHERE channel_id IN ('3','3:community-v1')",
+    )
+    .fetch_one(&db)
+    .await?;
+    assert_eq!(session_keys, 2);
     assert!(handler.claim().await?.is_none());
     let held: i64 = sqlx::query_scalar("SELECT count(*) FROM permits WHERE holder IS NOT NULL")
         .fetch_one(&db)
