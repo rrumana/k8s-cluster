@@ -112,7 +112,7 @@ spec:
             - {name: KAGENT_CONTROLLER_URL, value: "http://kagent-controller.kagent.svc.cluster.local:8083"}
             - name: INVOCATION_ROLES
               value: >-
-                {"system:serviceaccount:agent-platform:agent-platform-research":["kagent/platform-research-planner","kagent/platform-research-investigator","kagent/platform-research-writer","kagent/platform-research-reviewer","kagent/platform-research-repair"],"system:serviceaccount:agent-platform:agent-platform-discord":["kagent/platform-discord"]}
+                {"system:serviceaccount:agent-platform:agent-platform-research":["kagent/platform-research-planner","kagent/platform-research-investigator","kagent/platform-research-writer","kagent/platform-research-reviewer","kagent/platform-research-repair","kagent/platform-research-editor"],"system:serviceaccount:agent-platform:agent-platform-discord":["kagent/platform-discord"]}
           ports: [{name: https, containerPort: 8443}]
           readinessProbe: {httpGet: {path: /healthz, port: https, scheme: HTTPS}}
           livenessProbe: {httpGet: {path: /healthz, port: https, scheme: HTTPS}, periodSeconds: 15}

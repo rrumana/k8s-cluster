@@ -293,13 +293,26 @@ async fn project_result(
         return Ok(());
     }
     match result.status.as_str() {
-        "cancelled" | "invalid_agent_output" | "invalid_activity_response"
+        "cancelled"
+        | "invalid_agent_output"
+        | "invalid_activity_response"
+        | "evidence_context_limit"
+        | "edit_conflict"
+        | "insufficient_evidence"
+        | "timed_out"
+        | "review_limit"
             if run.status == Status::Cancelling =>
         {
             run.apply(Command::ConfirmCancelled)?;
             persist_projection(&mut tx, id, &run, "cancelled", "remote_tasks_terminated").await?;
         }
-        "timed_out" | "review_limit" | "invalid_agent_output" | "invalid_activity_response"
+        "timed_out"
+        | "review_limit"
+        | "invalid_agent_output"
+        | "invalid_activity_response"
+        | "evidence_context_limit"
+        | "edit_conflict"
+        | "insufficient_evidence"
             if run.status != Status::Cancelling =>
         {
             run.apply(Command::Fail)?;
@@ -314,6 +327,12 @@ async fn project_result(
                     "invalid_agent_output"
                 } else if result.status == "invalid_activity_response" {
                     "invalid_activity_response"
+                } else if result.status == "evidence_context_limit" {
+                    "evidence_context_limit"
+                } else if result.status == "edit_conflict" {
+                    "edit_conflict"
+                } else if result.status == "insufficient_evidence" {
+                    "insufficient_evidence"
                 } else {
                     "review_limit"
                 },
@@ -412,6 +431,8 @@ mod tests {
                 findings: vec![],
                 artifact_id: None,
                 approved_digest: None,
+                partial: false,
+                gaps: vec![],
             };
             project_result(&db, id, outcome).await?;
             let row = sqlx::query("SELECT state FROM runs WHERE id=$1")

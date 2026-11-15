@@ -362,7 +362,7 @@ fn validate(req: &Request) -> Result<(), Error> {
     if req.step_key.is_empty()
         || req.step_key.len() > 256
         || req.message.is_empty()
-        || req.message.len() > 1024 * 1024
+        || req.message.len() > agent_kagent::MAX_AGENT_MESSAGE_BYTES
     {
         Err(Error::Invalid)
     } else {

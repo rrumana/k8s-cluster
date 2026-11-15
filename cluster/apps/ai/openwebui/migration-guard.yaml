@@ -69,7 +69,7 @@ spec:
         runAsGroup: 1000
       containers:
         - name: guard
-          image: harbor.rcrumana.xyz/mirror/open-webui/agent-preview@sha256:1c90f0e78453377f4fa9c0ba14e37ca1b12b6d3c8bbdc8ac329b5579fea7c86a
+          image: harbor.rcrumana.xyz/mirror/open-webui/agent-preview@sha256:721dbb1e773e2a55999c546f1ed7f79c83bb80ddfbf0084f4d1f9845de7ef363
           command: [python, /maintenance/migration-guard.py]
           env:
             - name: POD_NAME

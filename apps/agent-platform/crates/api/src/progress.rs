@@ -1,4 +1,4 @@
-//! Owner-scoped progress from durable receipts, never model or artifact content.
+//! Owner-scoped progress from durable receipts and immutable artifact metadata.
 use super::*;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -79,31 +79,34 @@ pub(crate) async fn read(State(app): State<App>, Path(id): Path<Uuid>) -> Result
     }
     let mut phase: Option<String> = None;
     let mut cycle: Option<u64> = None;
-    let mut rank = 0u8;
     for receipt in &receipts {
         let req: Value = receipt.get("request");
         let c = req.get("cycle").and_then(Value::as_u64).unwrap_or(0);
         let p = req.get("phase").and_then(Value::as_str).unwrap_or("");
-        let r = match p {
-            "plan" => 1,
-            "research" => 2,
-            "draft" => 3,
-            "review" => 4,
-            "publish" => 5,
-            "cancel" => 6,
-            _ => 0,
-        };
-        if r > 0 && (cycle.is_none() || c > cycle.unwrap_or(0) || (Some(c) == cycle && r >= rank)) {
+        if matches!(
+            p,
+            "plan"
+                | "research"
+                | "finalize"
+                | "draft"
+                | "edit"
+                | "assemble"
+                | "review"
+                | "publish"
+                | "cancel"
+        ) && (cycle.is_none() || c >= cycle.unwrap_or(0))
+        {
+            // Receipts are ordered by creation. Later phases can return to a
+            // writer fallback, so a static phase rank would hide real work.
             phase = Some(p.to_owned());
             cycle = Some(c);
-            rank = r;
         }
         let stamp: String = receipt.get("created_at");
         if stamp > updated {
             updated = stamp;
         }
     }
-    let mut tasks: Vec<(String, String)> = Vec::new();
+    let mut tasks: Vec<(String, String, String)> = Vec::new();
     for receipt in &receipts {
         let req: Value = receipt.get("request");
         if req.get("cycle").and_then(Value::as_u64) != cycle {
@@ -111,25 +114,30 @@ pub(crate) async fn read(State(app): State<App>, Path(id): Path<Uuid>) -> Result
         }
         if req.get("phase").and_then(Value::as_str) == Some("plan") {
             if let Some(response) = receipt.get::<Option<Value>, _>("response") {
-                if let Some(planned) = response.get("tasks").and_then(Value::as_array) {
-                    for label in planned.iter().filter_map(Value::as_str) {
-                        if tasks.len() < 14 {
-                            tasks.push((label.to_owned(), "planned".into()));
+                for (field, kind) in [("tasks", "research"), ("edit_tasks", "edit")] {
+                    if let Some(planned) = response.get(field).and_then(Value::as_array) {
+                        for label in planned.iter().filter_map(Value::as_str) {
+                            if tasks.len() < 56 {
+                                tasks.push((label.to_owned(), "planned".into(), kind.into()));
+                            }
                         }
                     }
-                    break;
                 }
+                break;
             }
         }
     }
     let mut matched = vec![false; tasks.len()];
     for receipt in &receipts {
         let req: Value = receipt.get("request");
-        if req.get("cycle").and_then(Value::as_u64) != cycle
-            || req.get("phase").and_then(Value::as_str) != Some("research")
-        {
+        if req.get("cycle").and_then(Value::as_u64) != cycle {
             continue;
         }
+        let kind = match req.get("phase").and_then(Value::as_str) {
+            Some("research") => "research",
+            Some("edit") => "edit",
+            _ => continue,
+        };
         let Some(label) = req.get("task").and_then(Value::as_str) else {
             continue;
         };
@@ -153,22 +161,45 @@ pub(crate) async fn read(State(app): State<App>, Path(id): Path<Uuid>) -> Result
         if let Some(index) = tasks
             .iter()
             .enumerate()
-            .position(|(i, (t, _))| t == label && !matched[i])
+            .position(|(i, (t, _, task_kind))| t == label && task_kind == kind && !matched[i])
         {
             tasks[index].1 = status.into();
             matched[index] = true;
-        } else if tasks.len() < 14 {
-            tasks.push((label.to_owned(), status.into()));
+        } else if tasks.len() < 56 {
+            tasks.push((label.to_owned(), status.into(), kind.into()));
             matched.push(true);
         }
     }
+    let wrapping_up = receipts.iter().any(|receipt| {
+        let request: Value = receipt.get("request");
+        request.get("wrapping_up").and_then(Value::as_bool) == Some(true)
+    });
+    let max_concurrency = state
+        .pointer("/request/profile/fanout")
+        .and_then(Value::as_u64);
+    let artifact = sqlx::query("SELECT id,kind,jsonb_build_object('partial',content->'partial','gaps',content->'gaps') AS metadata FROM research_artifacts WHERE run_id=$1 AND revision=$2 AND kind IN ('draft','report') ORDER BY created_at DESC,id DESC LIMIT 1")
+        .bind(id).bind(revision as i64).fetch_optional(&mut *tx).await?;
+    let latest_artifact = artifact.map(|artifact| {
+        let metadata = artifacts::metadata(&artifact.get::<Value, _>("metadata"));
+        json!({"id":artifact.get::<Uuid,_>("id"),"kind":artifact.get::<String,_>("kind"),
+            "partial":metadata["partial"],"gaps":metadata["gaps"]})
+    });
     let planned = tasks.len();
-    let active = tasks.iter().filter(|(_, s)| s == "active").count();
-    let completed = tasks.iter().filter(|(_, s)| s == "completed").count();
-    let tasks: Vec<_> = tasks.into_iter().map(|(label,status)| json!({"label":label.chars().take(240).collect::<String>(),"status":status})).collect();
+    let active = tasks.iter().filter(|(_, s, _)| s == "active").count();
+    let completed = tasks.iter().filter(|(_, s, _)| s == "completed").count();
+    let type_counts = |kind: &str| {
+        let jobs: Vec<_> = tasks
+            .iter()
+            .filter(|(_, _, task_kind)| task_kind == kind)
+            .collect();
+        json!({"planned":jobs.len(),"active":jobs.iter().filter(|(_, status, _)| status == "active").count(),
+            "completed":jobs.iter().filter(|(_, status, _)| status == "completed").count()})
+    };
+    let counts_by_type = json!({"research":type_counts("research"),"edit":type_counts("edit")});
+    let tasks: Vec<_> = tasks.into_iter().map(|(label,status,kind)| json!({"label":label.chars().take(240).collect::<String>(),"status":status,"type":kind})).collect();
     let created: String = run.get("created_at");
     tx.commit().await?;
     Ok(Json(
-        json!({"run_id":id,"revision":revision,"status":state.get("status"),"phase":phase,"cycle":cycle,"started_at":created,"updated_at":updated,"counts":{"planned":planned,"active":active,"completed":completed},"tasks":tasks}),
+        json!({"run_id":id,"revision":revision,"status":state.get("status"),"phase":phase,"cycle":cycle,"started_at":created,"updated_at":updated,"max_concurrency":max_concurrency,"wrapping_up":wrapping_up,"latest_artifact":latest_artifact,"counts_by_type":counts_by_type,"counts":{"planned":planned,"active":active,"completed":completed},"tasks":tasks}),
     ))
 }

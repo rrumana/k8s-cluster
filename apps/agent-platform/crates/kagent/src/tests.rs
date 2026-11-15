@@ -315,3 +315,18 @@ fn production_tokens_cannot_be_sent_to_plaintext_or_redirected_configuration() {
         );
     }
 }
+
+#[tokio::test]
+async fn oversized_message_is_rejected_before_network_send() {
+    let directory = tempfile::tempdir().unwrap();
+    let token = directory.path().join("token");
+    std::fs::write(&token, "fixture").unwrap();
+    let client = client("http://127.0.0.1:1".into(), &token, Duration::from_secs(1));
+    let oversized = "x".repeat(super::MAX_AGENT_MESSAGE_BYTES + 1);
+    assert!(matches!(
+        client
+            .send_message(&agent(), "session", "message", &oversized)
+            .await,
+        Err(super::Error::InvalidRequest(_))
+    ));
+}

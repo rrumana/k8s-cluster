@@ -195,6 +195,28 @@ pub async fn project_inbox(db: &PgPool) -> Result<u64, Error> {
 mod tests {
     use super::*;
     #[test]
+    fn omitted_schedule_profile_stays_bounded_independently_of_research_defaults() {
+        let input: NewSchedule = serde_json::from_value(json!({
+            "name":"Public brief", "brief":"Compare public releases",
+            "interval_seconds":3600, "public_brief":true
+        }))
+        .unwrap();
+        assert_eq!(
+            input.profile,
+            Profile {
+                fanout: 2,
+                budget_seconds: 600,
+                review_cycles: 2
+            }
+        );
+        assert!(input.validate().is_ok());
+        let direct_default = NewSchedule {
+            profile: Profile::default(),
+            ..input
+        };
+        assert!(direct_default.validate().is_err());
+    }
+    #[test]
     fn public_intent_and_bounded_profile_are_required() {
         let mut input = NewSchedule {
             name: "Public brief".into(),

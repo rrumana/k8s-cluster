@@ -13,8 +13,11 @@ pub enum Phase {
     Plan,
     Research,
     Draft,
+    Edit,
+    Assemble,
     Review,
     Publish,
+    Finalize,
     Cancel,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -31,6 +34,20 @@ pub struct PhaseRequest {
     #[serde(default)]
     pub feedback: Vec<String>,
     pub draft_id: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub partial: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gaps: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_tasks: Option<u8>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub evidence_refs: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proposals: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub wrapping_up: bool,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
@@ -44,6 +61,18 @@ pub struct PhaseResponse {
     pub feedback: Vec<String>,
     pub artifact_id: Option<String>,
     pub approved_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gaps: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edit_tasks: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rewrite_required: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposal_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_digest: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ResearchResult {
@@ -53,4 +82,40 @@ pub struct ResearchResult {
     pub findings: Vec<String>,
     pub artifact_id: Option<String>,
     pub approved_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub partial: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gaps: Vec<String>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_requests_keep_their_serialized_identity() {
+        let legacy = r#"{"run_id":"run","phase":"plan","brief":{"revision":1,"instructions":["public brief"]},"cycle":1,"task":null,"findings":[],"feedback":[],"draft_id":null}"#;
+        let request: PhaseRequest = serde_json::from_str(legacy).unwrap();
+        assert!(!request.evidence_refs && !request.partial);
+        assert!(request.gaps.is_empty() && request.max_tasks.is_none());
+        assert_eq!(serde_json::to_string(&request).unwrap(), legacy);
+    }
+
+    #[test]
+    fn finalization_metadata_round_trips_without_changing_legacy_defaults() {
+        let value = serde_json::json!({
+            "run_id":"run", "phase":"finalize",
+            "brief":{"revision":1,"instructions":["public brief"]},
+            "cycle":2, "task":null, "findings":["finding:operation"],
+            "feedback":[], "draft_id":null, "partial":true,
+            "gaps":["Unfinished task"], "max_tasks":56, "evidence_refs":true
+        });
+        let request: PhaseRequest = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(request.phase, Phase::Finalize);
+        assert_eq!(serde_json::to_value(request).unwrap(), value);
+    }
 }

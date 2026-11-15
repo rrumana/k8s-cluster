@@ -58,6 +58,7 @@ pub struct Service {
     test_mode: bool,
     allow_unverified_reports: bool,
     repair_role: Option<session::ResourceReference>,
+    editor_role: Option<session::ResourceReference>,
 }
 impl Service {
     pub fn new(
@@ -80,6 +81,7 @@ impl Service {
             test_mode,
             allow_unverified_reports: false,
             repair_role: None,
+            editor_role: None,
         })
     }
     /// Explicitly opt in to reports whose sources are model-reported and unverified.
@@ -107,10 +109,31 @@ impl Service {
                 &self.roles.review,
             ]
             .contains(&&role)
+            || self.editor_role.as_ref() == Some(&role)
         {
             return Err("repair role must be distinct from all research roles");
         }
         self.repair_role = Some(role);
+        Ok(self)
+    }
+    pub fn with_editor_role(
+        mut self,
+        role: session::ResourceReference,
+    ) -> std::result::Result<Self, &'static str> {
+        if role.namespace.is_empty()
+            || role.name.is_empty()
+            || [
+                &self.roles.plan,
+                &self.roles.research,
+                &self.roles.draft,
+                &self.roles.review,
+            ]
+            .contains(&&role)
+            || self.repair_role.as_ref() == Some(&role)
+        {
+            return Err("editor role must be distinct from research and repair roles");
+        }
+        self.editor_role = Some(role);
         Ok(self)
     }
     pub fn router(self) -> Router {
@@ -136,6 +159,20 @@ impl IntoResponse for ServiceError {
                 self.1
             );
         }
+        if self.0 == StatusCode::UNPROCESSABLE_ENTITY && self.1 == "edit conflict" {
+            return (
+                self.0,
+                Json(json!({"error":{"code":"EDIT_CONFLICT","retryable":false}})),
+            )
+                .into_response();
+        }
+        if self.0 == StatusCode::UNPROCESSABLE_ENTITY && self.1 == "evidence context limit" {
+            return (
+                self.0,
+                Json(json!({"error":{"code":"EVIDENCE_CONTEXT_LIMIT","retryable":false}})),
+            )
+                .into_response();
+        }
         if self.0 == StatusCode::UNPROCESSABLE_ENTITY && self.1 == "invalid agent output" {
             return (
                 self.0,
@@ -159,6 +196,12 @@ impl From<crate::Error> for ServiceError {
 type Result<T> = std::result::Result<T, ServiceError>;
 fn unavailable(message: &'static str) -> ServiceError {
     ServiceError(StatusCode::SERVICE_UNAVAILABLE, message)
+}
+fn edit_conflict() -> ServiceError {
+    ServiceError(StatusCode::UNPROCESSABLE_ENTITY, "edit conflict")
+}
+fn evidence_context_limit() -> ServiceError {
+    ServiceError(StatusCode::UNPROCESSABLE_ENTITY, "evidence context limit")
 }
 fn conflict() -> ServiceError {
     ServiceError(StatusCode::CONFLICT, "stale scope or idempotency conflict")
@@ -206,8 +249,16 @@ async fn activity(
             .iter()
             .any(|s| s.trim().is_empty() || s.len() > 65536)
         || request.cycle > 3
-        || request.findings.len() > 84
-        || request.feedback.len() > 42
+        || request.findings.len() > if request.evidence_refs { 168 } else { 84 }
+        || request.max_tasks.is_some_and(|n| n == 0 || n > 56)
+        || request.proposals.len() > 56
+        || request
+            .base_digest
+            .as_ref()
+            .is_some_and(|s| s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit()))
+        || request.gaps.len() > 168
+        || request.gaps.iter().any(|s| s.len() > 65536)
+        || request.feedback.len() > if request.evidence_refs { 168 } else { 42 }
         || request.feedback.iter().any(|s| s.len() > 65536)
     {
         return Err(invalid());
@@ -220,28 +271,49 @@ async fn activity(
     if let Some(response) = cached {
         return Ok(Json(response));
     }
-    let response = match request.phase {
+    let mut response = match request.phase {
         Phase::Cancel => service.cancel_run(run_id).await?,
+        Phase::Finalize => service.finalize(run_id, &request).await?,
+        Phase::Assemble => {
+            service
+                .assemble(run_id, key, &request, draft.ok_or_else(invalid)?)
+                .await?
+        }
         Phase::Publish => service.publish(run_id, key, &request, &payload).await?,
         _ => {
             let operation = operation.ok_or_else(invalid)?;
-            let task = service.finish_operation(&operation).await?;
-            match service
-                .interpret(
-                    run_id,
-                    &run,
-                    &request,
-                    draft.clone(),
-                    operation.clone(),
-                    &task,
-                )
-                .await
-            {
+            let outcome: Result<PhaseResponse> = async {
+                let task = service.finish_operation(&operation).await?;
+                match service
+                    .interpret(
+                        run_id,
+                        &run,
+                        &request,
+                        draft.clone(),
+                        operation.clone(),
+                        &task,
+                    )
+                    .await
+                {
+                    Ok(response) => Ok(response),
+                    Err(ServiceError(StatusCode::BAD_GATEWAY, _)) => {
+                        service
+                            .repair(run_id, &run, &request, draft, &operation, &task)
+                            .await
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+            .await;
+            match outcome {
                 Ok(response) => response,
-                Err(ServiceError(StatusCode::BAD_GATEWAY, _)) => {
+                Err(
+                    error @ ServiceError(StatusCode::UNPROCESSABLE_ENTITY, "invalid agent output"),
+                ) if request.evidence_refs && request.phase == Phase::Edit => {
                     service
-                        .repair(run_id, &run, &request, draft, &operation, &task)
-                        .await?
+                        .record_edit_failure(run_id, &request, &operation, "INVALID_AGENT_OUTPUT")
+                        .await?;
+                    return Err(error);
                 }
                 Err(error) => return Err(error),
             }
@@ -249,8 +321,8 @@ async fn activity(
     };
     // Publish commits its own response atomically with the artifact/run/event.
     if request.phase != Phase::Publish {
-        service
-            .store_response(run_id, key, &request, &payload, &response)
+        response = service
+            .store_response(run_id, key, &request, &payload, &response, false)
             .await?;
     }
     Ok(Json(response))
@@ -308,6 +380,13 @@ impl Service {
         {
             return Err(conflict());
         }
+        if request.evidence_refs && matches!(request.phase, Phase::Plan | Phase::Research) {
+            let fenced: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_finalizations WHERE run_id=$1 AND revision=$2 AND cycle=$3)")
+                .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).fetch_one(&mut *tx).await?;
+            if fenced {
+                return Err(conflict());
+            }
+        }
         if request.phase == Phase::Cancel {
             sqlx::query(
                 "INSERT INTO research_cancellations(run_id) VALUES($1) ON CONFLICT DO NOTHING",
@@ -318,28 +397,76 @@ impl Service {
         }
         sqlx::query("INSERT INTO research_phase_receipts(run_id,idempotency_key,request) VALUES($1,$2,$3) ON CONFLICT DO NOTHING")
             .bind(run_id).bind(key).bind(payload).execute(&mut *tx).await?;
-        let draft = if matches!(request.phase, Phase::Review | Phase::Publish) {
+        if request.evidence_refs
+            && matches!(
+                request.phase,
+                Phase::Draft | Phase::Edit | Phase::Assemble | Phase::Review | Phase::Publish
+            )
+        {
+            if request.findings.is_empty() || (!request.partial && !request.gaps.is_empty()) {
+                return Err(conflict());
+            }
+            let accepted: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_phase_receipts r WHERE r.run_id=$1 AND r.request->>'phase'='finalize' AND r.request->'brief'=$2 AND (r.request->>'cycle')::int=$3 AND r.response->>'approved'='true' AND r.response->'findings'=$4 AND COALESCE(r.response->'gaps','[]'::jsonb)=$5)")
+                .bind(run_id).bind(json!(request.brief)).bind(request.cycle as i32).bind(json!(request.findings)).bind(json!(request.gaps)).fetch_one(&mut *tx).await?;
+            if !accepted {
+                return Err(conflict());
+            }
+        }
+        let needs_draft = matches!(request.phase, Phase::Review | Phase::Publish)
+            || (request.evidence_refs
+                && request.draft_id.is_some()
+                && matches!(
+                    request.phase,
+                    Phase::Plan | Phase::Draft | Phase::Edit | Phase::Assemble
+                ));
+        let draft = if needs_draft {
             let id = Uuid::parse_str(request.draft_id.as_deref().ok_or_else(invalid)?)
                 .map_err(|_| invalid())?;
             let row=sqlx::query("SELECT content,digest,test_only FROM research_artifacts WHERE id=$1 AND run_id=$2 AND revision=$3 AND kind='draft'")
                 .bind(id).bind(run_id).bind(request.brief.revision as i64).fetch_optional(&mut *tx).await?.ok_or_else(conflict)?;
             let content: Value = row.get("content");
+            let digest: String = row.get("digest");
             if content.get("brief") != Some(&json!(request.brief))
-                || content.get("findings") != Some(&json!(request.findings))
-                || content.get("critic_guidance") != Some(&json!(request.feedback))
+                || (request.evidence_refs
+                    && request.base_digest.as_deref() != Some(digest.as_str()))
+                || (matches!(request.phase, Phase::Review | Phase::Publish)
+                    && (content.get("findings") != Some(&json!(request.findings))
+                        || content.get("critic_guidance") != Some(&json!(request.feedback))
+                        || (request.evidence_refs
+                            && (content.get("partial") != Some(&json!(request.partial))
+                                || content.get("gaps") != Some(&json!(request.gaps))
+                                || content.get("proposals") != Some(&json!(request.proposals))))))
             {
                 return Err(conflict());
             }
             Some(Draft {
                 id,
                 content,
-                digest: row.get("digest"),
+                digest,
                 test_only: row.get("test_only"),
             })
         } else {
+            if request.evidence_refs
+                && (matches!(request.phase, Phase::Edit | Phase::Assemble)
+                    || request.base_digest.is_some())
+            {
+                return Err(invalid());
+            }
             None
         };
-        let operation = if let Some(agent) = self.roles.for_phase(request.phase) {
+        let agent = if request.phase == Phase::Edit {
+            self.editor_role.clone()
+        } else {
+            self.roles.for_phase(request.phase)
+        };
+        if request.phase == Phase::Edit && agent.is_none() {
+            return Err(unavailable("editor role is not configured"));
+        }
+        let operation = if let Some(agent) = agent {
+            let mut expanded = request.clone();
+            if request.evidence_refs && !request.findings.is_empty() {
+                expanded.findings = Self::resolve_findings(&mut tx, run_id, request).await?;
+            }
             let legacy = OperationRequest {
                 run_id,
                 step_key: step_key.into(),
@@ -351,17 +478,37 @@ impl Service {
                 ))
                 .map_err(|_| invalid())?,
             };
+            let proposals = if request.evidence_refs
+                && request.phase == Phase::Draft
+                && draft.is_some()
+            {
+                Self::resolve_proposals(&mut tx, run_id, request, draft.as_ref().expect("checked"))
+                    .await?
+            } else {
+                Vec::new()
+            };
             let updated = OperationRequest {
                 run_id,
                 step_key: step_key.into(),
                 agent,
-                message: serde_json::to_string(&prompt_v2(
-                    request,
-                    draft.as_ref(),
-                    run.request.profile.fanout,
-                    &row.get::<String, _>("as_of_date"),
-                ))
-                .map_err(|_| invalid())?,
+                message: serde_json::to_string(&if request.evidence_refs {
+                    prompt_v3(
+                        &expanded,
+                        draft.as_ref(),
+                        run.request.profile.fanout,
+                        &row.get::<String, _>("as_of_date"),
+                        self.test_mode,
+                        &proposals,
+                    )?
+                } else {
+                    prompt_v2(
+                        request,
+                        draft.as_ref(),
+                        run.request.profile.fanout,
+                        &row.get::<String, _>("as_of_date"),
+                    )
+                })
+                .map_err(|_| evidence_context_limit())?,
             };
             let old_hash: Option<Vec<u8>> = sqlx::query_scalar(
                 "SELECT request_sha256 FROM agent_operations WHERE run_id=$1 AND step_key=$2",
@@ -376,8 +523,19 @@ impl Service {
                 Some(_) => return Err(conflict()),
                 None => updated,
             };
-            if operation.message.len() > 1024 * 1024 {
-                return Err(invalid());
+            let limit = if request.evidence_refs {
+                7 * 1024 * 1024
+            } else {
+                1024 * 1024
+            };
+            if operation.message.len() > limit
+                || (request.evidence_refs && !fits_model_context(&operation.message))
+            {
+                return Err(if request.evidence_refs {
+                    evidence_context_limit()
+                } else {
+                    invalid()
+                });
             }
             let id = Uuid::new_v4();
             // Fenced by the same runs row lock as cancellation. Every operation
@@ -391,6 +549,142 @@ impl Service {
         };
         tx.commit().await?;
         Ok((run, draft, operation, None))
+    }
+    async fn resolve_findings(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        run_id: Uuid,
+        request: &PhaseRequest,
+    ) -> Result<Vec<String>> {
+        let mut result = Vec::with_capacity(request.findings.len());
+        let mut seen = std::collections::HashSet::new();
+        let mut bytes = 0usize;
+        for token in &request.findings {
+            let id = token
+                .strip_prefix("finding:")
+                .and_then(|s| Uuid::parse_str(s).ok())
+                .ok_or_else(conflict)?;
+            if !seen.insert(id) {
+                return Err(conflict());
+            }
+            let row = sqlx::query("SELECT f.finding FROM research_findings f JOIN agent_operations o ON o.id=f.operation_id WHERE f.operation_id=$1 AND f.run_id=$2 AND f.revision=$3 AND f.cycle <= $4 AND o.status='completed' AND EXISTS(SELECT 1 FROM research_phase_receipts r WHERE r.run_id=f.run_id AND r.request->>'phase'='research' AND r.request->'brief'=$5 AND r.response->>'finding'=$6)")
+                .bind(id).bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).bind(json!(request.brief)).bind(token).fetch_optional(&mut **tx).await?.ok_or_else(conflict)?;
+            let value: Value = row.get("finding");
+            let finding = match value {
+                Value::String(text) => text,
+                other => other.to_string(),
+            };
+            bytes = bytes
+                .checked_add(finding.len())
+                .ok_or_else(evidence_context_limit)?;
+            if bytes > 7 * 1024 * 1024 {
+                return Err(evidence_context_limit());
+            }
+            result.push(finding);
+        }
+        Ok(result)
+    }
+    async fn resolve_proposals(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        run_id: Uuid,
+        request: &PhaseRequest,
+        base: &Draft,
+    ) -> Result<Vec<Value>> {
+        let mut results = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let context =
+            json!({"findings":request.findings,"partial":request.partial,"gaps":request.gaps});
+        for token in &request.proposals {
+            let id = Uuid::parse_str(token).map_err(|_| conflict())?;
+            if !seen.insert(id) {
+                return Err(conflict());
+            }
+            let row=sqlx::query("SELECT p.task,p.patches FROM research_edit_proposals p JOIN agent_operations o ON o.id=p.operation_id WHERE p.id=$1 AND p.run_id=$2 AND p.revision=$3 AND p.cycle=$4 AND p.base_draft_id=$5 AND p.base_digest=$6 AND p.context=$7 AND o.status='completed' AND EXISTS(SELECT 1 FROM research_phase_receipts r WHERE r.run_id=p.run_id AND r.request->>'phase'='edit' AND r.request->'brief'=$8 AND r.response->>'proposal_id'=$9)")
+                .bind(id).bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).bind(base.id).bind(&base.digest).bind(&context).bind(json!(request.brief)).bind(token).fetch_optional(&mut **tx).await?.ok_or_else(conflict)?;
+            results.push(json!({"id":id,"task":row.get::<String,_>("task"),"patches":row.get::<Value,_>("patches")}));
+        }
+        let plan: Option<Value> = sqlx::query_scalar("SELECT response FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='plan' AND request->'brief'=$2 AND (request->>'cycle')::int=$3 AND response IS NOT NULL ORDER BY created_at,idempotency_key LIMIT 1")
+            .bind(run_id).bind(json!(request.brief)).bind(request.cycle as i32).fetch_optional(&mut **tx).await?.flatten();
+        let expected = plan
+            .as_ref()
+            .and_then(|v| v.get("edit_tasks"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let mut remaining = std::collections::HashMap::<String, usize>::new();
+        for item in expected {
+            let task = item.as_str().ok_or_else(conflict)?.to_owned();
+            *remaining.entry(task).or_default() += 1;
+        }
+        for item in &results {
+            let task = item
+                .get("task")
+                .and_then(Value::as_str)
+                .ok_or_else(conflict)?;
+            let count = remaining.get_mut(task).ok_or_else(conflict)?;
+            if *count == 0 {
+                return Err(conflict());
+            }
+            *count -= 1;
+        }
+        let failures=sqlx::query("SELECT task FROM research_edit_failures WHERE run_id=$1 AND revision=$2 AND cycle=$3 AND base_draft_id=$4 ORDER BY operation_id")
+            .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).bind(base.id).fetch_all(&mut **tx).await?;
+        for row in failures {
+            let task: String = row.get("task");
+            if let Some(count) = remaining.get_mut(&task) {
+                if *count > 0 && request.feedback.iter().any(|entry| entry.contains(&task)) {
+                    *count -= 1;
+                }
+            }
+        }
+        if remaining.values().any(|count| *count > 0) {
+            return Err(ServiceError(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid agent output",
+            ));
+        }
+        Ok(results)
+    }
+    async fn record_edit_failure(
+        &self,
+        run_id: Uuid,
+        request: &PhaseRequest,
+        operation: &OperationRequest,
+        code: &str,
+    ) -> Result<()> {
+        let mut tx = self.db.begin().await?;
+        let row = sqlx::query("SELECT state FROM runs WHERE id=$1 FOR UPDATE")
+            .bind(run_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        let run: Run = serde_json::from_value(row.get("state"))
+            .map_err(|_| unavailable("invalid stored run"))?;
+        let cancelled: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM research_cancellations WHERE run_id=$1)",
+        )
+        .bind(run_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if cancelled || run.status != Status::Running || !same_brief(&run, request) {
+            return Err(conflict());
+        }
+        let base = Uuid::parse_str(request.draft_id.as_deref().ok_or_else(invalid)?)
+            .map_err(|_| invalid())?;
+        let id:Uuid=sqlx::query_scalar("SELECT id FROM agent_operations WHERE run_id=$1 AND step_key=$2 AND status IN ('completed','failed','cancelled')").bind(run_id).bind(&operation.step_key).fetch_optional(&mut *tx).await?.ok_or_else(conflict)?;
+        let task = request.task.as_deref().ok_or_else(invalid)?;
+        sqlx::query("INSERT INTO research_edit_failures(operation_id,run_id,revision,cycle,base_draft_id,task,code) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING")
+            .bind(id).bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).bind(base).bind(task).bind(code).execute(&mut *tx).await?;
+        let saved=sqlx::query("SELECT run_id,revision,cycle,base_draft_id,task,code FROM research_edit_failures WHERE operation_id=$1").bind(id).fetch_one(&mut *tx).await?;
+        if saved.get::<Uuid, _>("run_id") != run_id
+            || saved.get::<i64, _>("revision") != request.brief.revision as i64
+            || saved.get::<i16, _>("cycle") != request.cycle as i16
+            || saved.get::<Uuid, _>("base_draft_id") != base
+            || saved.get::<String, _>("task") != task
+            || saved.get::<String, _>("code") != code
+        {
+            return Err(conflict());
+        }
+        tx.commit().await?;
+        Ok(())
     }
     async fn finish_operation(&self, request: &OperationRequest) -> Result<a2a::Task> {
         let deadline = Instant::now() + Duration::from_secs(18);
@@ -441,7 +735,14 @@ impl Service {
             return Err(invalid_output());
         }
         let text = task_text(task).map_err(|_| invalid_output())?;
-        if text.len() > 65536 || !(text.contains("https://") || text.contains("http://")) {
+        if text.len()
+            > if request.evidence_refs {
+                2 * 1024 * 1024
+            } else {
+                65536
+            }
+            || !(text.contains("https://") || text.contains("http://"))
+        {
             return Err(invalid_output());
         }
         // Only repair text with explicit, parseable qualifications; otherwise we
@@ -456,16 +757,32 @@ impl Service {
             .get("finding")
             .and_then(Value::as_str)
             .ok_or_else(invalid_output)?;
+        let mut repair_prompt = json!({
+            "version":1,
+            "output_contract":{"finding":"exact original finding","sources":[{"url":"exact original URL","title":"exact original title"}],"limitations":["exact original limitations"]},
+            "output_limits":{"sources_max":8,"title_bytes_max":512,"url_bytes_max":2048,"finding_bytes_max":16384,"limitations_max":8,"limitation_bytes_max":4096},
+            "instruction":"Reformat only the supplied artifact into a single JSON object with finding, sources (url and title), and limitations. Do not use tools, look up sources, add facts, change URLs, or invent text. Every output string must appear verbatim in the supplied artifact. Preserve qualifications. If impossible, return {\"unrepairable\":true}.",
+            "original_artifact":text,
+        });
+        if request.evidence_refs {
+            repair_prompt["version"] = json!(2);
+            repair_prompt["output_limits"] = json!({"title_bytes_max":512,"url_bytes_max":2048,"finding_bytes_max":131072,"limitation_bytes_max":4096});
+            repair_prompt["instruction"] = json!(
+                "Reformat only the supplied artifact. Preserve every source, exact URL/title, finding, and all qualifications without adding facts or omitting sources. Do not use tools. If impossible return {\"unrepairable\":true}."
+            );
+        }
         let repair = OperationRequest {
-            run_id, step_key: format!("{}-repair-1", original.step_key), agent: role,
-            message: serde_json::to_string(&json!({
-                "version":1,
-                "output_contract":{"finding":"exact original finding","sources":[{"url":"exact original URL","title":"exact original title"}],"limitations":["exact original limitations"]},
-                "output_limits":{"sources_max":8,"title_bytes_max":512,"url_bytes_max":2048,"finding_bytes_max":16384,"limitations_max":8,"limitation_bytes_max":4096},
-                "instruction":"Reformat only the supplied artifact into a single JSON object with finding, sources (url and title), and limitations. Do not use tools, look up sources, add facts, change URLs, or invent text. Every output string must appear verbatim in the supplied artifact. Preserve qualifications. If impossible, return {\"unrepairable\":true}.",
-                "original_artifact":text,
-            })).map_err(|_| invalid_output())?,
+            run_id,
+            step_key: format!("{}-repair-1", original.step_key),
+            agent: role,
+            message: serde_json::to_string(&repair_prompt).map_err(|_| invalid_output())?,
         };
+        if request.evidence_refs
+            && (repair.message.len() > agent_kagent::MAX_AGENT_MESSAGE_BYTES
+                || !fits_model_context(&repair.message))
+        {
+            return Err(evidence_context_limit());
+        }
         // Fence creation against commands and cancellation, just like original operations.
         let mut tx = self.db.begin().await?;
         let row = sqlx::query("SELECT state FROM runs WHERE id=$1 FOR UPDATE")
@@ -482,6 +799,13 @@ impl Service {
         .await?;
         if cancelled || current.status != Status::Running || !same_brief(&current, request) {
             return Err(conflict());
+        }
+        if request.evidence_refs {
+            let fenced: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_finalizations WHERE run_id=$1 AND revision=$2 AND cycle=$3)")
+                .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).fetch_one(&mut *tx).await?;
+            if fenced {
+                return Err(conflict());
+            }
         }
         let id = Uuid::new_v4();
         sqlx::query("INSERT INTO agent_operations(id,run_id,step_key,session_request_id,message_id,status,agent_namespace,agent_name,request_sha256,instruction_revision) VALUES($1,$2,$3,$4,$5,'prepared',$6,$7,$8,$9) ON CONFLICT(run_id,step_key) DO NOTHING")
@@ -508,11 +832,8 @@ impl Service {
             .get("sources")
             .and_then(Value::as_array)
             .ok_or_else(invalid_output)?;
-        if !repaired_sources.iter().all(|source| {
-            original_sources.iter().any(|prior| {
-                source.get("title") == prior.get("title") && source.get("url") == prior.get("url")
-            })
-        }) || value.get("finding").and_then(Value::as_str) != Some(original_finding)
+        if !repair_sources_preserved(original_sources, repaired_sources, request.evidence_refs)
+            || value.get("finding").and_then(Value::as_str) != Some(original_finding)
             || !original_limits
                 .iter()
                 .all(|prior| repaired_limits.iter().any(|after| after.contains(prior)))
@@ -546,19 +867,64 @@ impl Service {
         operation: OperationRequest,
         task: &a2a::Task,
     ) -> Result<PhaseResponse> {
-        let value = task_json(task)?;
+        let value = match task_json(task) {
+            Err(ServiceError(StatusCode::BAD_GATEWAY, "phase artifact too large"))
+                if request.evidence_refs =>
+            {
+                return Err(evidence_context_limit());
+            }
+            other => other?,
+        };
         let mut response = PhaseResponse::default();
         match request.phase {
             Phase::Plan => {
                 let tasks = strings(value.get("tasks"))
                     .ok_or(ServiceError(StatusCode::BAD_GATEWAY, "invalid plan result"))?;
-                if tasks.is_empty() || tasks.len() > run.request.profile.fanout as usize {
+                let edits = if request.evidence_refs {
+                    match value.get("edit_tasks") {
+                        Some(v) => strings(Some(v))
+                            .ok_or(ServiceError(StatusCode::BAD_GATEWAY, "invalid edit plan"))?,
+                        None => Vec::new(),
+                    }
+                } else {
+                    Vec::new()
+                };
+                let rewrite = if request.evidence_refs {
+                    match value.get("rewrite_required") {
+                        Some(v) => v.as_bool().ok_or(ServiceError(
+                            StatusCode::BAD_GATEWAY,
+                            "invalid rewrite decision",
+                        ))?,
+                        None => false,
+                    }
+                } else {
+                    false
+                };
+                let limit = if request.evidence_refs {
+                    request.max_tasks.unwrap_or(56)
+                } else {
+                    run.request.profile.fanout
+                } as usize;
+                if tasks.len() + edits.len() > limit
+                    || (tasks.is_empty() && (!request.evidence_refs || draft.is_none()))
+                    || (draft.is_none() && (!edits.is_empty() || rewrite))
+                {
                     return Err(ServiceError(
                         StatusCode::BAD_GATEWAY,
-                        "plan exceeds profile fanout",
+                        "invalid plan task count",
                     ));
                 }
+                if request.evidence_refs
+                    && tasks
+                        .iter()
+                        .chain(edits.iter())
+                        .any(|task| task.len() > 512 || task.chars().any(char::is_control))
+                {
+                    return Err(evidence_context_limit());
+                }
                 response.tasks = tasks;
+                response.edit_tasks = edits;
+                response.rewrite_required = rewrite;
             }
             Phase::Research => {
                 response.finding = Some(if self.test_mode {
@@ -569,21 +935,119 @@ impl Service {
                         .operation_id(run_id, &operation.step_key)
                         .await?
                         .ok_or_else(invalid)?;
-                    let mut finding: Value =
-                        serde_json::from_str(&sourced_finding(&value)?).map_err(|_| invalid())?;
+                    let mut finding: Value = serde_json::from_str(&sourced_finding_with_limits(
+                        &value,
+                        request.evidence_refs,
+                    )?)
+                    .map_err(|_| invalid())?;
                     finding["source_operation_id"] = json!(operation_id);
                     finding.to_string()
                 });
             }
+            Phase::Edit => {
+                if !request.evidence_refs {
+                    return Err(invalid());
+                }
+                let base = draft.as_ref().ok_or_else(invalid)?;
+                if value.get("draft_id").and_then(Value::as_str)
+                    != Some(base.id.to_string().as_str())
+                    || value.get("draft_digest").and_then(Value::as_str)
+                        != Some(base.digest.as_str())
+                {
+                    return Err(ServiceError(
+                        StatusCode::BAD_GATEWAY,
+                        "editor base mismatch",
+                    ));
+                }
+                let patches =
+                    value
+                        .get("patches")
+                        .and_then(Value::as_array)
+                        .ok_or(ServiceError(
+                            StatusCode::BAD_GATEWAY,
+                            "editor patches missing",
+                        ))?;
+                if patches.is_empty()
+                    || patches.len() > 56
+                    || patches.iter().any(|patch| {
+                        patch
+                            .get("before")
+                            .and_then(Value::as_str)
+                            .is_none_or(|v| v.is_empty() || v.len() > 131072)
+                            || patch
+                                .get("after")
+                                .and_then(Value::as_str)
+                                .is_none_or(|v| v.len() > 131072)
+                    })
+                {
+                    return Err(ServiceError(
+                        StatusCode::BAD_GATEWAY,
+                        "invalid editor patch",
+                    ));
+                }
+                if serde_json::to_vec(patches).map_err(|_| invalid())?.len() > 1024 * 1024 {
+                    return Err(evidence_context_limit());
+                }
+                let operation_id = self
+                    .executor
+                    .operation_id(run_id, &operation.step_key)
+                    .await?
+                    .ok_or_else(invalid)?;
+                let id = Uuid::new_v5(
+                    &Uuid::NAMESPACE_OID,
+                    format!("proposal-{operation_id}").as_bytes(),
+                );
+                let task = request.task.as_deref().ok_or_else(invalid)?;
+                let context = json!({"findings":request.findings,"partial":request.partial,"gaps":request.gaps});
+                let mut tx = self.db.begin().await?;
+                let row = sqlx::query("SELECT state FROM runs WHERE id=$1 FOR UPDATE")
+                    .bind(run_id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+                let current: Run = serde_json::from_value(row.get("state"))
+                    .map_err(|_| unavailable("invalid stored run"))?;
+                let cancelled: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM research_cancellations WHERE run_id=$1)",
+                )
+                .bind(run_id)
+                .fetch_one(&mut *tx)
+                .await?;
+                if cancelled || current.status != Status::Running || !same_brief(&current, request)
+                {
+                    return Err(conflict());
+                }
+                sqlx::query("INSERT INTO research_edit_proposals(id,operation_id,run_id,revision,cycle,base_draft_id,base_digest,task,context,patches) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING")
+                    .bind(id).bind(operation_id).bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).bind(base.id).bind(&base.digest).bind(task).bind(&context).bind(json!(patches)).execute(&mut *tx).await?;
+                let saved=sqlx::query("SELECT run_id,revision,cycle,base_draft_id,base_digest,task,context,patches FROM research_edit_proposals WHERE id=$1").bind(id).fetch_one(&mut *tx).await?;
+                if saved.get::<Uuid, _>("run_id") != run_id
+                    || saved.get::<i64, _>("revision") != request.brief.revision as i64
+                    || saved.get::<i16, _>("cycle") != request.cycle as i16
+                    || saved.get::<Uuid, _>("base_draft_id") != base.id
+                    || saved.get::<String, _>("base_digest") != base.digest
+                    || saved.get::<String, _>("task") != task
+                    || saved.get::<Value, _>("context") != context
+                    || saved.get::<Value, _>("patches") != json!(patches)
+                {
+                    return Err(conflict());
+                }
+                tx.commit().await?;
+                response.proposal_id = Some(id.to_string());
+            }
             Phase::Draft => {
-                let model_markdown = nonempty_text(value.get("markdown"))?;
-                let markdown = if self.test_mode {
-                    model_markdown
+                let model_body = nonempty_text(value.get("markdown"))?;
+                let findings = if request.evidence_refs {
+                    let mut tx = self.db.begin().await?;
+                    let result = Self::resolve_findings(&mut tx, run_id, request).await?;
+                    tx.commit().await?;
+                    result
                 } else {
-                    self.validate_finding_receipts(run_id, request).await?;
-                    qualify_report(&model_markdown, &request.findings)?
+                    request.findings.clone()
                 };
-                let evidence = serde_json::to_vec(&request.findings).map_err(|_| invalid())?;
+                if !self.test_mode {
+                    self.validate_finding_receipts(run_id, request).await?;
+                }
+                let markdown = render_draft(&model_body, &findings, request, self.test_mode)?;
+                let evidence = digest_evidence(request)?;
                 let digest = run.review_digest(markdown.as_bytes(), &evidence);
                 let operation_id = self
                     .executor
@@ -594,7 +1058,15 @@ impl Service {
                     &Uuid::NAMESPACE_OID,
                     format!("draft-{operation_id}").as_bytes(),
                 );
-                let content = json!({"markdown":markdown,"brief":request.brief,"findings":request.findings,"critic_guidance":request.feedback,"brief_hash":brief_hash(request),"source_operation_id":operation_id,"qualification":if self.test_mode {"test-only; source evidence not semantically validated"} else {"model-generated; source references not independently verified; reviewer approval is not factual verification"}});
+                let mut content = json!({"markdown":markdown,"brief":request.brief,"findings":request.findings,"critic_guidance":request.feedback,"brief_hash":brief_hash(request),"source_operation_id":operation_id,"qualification":if self.test_mode {"test-only; source evidence not semantically validated"} else {"model-generated; source references not independently verified; reviewer approval is not factual verification"}});
+                if request.evidence_refs {
+                    content["model_body"] = json!(model_body);
+                    content["partial"] = json!(request.partial);
+                    content["gaps"] = json!(request.gaps);
+                    content["proposals"] = json!(request.proposals);
+                    content["base_draft_id"] = json!(request.draft_id);
+                    content["base_digest"] = json!(request.base_digest);
+                }
                 sqlx::query("INSERT INTO research_artifacts(id,run_id,revision,kind,content,digest,test_only) VALUES($1,$2,$3,'draft',$4,$5,$6) ON CONFLICT DO NOTHING")
                     .bind(id).bind(run_id).bind(request.brief.revision as i64).bind(&content).bind(&digest).bind(self.test_mode).execute(&self.db).await?;
                 let row = sqlx::query("SELECT digest,content FROM research_artifacts WHERE id=$1")
@@ -607,6 +1079,9 @@ impl Service {
                     return Err(conflict());
                 }
                 response.draft_id = Some(id.to_string());
+                if request.evidence_refs {
+                    response.draft_digest = Some(digest);
+                }
             }
             Phase::Review => {
                 let draft = draft.ok_or_else(invalid)?;
@@ -660,6 +1135,13 @@ impl Service {
     /// Bind every source-bearing finding to a completed, immutable research
     /// response for this exact run and ordered brief, not a caller-supplied string.
     async fn validate_finding_receipts(&self, run_id: Uuid, request: &PhaseRequest) -> Result<()> {
+        if request.evidence_refs {
+            let mut tx = self.db.begin().await?;
+            let resolved = Self::resolve_findings(&mut tx, run_id, request).await?;
+            validate_source_findings_with_limits(&resolved, true)?;
+            tx.commit().await?;
+            return Ok(());
+        }
         validate_source_findings(&request.findings)?;
         for finding in &request.findings {
             let value: Value = serde_json::from_str(finding).map_err(|_| invalid())?;
@@ -683,7 +1165,8 @@ impl Service {
         request: &PhaseRequest,
         payload: &Value,
         response: &PhaseResponse,
-    ) -> Result<()> {
+        harvesting: bool,
+    ) -> Result<PhaseResponse> {
         let mut tx = self.db.begin().await?;
         let state: Value = sqlx::query_scalar("SELECT state FROM runs WHERE id=$1 FOR UPDATE")
             .bind(run_id)
@@ -696,7 +1179,64 @@ impl Service {
         {
             return Err(conflict());
         }
-        let encoded = json!(response);
+        if request.evidence_refs && request.phase != Phase::Cancel {
+            let cancelled: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM research_cancellations WHERE run_id=$1)",
+            )
+            .bind(run_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if cancelled {
+                return Err(conflict());
+            }
+        }
+        if request.evidence_refs && request.phase == Phase::Plan {
+            let fenced: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_finalizations WHERE run_id=$1 AND revision=$2 AND cycle=$3)")
+                .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).fetch_one(&mut *tx).await?;
+            if fenced {
+                return Err(conflict());
+            }
+        }
+        let mut persisted = response.clone();
+        if request.evidence_refs && request.phase == Phase::Research {
+            let fenced: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_finalizations WHERE run_id=$1 AND revision=$2 AND cycle=$3)")
+                .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).fetch_one(&mut *tx).await?;
+            if fenced {
+                if !harvesting {
+                    return Err(conflict());
+                }
+                let frozen: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_finalization_manifests WHERE run_id=$1 AND revision=$2 AND cycle=$3)")
+                    .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).fetch_one(&mut *tx).await?;
+                if frozen {
+                    return Err(conflict());
+                }
+            } else if harvesting {
+                return Err(conflict());
+            }
+            let step_key = format!("phase-{:x}", Sha256::digest(key.as_bytes()));
+            let operation_id: Uuid = sqlx::query_scalar("SELECT id FROM agent_operations WHERE run_id=$1 AND step_key=$2 AND instruction_revision=$3 AND status='completed'")
+                .bind(run_id).bind(step_key).bind(request.brief.revision as i64).fetch_optional(&mut *tx).await?.ok_or_else(conflict)?;
+            let raw = response.finding.as_deref().ok_or_else(invalid)?;
+            let finding: Value = if self.test_mode {
+                json!(raw)
+            } else {
+                serde_json::from_str(raw).map_err(|_| invalid())?
+            };
+            let task = request.task.as_deref().ok_or_else(invalid)?;
+            sqlx::query("INSERT INTO research_findings(operation_id,run_id,revision,cycle,task,finding) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING")
+                .bind(operation_id).bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).bind(task).bind(&finding).execute(&mut *tx).await?;
+            let saved = sqlx::query("SELECT run_id,revision,cycle,task,finding FROM research_findings WHERE operation_id=$1").bind(operation_id).fetch_one(&mut *tx).await?;
+            if saved.get::<Uuid, _>("run_id") != run_id
+                || saved.get::<i64, _>("revision") != request.brief.revision as i64
+                || saved.get::<i16, _>("cycle") != request.cycle as i16
+                || saved.get::<String, _>("task") != task
+                || saved.get::<Value, _>("finding") != finding
+            {
+                return Err(conflict());
+            }
+            persisted.finding = Some(format!("finding:{operation_id}"));
+        }
+        let encoded = json!(persisted);
         sqlx::query("UPDATE research_phase_receipts SET response=$4 WHERE run_id=$1 AND idempotency_key=$2 AND request=$3 AND response IS NULL")
             .bind(run_id).bind(key).bind(payload).bind(&encoded).execute(&mut *tx).await?;
         let saved: Value = sqlx::query_scalar(
@@ -710,7 +1250,7 @@ impl Service {
             return Err(conflict());
         }
         tx.commit().await?;
-        Ok(())
+        Ok(persisted)
     }
     /// Reconcile abandoned HTTP work without sending it again. Old prepared
     /// claims are cancelled; dispatched work is observed until truly terminal.
@@ -748,6 +1288,216 @@ impl Service {
         }
         Ok(count)
     }
+    /// Recover successful remote results that completed before the fence but
+    /// whose activity response had not yet been committed. Never spawn repair.
+    async fn harvest_completed(&self, run_id: Uuid, finalizing: &PhaseRequest) -> Result<()> {
+        let state: Value = sqlx::query_scalar("SELECT state FROM runs WHERE id=$1")
+            .bind(run_id)
+            .fetch_one(&self.db)
+            .await?;
+        let run: Run =
+            serde_json::from_value(state).map_err(|_| unavailable("invalid stored run"))?;
+        if run.status != Status::Running || !same_brief(&run, finalizing) {
+            return Err(conflict());
+        }
+        let receipts = sqlx::query("SELECT idempotency_key,request FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='research' AND request->'brief'=$2 AND (request->>'cycle')::int=$3 AND response IS NULL ORDER BY idempotency_key LIMIT 57")
+            .bind(run_id).bind(json!(finalizing.brief)).bind(finalizing.cycle as i32).fetch_all(&self.db).await?;
+        if receipts.len() > 56 {
+            return Err(evidence_context_limit());
+        }
+        for receipt in receipts {
+            let key: String = receipt.get("idempotency_key");
+            let payload: Value = receipt.get("request");
+            let original: PhaseRequest = serde_json::from_value(payload.clone())
+                .map_err(|_| unavailable("invalid stored receipt"))?;
+            if !original.evidence_refs {
+                continue;
+            }
+            let step_key = format!("phase-{:x}", Sha256::digest(key.as_bytes()));
+            let row=sqlx::query("SELECT id,agent_namespace,agent_name FROM agent_operations WHERE run_id=$1 AND step_key=$2 AND status='completed'").bind(run_id).bind(&step_key).fetch_optional(&self.db).await?;
+            let Some(row) = row else {
+                continue;
+            };
+            let id: Uuid = row.get("id");
+            let agent = session::ResourceReference {
+                namespace: row.get("agent_namespace"),
+                name: row.get("agent_name"),
+            };
+            if agent != self.roles.research {
+                return Err(conflict());
+            }
+            let task = self
+                .executor
+                .completed_task(id, &agent)
+                .await?
+                .ok_or_else(|| unavailable("completed artifact unavailable"))?;
+            let operation = OperationRequest {
+                run_id,
+                step_key,
+                agent,
+                message: String::new(),
+            };
+            match self
+                .interpret(run_id, &run, &original, None, operation, &task)
+                .await
+            {
+                Ok(response) => {
+                    self.store_response(run_id, &key, &original, &payload, &response, true)
+                        .await?;
+                }
+                Err(ServiceError(StatusCode::BAD_GATEWAY, _))
+                | Err(ServiceError(StatusCode::UNPROCESSABLE_ENTITY, "invalid agent output")) => (),
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+    /// Freeze this cycle before observing/cancelling work; no global tombstone is
+    /// created, so accepted evidence can still be reviewed and published.
+    async fn finalize(&self, run_id: Uuid, request: &PhaseRequest) -> Result<PhaseResponse> {
+        if !request.evidence_refs || request.cycle == 0 {
+            return Err(invalid());
+        }
+        let mut tx = self.db.begin().await?;
+        let row = sqlx::query("SELECT state FROM runs WHERE id=$1 FOR UPDATE")
+            .bind(run_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        let run: Run = serde_json::from_value(row.get("state"))
+            .map_err(|_| unavailable("invalid stored run"))?;
+        let cancelled: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM research_cancellations WHERE run_id=$1)",
+        )
+        .bind(run_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if cancelled || run.status != Status::Running || !same_brief(&run, request) {
+            return Err(conflict());
+        }
+        let existing: Option<Value> = sqlx::query_scalar("SELECT response FROM research_finalization_manifests WHERE run_id=$1 AND revision=$2 AND cycle=$3")
+            .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).fetch_optional(&mut *tx).await?;
+        if let Some(value) = existing {
+            let response = serde_json::from_value(value)
+                .map_err(|_| unavailable("invalid finalization manifest"))?;
+            tx.commit().await?;
+            return Ok(response);
+        }
+        sqlx::query("INSERT INTO research_finalizations(run_id,revision,cycle) VALUES($1,$2,$3) ON CONFLICT DO NOTHING")
+            .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).execute(&mut *tx).await?;
+        let mut role_names = vec![
+            self.roles.plan.name.clone(),
+            self.roles.research.name.clone(),
+        ];
+        if let Some(role) = &self.repair_role {
+            role_names.push(role.name.clone());
+        }
+        let rows = sqlx::query("SELECT id,agent_namespace,agent_name FROM agent_operations WHERE run_id=$1 AND (instruction_revision IS NULL OR instruction_revision <= $2) AND agent_namespace=$3 AND agent_name=ANY($4) AND status NOT IN ('completed','cancelled','failed')")
+            .bind(run_id).bind(request.brief.revision as i64).bind(&self.roles.research.namespace).bind(&role_names).fetch_all(&mut *tx).await?;
+        tx.commit().await?;
+        let mut terminal = true;
+        for row in rows {
+            let id: Uuid = row.get("id");
+            let agent = session::ResourceReference {
+                namespace: row.get("agent_namespace"),
+                name: row.get("agent_name"),
+            };
+            let progress = self.executor.cancel(id, &agent).await?;
+            if !matches!(
+                progress,
+                Progress::Completed | Progress::Failed | Progress::Cancelled
+            ) {
+                let progress = self.executor.observe(id, &agent).await?;
+                if !matches!(
+                    progress,
+                    Progress::Completed | Progress::Failed | Progress::Cancelled
+                ) {
+                    terminal = false;
+                }
+            }
+        }
+        if !terminal {
+            return Err(unavailable("finalization waiting for remote termination"));
+        }
+        self.harvest_completed(run_id, request).await?;
+        let mut tx = self.db.begin().await?;
+        let row = sqlx::query("SELECT state FROM runs WHERE id=$1 FOR UPDATE")
+            .bind(run_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        let run: Run = serde_json::from_value(row.get("state"))
+            .map_err(|_| unavailable("invalid stored run"))?;
+        let cancelled: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM research_cancellations WHERE run_id=$1)",
+        )
+        .bind(run_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if cancelled || run.status != Status::Running || !same_brief(&run, request) {
+            return Err(conflict());
+        }
+        let pending: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_operations WHERE run_id=$1 AND (instruction_revision IS NULL OR instruction_revision <= $2) AND agent_namespace=$3 AND agent_name=ANY($4) AND status NOT IN ('completed','cancelled','failed'))")
+            .bind(run_id).bind(request.brief.revision as i64).bind(&self.roles.research.namespace).bind(&role_names).fetch_one(&mut *tx).await?;
+        if pending {
+            return Err(unavailable("finalization waiting for remote termination"));
+        }
+        let records = sqlx::query("SELECT operation_id,cycle,task FROM research_findings WHERE run_id=$1 AND revision=$2 AND cycle <= $3 ORDER BY cycle,created_at,operation_id")
+            .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).fetch_all(&mut *tx).await?;
+        let mut findings = Vec::with_capacity(records.len());
+        let mut completed = std::collections::HashMap::<(i16, String), usize>::new();
+        for row in records {
+            findings.push(format!("finding:{}", row.get::<Uuid, _>("operation_id")));
+            *completed
+                .entry((row.get("cycle"), row.get("task")))
+                .or_default() += 1;
+        }
+        if findings.len() > 168 {
+            return Err(evidence_context_limit());
+        }
+        let rows = sqlx::query("SELECT request,response FROM research_phase_receipts WHERE run_id=$1 AND request->'brief'=$2 AND request->>'phase'='plan' AND (request->>'cycle')::int <= $3 ORDER BY (request->>'cycle')::int,idempotency_key")
+            .bind(run_id).bind(json!(request.brief)).bind(request.cycle as i32).fetch_all(&mut *tx).await?;
+        let mut plans = std::collections::BTreeMap::<u8, Vec<String>>::new();
+        for row in rows {
+            let payload: Value = row.get("request");
+            let cycle = payload.get("cycle").and_then(Value::as_u64).unwrap_or(0) as u8;
+            if let Some(value) = row.get::<Option<Value>, _>("response") {
+                if let Some(tasks) = strings(value.get("tasks")) {
+                    plans.entry(cycle).or_insert(tasks);
+                }
+            }
+        }
+        let mut gaps = Vec::new();
+        for cycle in 1..=request.cycle {
+            match plans.get(&cycle) {
+                Some(tasks) => {
+                    for task in tasks {
+                        let available = completed.entry((cycle as i16, task.clone())).or_default();
+                        if *available > 0 {
+                            *available -= 1;
+                        } else {
+                            gaps.push(format!("Cycle {cycle}: {task}"));
+                        }
+                    }
+                }
+                None if cycle == request.cycle && !request.feedback.is_empty() => gaps.push(format!("Cycle {cycle}: review follow-up was not researched before the available budget was reserved for finalization.")),
+                None => gaps.push(format!("Research plan for cycle {cycle} did not complete.")),
+            }
+        }
+        if gaps.len() > 168 || gaps.iter().any(|gap| gap.len() > 600) {
+            return Err(evidence_context_limit());
+        }
+        let response = PhaseResponse {
+            approved: true,
+            findings,
+            gaps,
+            ..Default::default()
+        };
+        sqlx::query("INSERT INTO research_finalization_manifests(run_id,revision,cycle,response) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING")
+            .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).bind(json!(response)).execute(&mut *tx).await?;
+        let saved: Value = sqlx::query_scalar("SELECT response FROM research_finalization_manifests WHERE run_id=$1 AND revision=$2 AND cycle=$3")
+            .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).fetch_one(&mut *tx).await?;
+        tx.commit().await?;
+        serde_json::from_value(saved).map_err(|_| unavailable("invalid finalization manifest"))
+    }
     async fn cancel_run(&self, run_id: Uuid) -> Result<PhaseResponse> {
         let rows = sqlx::query(
             "SELECT id,agent_namespace,agent_name FROM agent_operations WHERE run_id=$1",
@@ -781,6 +1531,69 @@ impl Service {
         }
         Ok(PhaseResponse {
             approved: true,
+            ..Default::default()
+        })
+    }
+    /// Assemble deterministic edits against the exact immutable model body.
+    async fn assemble(
+        &self,
+        run_id: Uuid,
+        key: &str,
+        request: &PhaseRequest,
+        base: Draft,
+    ) -> Result<PhaseResponse> {
+        if !request.evidence_refs || request.base_digest.as_deref() != Some(base.digest.as_str()) {
+            return Err(conflict());
+        }
+        let mut tx = self.db.begin().await?;
+        let row = sqlx::query("SELECT state FROM runs WHERE id=$1 FOR UPDATE")
+            .bind(run_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        let run: Run = serde_json::from_value(row.get("state"))
+            .map_err(|_| unavailable("invalid stored run"))?;
+        let cancelled: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM research_cancellations WHERE run_id=$1)",
+        )
+        .bind(run_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if cancelled || run.status != Status::Running || !same_brief(&run, request) {
+            return Err(conflict());
+        }
+        let proposals = Self::resolve_proposals(&mut tx, run_id, request, &base).await?;
+        let findings = Self::resolve_findings(&mut tx, run_id, request).await?;
+        let body = base
+            .content
+            .get("model_body")
+            .and_then(Value::as_str)
+            .ok_or_else(edit_conflict)?;
+        let revised = apply_edit_proposals(body, &proposals)?;
+        let markdown = render_draft(&revised, &findings, request, self.test_mode)?;
+        let evidence = digest_evidence(request)?;
+        let digest = run.review_digest(markdown.as_bytes(), &evidence);
+        let id = Uuid::new_v5(
+            &Uuid::NAMESPACE_OID,
+            format!("assemble-{run_id}-{key}").as_bytes(),
+        );
+        let content = json!({"markdown":markdown,"model_body":revised,"brief":request.brief,"findings":request.findings,"critic_guidance":request.feedback,"brief_hash":brief_hash(request),"partial":request.partial,"gaps":request.gaps,"proposals":request.proposals,"base_draft_id":base.id.to_string(),"base_digest":base.digest,"qualification":if self.test_mode {"test-only; source evidence not semantically validated"} else {"model-generated; source references not independently verified; reviewer approval is not factual verification"}});
+        sqlx::query("INSERT INTO research_artifacts(id,run_id,revision,kind,content,digest,test_only) VALUES($1,$2,$3,'draft',$4,$5,$6) ON CONFLICT DO NOTHING")
+            .bind(id).bind(run_id).bind(request.brief.revision as i64).bind(&content).bind(&digest).bind(self.test_mode).execute(&mut *tx).await?;
+        let saved =
+            sqlx::query("SELECT content,digest,test_only FROM research_artifacts WHERE id=$1")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if saved.get::<Value, _>("content") != content
+            || saved.get::<String, _>("digest") != digest
+            || saved.get::<bool, _>("test_only") != self.test_mode
+        {
+            return Err(conflict());
+        }
+        tx.commit().await?;
+        Ok(PhaseResponse {
+            draft_id: Some(id.to_string()),
+            draft_digest: Some(digest),
             ..Default::default()
         })
     }
@@ -832,6 +1645,10 @@ impl Service {
             || draft.content.get("brief") != Some(&json!(request.brief))
             || draft.content.get("findings") != Some(&json!(request.findings))
             || draft.content.get("critic_guidance") != Some(&json!(request.feedback))
+            || (request.evidence_refs
+                && (draft.content.get("partial") != Some(&json!(request.partial))
+                    || draft.content.get("gaps") != Some(&json!(request.gaps))
+                    || draft.content.get("proposals") != Some(&json!(request.proposals))))
         {
             return Err(conflict());
         }
@@ -846,14 +1663,24 @@ impl Service {
         }
         let artifact_id = Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("report-{id}").as_bytes());
         if !self.test_mode {
-            validate_source_findings(&request.findings)?;
+            if request.evidence_refs {
+                let resolved = Self::resolve_findings(&mut tx, run_id, request).await?;
+                validate_source_findings_with_limits(&resolved, true)?;
+            } else {
+                validate_source_findings(&request.findings)?;
+            }
         }
         let qualification = if self.test_mode {
             "TEST ARTIFACT: source evidence not semantically validated; not a production research report"
         } else {
             "MODEL-GENERATED: sources are model-reported and not independently verified; reviewer approval is not factual verification"
         };
-        let content = json!({"markdown":draft.content["markdown"],"brief":request.brief,"findings":request.findings,"critic_guidance":request.feedback,"approved_draft_id":id,"approved_digest":draft.digest,"qualification":qualification});
+        let mut content = json!({"markdown":draft.content["markdown"],"brief":request.brief,"findings":request.findings,"critic_guidance":request.feedback,"approved_draft_id":id,"approved_digest":draft.digest,"qualification":qualification});
+        if request.evidence_refs {
+            content["partial"] = json!(request.partial);
+            content["gaps"] = json!(request.gaps);
+            content["proposals"] = json!(request.proposals);
+        }
         sqlx::query("INSERT INTO research_artifacts(id,run_id,revision,kind,content,digest,test_only) VALUES($1,$2,$3,'report',$4,$5,$6)")
             .bind(artifact_id).bind(run_id).bind(request.brief.revision as i64).bind(content).bind(&draft.digest).bind(self.test_mode).execute(&mut *tx).await?;
         run.apply(Command::Approve {
@@ -882,6 +1709,47 @@ impl Service {
         sqlx::query("UPDATE research_phase_receipts SET response=$3 WHERE run_id=$1 AND idempotency_key=$2 AND response IS NULL").bind(run_id).bind(key).bind(json!(response)).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(response)
+    }
+}
+/// Reserve at least one MiB for model-request wrappers, system prompt, and
+/// metadata after JSON-encoding the already serialized agent message.
+fn fits_model_context(message: &str) -> bool {
+    serde_json::to_vec(message).is_ok_and(|wire| wire.len() <= 7 * 1024 * 1024)
+}
+fn digest_evidence(request: &PhaseRequest) -> Result<Vec<u8>> {
+    if request.evidence_refs {
+        serde_json::to_vec(&json!({"findings":request.findings,"partial":request.partial,"gaps":request.gaps,"proposals":request.proposals,"base_draft_id":request.draft_id,"base_digest":request.base_digest}))
+    } else { serde_json::to_vec(&request.findings) }.map_err(|_| invalid())
+}
+fn render_draft(
+    body: &str,
+    findings: &[String],
+    request: &PhaseRequest,
+    test_mode: bool,
+) -> Result<String> {
+    let text = if request.evidence_refs && request.partial {
+        if request.gaps.is_empty() {
+            format!(
+                "> **Partial report.** Research was finalized at the soft deadline; coverage may be incomplete.\n\n{body}"
+            )
+        } else {
+            format!(
+                "> **Partial report.** Research was finalized before all planned work completed. The following planned work remains incomplete:\n\n{}\n\n{body}",
+                request
+                    .gaps
+                    .iter()
+                    .map(|gap| format!("- {gap}"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            )
+        }
+    } else {
+        body.to_owned()
+    };
+    if test_mode {
+        Ok(text)
+    } else {
+        qualify_report_with_limits(&text, findings, request.evidence_refs)
     }
 }
 fn same_brief(run: &Run, request: &PhaseRequest) -> bool {
@@ -915,10 +1783,66 @@ fn nonempty_text(value: Option<&Value>) -> Result<String> {
         ))
 }
 /// Validate only structure and URL syntax; no network fetch or semantic check is claimed.
+/// Match each editor's exact text against the immutable body; ambiguous,
+/// stale or overlapping changes must go through the coherent writer fallback.
+fn apply_edit_proposals(body: &str, proposals: &[Value]) -> Result<String> {
+    let mut spans = Vec::<(usize, usize, String)>::new();
+    for proposal in proposals {
+        let patches = proposal
+            .get("patches")
+            .and_then(Value::as_array)
+            .ok_or_else(edit_conflict)?;
+        if patches.is_empty() || patches.len() > 56 {
+            return Err(edit_conflict());
+        }
+        for patch in patches {
+            let before = patch
+                .get("before")
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty() && v.len() <= 131072)
+                .ok_or_else(edit_conflict)?;
+            let after = patch
+                .get("after")
+                .and_then(Value::as_str)
+                .filter(|v| v.len() <= 131072)
+                .ok_or_else(edit_conflict)?;
+            let mut matches = body.match_indices(before);
+            let start = matches.next().map(|(i, _)| i).ok_or_else(edit_conflict)?;
+            if matches.next().is_some() {
+                return Err(edit_conflict());
+            }
+            spans.push((start, start + before.len(), after.to_owned()));
+        }
+    }
+    spans.sort_by_key(|span| span.0);
+    if spans.windows(2).any(|pair| pair[0].1 > pair[1].0) {
+        return Err(edit_conflict());
+    }
+    let mut output = String::new();
+    let mut cursor = 0;
+    for (start, end, after) in spans {
+        output.push_str(&body[cursor..start]);
+        output.push_str(&after);
+        cursor = end;
+    }
+    output.push_str(&body[cursor..]);
+    if output.len() > 1024 * 1024 {
+        return Err(evidence_context_limit());
+    }
+    Ok(output)
+}
+
 fn sourced_finding(value: &Value) -> Result<String> {
+    sourced_finding_with_limits(value, false)
+}
+fn sourced_finding_with_limits(value: &Value, extended: bool) -> Result<String> {
     let claim = nonempty_text(value.get("finding"))?;
-    if claim.len() > 16_384 {
-        return Err(ServiceError(StatusCode::BAD_GATEWAY, "finding too long"));
+    if claim.len() > if extended { 131_072 } else { 16_384 } {
+        return Err(if extended {
+            evidence_context_limit()
+        } else {
+            ServiceError(StatusCode::BAD_GATEWAY, "finding too long")
+        });
     }
     let sources = value
         .get("sources")
@@ -927,7 +1851,7 @@ fn sourced_finding(value: &Value) -> Result<String> {
             StatusCode::BAD_GATEWAY,
             "public sources required",
         ))?;
-    if sources.is_empty() || sources.len() > 8 {
+    if sources.is_empty() || (!extended && sources.len() > 8) {
         return Err(ServiceError(
             StatusCode::BAD_GATEWAY,
             "one to eight public sources required",
@@ -968,15 +1892,15 @@ fn sourced_finding(value: &Value) -> Result<String> {
         StatusCode::BAD_GATEWAY,
         "limitations array required",
     ))?;
-    if limitations.len() > 32 || limitations.iter().any(|s| s.len() > 4096) {
+    if (!extended && limitations.len() > 32) || limitations.iter().any(|s| s.len() > 4096) {
         return Err(ServiceError(
             StatusCode::BAD_GATEWAY,
             "limitations too long",
         ));
     }
     // Keep every qualification, combining rather than discarding overflow.
-    let limitations_normalized = limitations.len() > 8;
-    while limitations.len() > 8 {
+    let limitations_normalized = !extended && limitations.len() > 8;
+    while !extended && limitations.len() > 8 {
         let last = limitations.pop().expect("length checked");
         let prev = limitations.last_mut().expect("length checked");
         if prev.len() + 1 + last.len() > 4096 {
@@ -988,10 +1912,17 @@ fn sourced_finding(value: &Value) -> Result<String> {
         prev.push('\n');
         prev.push_str(&last);
     }
-    Ok(json!({"finding":claim,"sources":cleaned,"limitations":limitations,"limitations_normalized":limitations_normalized,"provenance":"model-reported; source content and claim support not independently verified"}).to_string())
+    let finding = json!({"finding":claim,"sources":cleaned,"limitations":limitations,"limitations_normalized":limitations_normalized,"provenance":"model-reported; source content and claim support not independently verified"}).to_string();
+    if extended && finding.len() > 1024 * 1024 {
+        return Err(evidence_context_limit());
+    }
+    Ok(finding)
 }
 fn validate_source_findings(findings: &[String]) -> Result<Vec<Value>> {
-    if findings.is_empty() || findings.len() > 84 {
+    validate_source_findings_with_limits(findings, false)
+}
+fn validate_source_findings_with_limits(findings: &[String], extended: bool) -> Result<Vec<Value>> {
+    if findings.is_empty() || findings.len() > if extended { 168 } else { 84 } {
         return Err(ServiceError(
             StatusCode::BAD_GATEWAY,
             "sourced findings required",
@@ -1002,13 +1933,24 @@ fn validate_source_findings(findings: &[String]) -> Result<Vec<Value>> {
         .map(|s| {
             let value: Value = serde_json::from_str(s)
                 .map_err(|_| ServiceError(StatusCode::BAD_GATEWAY, "invalid sourced finding"))?;
-            let canonical = sourced_finding(&value)?;
+            let canonical = if extended {
+                sourced_finding_with_limits(&value, true)?
+            } else {
+                sourced_finding(&value)?
+            };
             serde_json::from_str(&canonical).map_err(|_| invalid())
         })
         .collect()
 }
 fn qualify_report(markdown: &str, findings: &[String]) -> Result<String> {
-    let findings = validate_source_findings(findings)?;
+    qualify_report_with_limits(markdown, findings, false)
+}
+fn qualify_report_with_limits(
+    markdown: &str,
+    findings: &[String],
+    extended: bool,
+) -> Result<String> {
+    let findings = validate_source_findings_with_limits(findings, extended)?;
     let mut report = String::from(
         "> **Model-generated research.** The sources below were reported by the model and were not independently fetched or checked by this service. Reviewer approval does not verify factual accuracy.\n\n",
     );
@@ -1027,10 +1969,11 @@ fn qualify_report(markdown: &str, findings: &[String]) -> Result<String> {
         }
     }
     if report.len() > 1_048_576 {
-        return Err(ServiceError(
-            StatusCode::BAD_GATEWAY,
-            "qualified report too large",
-        ));
+        return Err(if extended {
+            evidence_context_limit()
+        } else {
+            ServiceError(StatusCode::BAD_GATEWAY, "qualified report too large")
+        });
     }
     Ok(report)
 }
@@ -1083,6 +2026,14 @@ fn task_json(task: &a2a::Task) -> Result<Value> {
     parse_agent_json(&task_text(task)?)
 }
 
+fn repair_sources_preserved(original: &[Value], repaired: &[Value], extended: bool) -> bool {
+    (!extended || original == repaired)
+        && repaired.iter().all(|source| {
+            original.iter().any(|prior| {
+                source.get("title") == prior.get("title") && source.get("url") == prior.get("url")
+            })
+        })
+}
 fn repair_is_literal(value: &Value, original: &str) -> bool {
     match value {
         Value::String(s) => {
@@ -1196,10 +2147,199 @@ fn prompt_v2(request: &PhaseRequest, draft: Option<&Draft>, fanout: u8, as_of_da
     value
 }
 
+fn prompt_v3(
+    request: &PhaseRequest,
+    draft: Option<&Draft>,
+    fanout: u8,
+    as_of_date: &str,
+    test_mode: bool,
+    proposals: &[Value],
+) -> Result<Value> {
+    let mut value = prompt_v2(request, draft, fanout, as_of_date);
+    value["prompt_version"] = json!(3);
+    value["partial"] = json!(request.partial);
+    value["gaps"] = json!(request.gaps);
+    value["edit_proposals"] = json!(proposals);
+    if let Some(base) = draft {
+        if matches!(request.phase, Phase::Plan | Phase::Edit | Phase::Draft) {
+            value["draft_body_markdown"] = base
+                .content
+                .get("model_body")
+                .cloned()
+                .unwrap_or_else(|| base.content["markdown"].clone());
+            if let Some(object) = value.as_object_mut() {
+                object.remove("draft_markdown");
+            }
+        }
+    }
+    value["output_limits"] = json!({"title_bytes_max":512,"url_bytes_max":2048,"finding_bytes_max":131072,"limitation_bytes_max":4096,"max_tasks":request.max_tasks.unwrap_or(56)});
+    if request.phase == Phase::Plan {
+        value["output_contract"]["max_tasks"] = json!(request.max_tasks.unwrap_or(56));
+        value["output_contract"]["edit_tasks"] = if draft.is_some() {
+            json!(["scoped edit task"])
+        } else {
+            json!([])
+        };
+        value["output_contract"]["rewrite_required"] = json!(false);
+        value["instruction"] = if draft.is_some() {
+            json!(
+                "Plan the review follow-up using the supplied draft body, findings and critic guidance. Choose any necessary research tasks and/or targeted edit tasks, with their combined count at most max_tasks. Use edit-only work when sufficient; request a coherent rewrite only when needed. Both task lists may be empty if no further change is required. Do not invent evidence."
+            )
+        } else {
+            json!(
+                "Plan the initial public research using the brief. Return one or more focused research tasks, with count at most max_tasks; return an empty edit_tasks list and rewrite_required=false because no draft exists yet. Do not claim sources were consulted or invent evidence."
+            )
+        };
+    }
+    if request.phase == Phase::Edit {
+        let base = draft.ok_or_else(invalid)?;
+        value["output_contract"] = json!({"draft_id":base.id.to_string(),"draft_digest":base.digest,"patches":[{"before":"exact unique text in draft_body_markdown","after":"replacement text"}]});
+        value["instruction"] = json!(
+            "Return JSON with the exact draft_id and draft_digest and scoped patches. Each nonempty before must occur exactly once in draft_body_markdown. Use only the supplied evidence and preserve uncertainty. Do not alter provenance wrappers or unrelated text."
+        );
+    }
+    if request.phase == Phase::Draft && draft.is_some() {
+        value["instruction"] = json!(
+            "Produce one coherent revised body using the exact existing draft body, all findings, all edit proposals, feedback and gaps. Preserve every qualification and source reference; do not silently omit proposed changes. Output only the answer body; the service regenerates the provenance and bibliography."
+        );
+    }
+    let research_context = if request.phase == Phase::Research {
+        " Use research_context for the current date and respect provider retry guidance."
+    } else {
+        ""
+    };
+    value["format_requirements"] = json!(format!(
+        "Return only the JSON object. Preserve all sources and limitations; do not omit citations to fit a source-count target. Each URL is at most 2048 bytes, each title at most 512 bytes, each finding at most 131072 bytes, and each limitation at most 4096 bytes. Combined research and edit tasks must not exceed max_tasks; concurrency is managed separately. Describe gaps without inventing evidence.{research_context}"
+    ));
+    if !test_mode && request.phase == Phase::Draft && !request.findings.is_empty() {
+        let envelope = qualify_report_with_limits("", &request.findings, true)?;
+        value["report_envelope_words"] = json!(envelope.split_whitespace().count());
+        value["report_envelope"] = json!(envelope);
+    }
+    Ok(value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use agent_core::{NewRun, Profile, RunKind, protocol::Brief};
+    #[test]
+    fn context_guard_accounts_for_json_escaping() {
+        assert!(fits_model_context(&"x".repeat(1024)));
+        let escaped = "\\".repeat(4 * 1024 * 1024);
+        assert!(!fits_model_context(&escaped));
+    }
+    #[test]
+    fn edits_require_unique_nonoverlapping_unicode_safe_matches() {
+        let base = "Alpha 🌲 beta gamma";
+        let good = vec![
+            json!({"patches":[{"before":"🌲 beta","after":"🌲 delta"}]}),
+            json!({"patches":[{"before":"gamma","after":"omega"}]}),
+        ];
+        assert_eq!(
+            apply_edit_proposals(base, &good).unwrap(),
+            "Alpha 🌲 delta omega"
+        );
+        assert!(
+            apply_edit_proposals(
+                "repeat repeat",
+                &[json!({"patches":[{"before":"repeat","after":"x"}]})]
+            )
+            .is_err()
+        );
+        assert!(apply_edit_proposals(base,&[json!({"patches":[{"before":"🌲 beta","after":"x"},{"before":"beta gamma","after":"y"}]})]).is_err());
+        assert!(
+            apply_edit_proposals(
+                base,
+                &[json!({"patches":[{"before":"missing","after":"x"}]})]
+            )
+            .is_err()
+        );
+    }
+    #[test]
+    fn reference_mode_preserves_all_sources_and_qualifications() {
+        let sources: Vec<Value> = (0..20)
+            .map(
+                |i| json!({"url":format!("https://example.org/{i}"),"title":format!("Source {i}")}),
+            )
+            .collect();
+        let limitations: Vec<String> = (0..24).map(|i| format!("qualification {i}")).collect();
+        let original = json!({"finding":"claim", "sources":sources, "limitations":limitations});
+        assert!(sourced_finding(&original).is_err());
+        let encoded = sourced_finding_with_limits(&original, true).unwrap();
+        let value: Value = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(value["sources"].as_array().unwrap().len(), 20);
+        assert_eq!(value["limitations"], original["limitations"]);
+        let report = qualify_report_with_limits("body", &[encoded], true).unwrap();
+        assert_eq!(report.matches("https://example.org/").count(), 20);
+    }
+    #[test]
+    fn reference_prompt_planner_limit_is_independent_of_concurrency() {
+        let mut req = request();
+        req.phase = Phase::Plan;
+        req.findings.clear();
+        req.evidence_refs = true;
+        req.max_tasks = Some(56);
+        let prompt = prompt_v3(&req, None, 14, "2026-11-15", false, &[]).unwrap();
+        assert_eq!(prompt["output_contract"]["max_tasks"], 56);
+        assert!(prompt["output_limits"].get("sources_max").is_none());
+        assert!(prompt["output_limits"].get("limitations_max").is_none());
+    }
+    #[test]
+    fn reference_prompt_roles_get_correct_draft_and_tools() {
+        let mut req = request();
+        req.evidence_refs = true;
+        req.max_tasks = Some(56);
+        req.findings.clear();
+        req.phase = Phase::Plan;
+        let initial = prompt_v3(&req, None, 14, "2026-11-15", false, &[]).unwrap();
+        assert!(
+            initial["instruction"]
+                .as_str()
+                .unwrap()
+                .contains("initial public research")
+        );
+        assert_eq!(initial["output_contract"]["edit_tasks"], json!([]));
+        assert!(
+            !initial["format_requirements"]
+                .as_str()
+                .unwrap()
+                .contains("Use research_context")
+        );
+        let base = Draft {
+            id: Uuid::new_v4(),
+            content: json!({"model_body":"raw draft body","markdown":"rendered exact draft with bibliography"}),
+            digest: "a".repeat(64),
+            test_only: false,
+        };
+        let follow = prompt_v3(&req, Some(&base), 14, "2026-11-15", false, &[]).unwrap();
+        assert!(
+            follow["instruction"]
+                .as_str()
+                .unwrap()
+                .contains("review follow-up")
+        );
+        assert_eq!(follow["draft_body_markdown"], "raw draft body");
+        assert!(follow.get("draft_markdown").is_none());
+        req.phase = Phase::Edit;
+        let edit = prompt_v3(&req, Some(&base), 14, "2026-11-15", false, &[]).unwrap();
+        assert_eq!(edit["draft_body_markdown"], "raw draft body");
+        assert!(edit.get("draft_markdown").is_none());
+        req.phase = Phase::Review;
+        let review = prompt_v3(&req, Some(&base), 14, "2026-11-15", false, &[]).unwrap();
+        assert_eq!(
+            review["draft_markdown"],
+            "rendered exact draft with bibliography"
+        );
+        assert!(review.get("draft_body_markdown").is_none());
+        req.phase = Phase::Research;
+        assert!(
+            prompt_v3(&req, None, 14, "2026-11-15", false, &[]).unwrap()["format_requirements"]
+                .as_str()
+                .unwrap()
+                .contains("Use research_context")
+        );
+    }
     #[test]
     fn bounded_normalization_preserves_prefix_and_every_limitation() {
         let original = json!({"finding":"claim", "sources":[{"url":"https://example.org/a","title":"source"}], "limitations":(0..9).map(|i| format!("caveat {i}")).collect::<Vec<_>>()});
@@ -1221,6 +2361,17 @@ mod tests {
         assert!(joined.contains("Important qualification."));
         assert!(parse_agent_json(&format!("{} trailing", text)).is_err());
         assert!(parse_agent_json(&format!("```text\nmisleading\n```\n{}", text)).is_err());
+    }
+    #[test]
+    fn new_repair_never_drops_sources_to_legacy_limit() {
+        let original: Vec<Value> = (0..12)
+            .map(
+                |i| json!({"url":format!("https://example.org/{i}"),"title":format!("source {i}")}),
+            )
+            .collect();
+        assert!(!repair_sources_preserved(&original, &original[..8], true));
+        assert!(repair_sources_preserved(&original, &original, true));
+        assert!(repair_sources_preserved(&original, &original[..8], false)); // legacy replay
     }
     #[test]
     fn repaired_strings_must_come_from_the_original_artifact() {
@@ -1269,6 +2420,13 @@ mod tests {
             findings: vec!["source finding".into()],
             feedback: vec!["clarify caveat".into()],
             draft_id: None,
+            partial: false,
+            gaps: vec![],
+            max_tasks: None,
+            evidence_refs: false,
+            proposals: vec![],
+            base_digest: None,
+            wrapping_up: false,
         }
     }
     #[test]

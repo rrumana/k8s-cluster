@@ -166,7 +166,11 @@ impl RevisionActivities {
                 }
                 response.finding = Some(format!("revision-{}", request.brief.revision));
             }
-            Phase::Draft => response.draft_id = Some(format!("draft-{}", request.brief.revision)),
+            Phase::Draft | Phase::Assemble => {
+                response.draft_id = Some(format!("draft-{}", request.brief.revision));
+                response.draft_digest = Some("a".repeat(64));
+            }
+            Phase::Edit => response.proposal_id = Some("proposal".into()),
             Phase::Review => {
                 response.approved = true;
                 response.approved_digest = Some("a".repeat(64));
@@ -176,6 +180,10 @@ impl RevisionActivities {
                 response.approved_digest = Some("a".repeat(64));
             }
             Phase::Cancel => response.approved = true,
+            Phase::Finalize => {
+                response.approved = true;
+                response.findings = vec![format!("revision-{}", request.brief.revision)];
+            }
         }
         Ok(response)
     }
@@ -300,18 +308,42 @@ impl InvalidOutputActivities {
                     ..Default::default()
                 })
             }
+            Phase::Finalize => Ok(PhaseResponse {
+                approved: true,
+                findings: vec!["late".into()],
+                gaps: vec!["bad".into()],
+                ..Default::default()
+            }),
+            Phase::Draft | Phase::Assemble => Ok(PhaseResponse {
+                draft_id: Some("draft".into()),
+                draft_digest: Some("a".repeat(64)),
+                ..Default::default()
+            }),
+            Phase::Review => Ok(PhaseResponse {
+                approved: true,
+                approved_digest: Some("a".repeat(64)),
+                ..Default::default()
+            }),
+            Phase::Publish => Ok(PhaseResponse {
+                artifact_id: Some("report".into()),
+                approved_digest: Some("a".repeat(64)),
+                ..Default::default()
+            }),
             Phase::Cancel => Ok(PhaseResponse {
                 approved: true,
                 ..Default::default()
             }),
-            _ => Err(std::io::Error::other("unexpected phase").into()),
+            Phase::Edit => Ok(PhaseResponse {
+                proposal_id: Some("proposal".into()),
+                ..Default::default()
+            }),
         }
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires a local Temporal CLI; run with TEMPORAL_CLI set"]
-async fn invalid_output_stops_batch_and_confirms_cleanup() -> Result<(), Box<dyn std::error::Error>>
+async fn invalid_output_becomes_an_explicit_partial_gap() -> Result<(), Box<dyn std::error::Error>>
 {
     tokio::task::LocalSet::new()
         .run_until(async {
@@ -344,11 +376,13 @@ async fn invalid_output_stops_batch_and_confirms_cleanup() -> Result<(), Box<dyn
                 )
                 .await?;
             let result = tokio::time::timeout(
-                Duration::from_secs(6),
+                Duration::from_secs(15),
                 handle.get_result(Default::default()),
             )
             .await??;
-            assert_eq!(result.status, "invalid_agent_output");
+            assert_eq!(result.status, "completed");
+            assert!(result.partial);
+            assert_eq!(result.gaps, vec!["bad"]);
             let history = requests.lock().unwrap().clone();
             assert_eq!(
                 history
@@ -358,11 +392,679 @@ async fn invalid_output_stops_batch_and_confirms_cleanup() -> Result<(), Box<dyn
                 1
             );
             assert_eq!(
-                history.iter().filter(|s| s.as_str() == "Cancel:").count(),
+                history.iter().filter(|s| s.as_str() == "Finalize:").count(),
                 1
             );
             shutdown();
             tokio::time::timeout(Duration::from_secs(10), task).await???;
+            env.shutdown().await?;
+            Ok(())
+        })
+        .await
+}
+
+#[derive(Clone, Default)]
+struct AdaptiveActivities {
+    events: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    released: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    cancelled: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    modes: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>,
+}
+#[activities]
+impl AdaptiveActivities {
+    #[activity(name = "ResearchActivities::call")]
+    async fn call(
+        self: std::sync::Arc<Self>,
+        _ctx: ActivityContext,
+        req: PhaseRequest,
+    ) -> Result<PhaseResponse, ActivityError> {
+        let mode = if req.phase == Phase::Cancel {
+            self.modes
+                .lock()
+                .unwrap()
+                .get(&req.run_id)
+                .cloned()
+                .expect("known run")
+        } else {
+            let mode = req.brief.instructions[0].clone();
+            self.modes
+                .lock()
+                .unwrap()
+                .insert(req.run_id.clone(), mode.clone());
+            mode
+        };
+        let task = req.task.clone().unwrap_or_default();
+        self.events
+            .lock()
+            .unwrap()
+            .push(format!("{mode}:{:?}:{task}:start", req.phase));
+        let mut out = PhaseResponse::default();
+        match req.phase {
+            Phase::Plan => {
+                if mode == "review-followup" && req.draft_id.is_some() {
+                    while !self.released.lock().unwrap().contains(&mode) {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                }
+                out.tasks = if mode == "review-followup" {
+                    vec!["ready".into()]
+                } else if mode == "rolling" {
+                    vec!["first".into(), "two".into(), "three".into(), "four".into()]
+                } else {
+                    vec!["ready".into(), "late".into()]
+                }
+            }
+            Phase::Research => {
+                if mode == "rolling" {
+                    tokio::time::sleep(Duration::from_millis(if task == "first" {
+                        1800
+                    } else {
+                        100
+                    }))
+                    .await;
+                } else if task == "late" {
+                    while !self.released.lock().unwrap().contains(&mode) {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                }
+                out.finding = Some(format!("finding:{task}"));
+            }
+            Phase::Finalize => {
+                assert_eq!(
+                    req.wrapping_up,
+                    mode != "rolling" && (mode != "review-followup" || req.cycle > 1)
+                );
+                if mode != "review-followup" || req.cycle > 1 {
+                    self.released.lock().unwrap().insert(mode.clone());
+                }
+                if mode == "hard" || mode == "cancel" {
+                    while !self.cancelled.lock().unwrap().contains(&mode) {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                }
+                out.approved = true;
+                if mode == "rolling" {
+                    out.findings = vec![
+                        "finding:first".into(),
+                        "finding:two".into(),
+                        "finding:three".into(),
+                        "finding:four".into(),
+                    ];
+                } else {
+                    out.findings = vec!["finding:ready".into()];
+                    if mode == "review-followup" {
+                        if req.cycle > 1 {
+                            assert!(!req.feedback.is_empty());
+                            out.gaps = vec!["review follow-up not researched".into()];
+                        }
+                    } else {
+                        out.gaps = vec!["late".into()];
+                    }
+                }
+            }
+            Phase::Draft | Phase::Assemble => {
+                out.draft_id = Some("draft".into());
+                out.draft_digest = Some("a".repeat(64));
+            }
+            Phase::Edit => out.proposal_id = Some("proposal".into()),
+            Phase::Review => {
+                if mode == "review-followup" && req.cycle == 1 {
+                    out.feedback = vec!["needs new evidence".into()];
+                } else {
+                    out.approved = true;
+                    out.approved_digest = Some("a".repeat(64));
+                }
+            }
+            Phase::Publish => {
+                out.artifact_id = Some("report".into());
+                out.approved_digest = Some("a".repeat(64));
+            }
+            Phase::Cancel => {
+                self.released.lock().unwrap().insert(mode.clone());
+                self.cancelled.lock().unwrap().insert(mode.clone());
+                out.approved = true;
+            }
+        }
+        self.events
+            .lock()
+            .unwrap()
+            .push(format!("{mode}:{:?}:{task}:done", req.phase));
+        Ok(out)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI; runs 60 seconds to exercise the hard deadline"]
+async fn adaptive_rolling_soft_partial_hard_and_owner_cancel()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let options = LocalWorkflowEnvironmentOptions::builder()
+                .server_executable(EphemeralExe::ExistingPath(std::env::var("TEMPORAL_CLI")?))
+                .startup_timeout(Duration::from_secs(30))
+                .build();
+            let env = WorkflowEnvironment::start_local(options).await?;
+            let client = env.client().clone();
+            let runtime = Runtime::from_current_tokio(Default::default())?;
+            let queue = format!("test-{}", uuid::Uuid::new_v4());
+            let activities = AdaptiveActivities::default();
+            let events = activities.events.clone();
+            let options = WorkerOptions::new(&queue)
+                .register_workflow::<ResearchWorkflow>()?
+                .register_activities(activities)
+                .build();
+            let mut worker = Worker::new(&runtime, client.clone(), options)?;
+            let shutdown = worker.shutdown_handle();
+            let worker_task = tokio::task::spawn_local(async move { worker.run().await });
+            let start = |mode: &str| NewRun {
+                kind: RunKind::Research,
+                brief: mode.into(),
+                profile: Profile {
+                    fanout: 2,
+                    budget_seconds: 60,
+                    review_cycles: 1,
+                },
+            };
+            let rolling = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    start("rolling"),
+                    WorkflowStartOptions::new(&queue, uuid::Uuid::new_v4().to_string()).build(),
+                )
+                .await?;
+            let soft = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    start("soft"),
+                    WorkflowStartOptions::new(&queue, uuid::Uuid::new_v4().to_string()).build(),
+                )
+                .await?;
+            let hard = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    start("hard"),
+                    WorkflowStartOptions::new(&queue, uuid::Uuid::new_v4().to_string()).build(),
+                )
+                .await?;
+            let cancel = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    start("cancel"),
+                    WorkflowStartOptions::new(&queue, uuid::Uuid::new_v4().to_string()).build(),
+                )
+                .await?;
+            let paused = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    start("paused"),
+                    WorkflowStartOptions::new(&queue, uuid::Uuid::new_v4().to_string()).build(),
+                )
+                .await?;
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while !events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|v| v == "paused:Research:late:start")
+                {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            })
+            .await?;
+            paused
+                .signal(
+                    ResearchWorkflow::pause,
+                    (),
+                    WorkflowSignalOptions::default(),
+                )
+                .await?;
+            let mut followup_run = start("review-followup");
+            followup_run.profile.review_cycles = 2;
+            let followup = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    followup_run,
+                    WorkflowStartOptions::new(&queue, uuid::Uuid::new_v4().to_string()).build(),
+                )
+                .await?;
+            let rolling_result = tokio::time::timeout(
+                Duration::from_secs(10),
+                rolling.get_result(Default::default()),
+            )
+            .await??;
+            assert_eq!(rolling_result.status, "completed");
+            assert!(!rolling_result.partial);
+            {
+                let log = events.lock().unwrap();
+                let third = log
+                    .iter()
+                    .position(|v| v == "rolling:Research:three:start")
+                    .unwrap();
+                let first_done = log
+                    .iter()
+                    .position(|v| v == "rolling:Research:first:done")
+                    .unwrap();
+                assert!(
+                    third < first_done,
+                    "a free slot should start the next task before the slow first task finishes"
+                );
+            }
+            tokio::time::timeout(Duration::from_secs(40), async {
+                loop {
+                    if events
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .any(|v| v == "cancel:Finalize::start")
+                    {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            })
+            .await?;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            assert!(
+                !events
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|v| v == "paused:Finalize::start"),
+                "paused run must not finalize automatically"
+            );
+            paused
+                .signal(
+                    ResearchWorkflow::resume,
+                    (),
+                    WorkflowSignalOptions::default(),
+                )
+                .await?;
+            cancel
+                .signal(
+                    ResearchWorkflow::cancel,
+                    (),
+                    WorkflowSignalOptions::default(),
+                )
+                .await?;
+            let soft_result =
+                tokio::time::timeout(Duration::from_secs(10), soft.get_result(Default::default()))
+                    .await??;
+            assert_eq!(soft_result.status, "completed");
+            assert!(soft_result.partial);
+            assert_eq!(soft_result.gaps, vec!["late"]);
+            let resumed = tokio::time::timeout(
+                Duration::from_secs(10),
+                paused.get_result(Default::default()),
+            )
+            .await??;
+            assert_eq!(resumed.status, "completed");
+            assert!(resumed.partial);
+            let followup_result = tokio::time::timeout(
+                Duration::from_secs(10),
+                followup.get_result(Default::default()),
+            )
+            .await??;
+            assert_eq!(followup_result.status, "completed");
+            assert!(followup_result.partial);
+            assert_eq!(
+                followup_result.gaps,
+                vec!["review follow-up not researched"]
+            );
+            assert_eq!(followup_result.cycles, 2);
+            let cancelled = tokio::time::timeout(
+                Duration::from_secs(10),
+                cancel.get_result(Default::default()),
+            )
+            .await??;
+            assert_eq!(cancelled.status, "cancelled");
+            assert!(cancelled.artifact_id.is_none());
+            let timed_out =
+                tokio::time::timeout(Duration::from_secs(45), hard.get_result(Default::default()))
+                    .await??;
+            assert_eq!(timed_out.status, "timed_out");
+            assert!(timed_out.artifact_id.is_none());
+            let log = events.lock().unwrap().clone();
+            assert!(log.iter().any(|v| v == "hard:Cancel::done"));
+            assert!(log.iter().any(|v| v == "cancel:Cancel::done"));
+            assert!(!log.iter().any(|v| v.starts_with("hard:Publish:")));
+            assert!(!log.iter().any(|v| v.starts_with("cancel:Publish:")));
+            shutdown();
+            tokio::time::timeout(Duration::from_secs(10), worker_task).await???;
+            env.shutdown().await?;
+            Ok(())
+        })
+        .await
+}
+
+#[derive(Clone, Default)]
+struct RefinementActivities(std::sync::Arc<std::sync::Mutex<Vec<PhaseRequest>>>);
+#[activities]
+impl RefinementActivities {
+    #[activity(name = "ResearchActivities::call")]
+    async fn call(
+        self: std::sync::Arc<Self>,
+        _ctx: ActivityContext,
+        req: PhaseRequest,
+    ) -> Result<PhaseResponse, ActivityError> {
+        self.0.lock().unwrap().push(req.clone());
+        let mut out = PhaseResponse::default();
+        match req.phase {
+            Phase::Plan if req.draft_id.is_none() => out.tasks = vec!["initial".into()],
+            Phase::Plan => {
+                out.tasks = vec!["followup".into()];
+                out.edit_tasks = vec!["first-section".into(), "second-section".into()];
+            }
+            Phase::Research => {
+                out.finding = Some(format!("finding:{}", req.task.as_deref().unwrap()))
+            }
+            Phase::Finalize => {
+                out.approved = true;
+                out.findings = if req.cycle == 1 {
+                    vec!["finding:initial".into()]
+                } else {
+                    vec!["finding:initial".into(), "finding:followup".into()]
+                };
+            }
+            Phase::Edit
+                if req.brief.instructions[0] == "edit-conflict"
+                    && req.task.as_deref() == Some("second-section") =>
+            {
+                return Err(temporalio_common::error::ApplicationFailure::builder(
+                    std::io::Error::other("invalid editor output"),
+                )
+                .type_name("INVALID_AGENT_OUTPUT".into())
+                .non_retryable(true)
+                .build()
+                .into());
+            }
+            Phase::Edit => {
+                out.proposal_id = Some(format!("proposal:{}", req.task.as_deref().unwrap()))
+            }
+            Phase::Assemble if req.brief.instructions[0] == "conflict" => {
+                return Err(temporalio_common::error::ApplicationFailure::builder(
+                    std::io::Error::other("overlap"),
+                )
+                .type_name("EDIT_CONFLICT".into())
+                .non_retryable(true)
+                .build()
+                .into());
+            }
+            Phase::Assemble => {
+                out.draft_id = Some("draft-2".into());
+                out.draft_digest = Some("b".repeat(64));
+            }
+            Phase::Draft => {
+                out.draft_id = Some(
+                    if req.draft_id.is_some() {
+                        "draft-2"
+                    } else {
+                        "draft-1"
+                    }
+                    .into(),
+                );
+                out.draft_digest = Some(if req.draft_id.is_some() { "b" } else { "a" }.repeat(64));
+            }
+            Phase::Review if req.draft_id.as_deref() == Some("draft-1") => {
+                out.feedback = vec!["improve comparison".into()]
+            }
+            Phase::Review => {
+                out.approved = true;
+                out.approved_digest = Some("b".repeat(64));
+            }
+            Phase::Publish => {
+                out.artifact_id = Some("report".into());
+                out.approved_digest = Some("b".repeat(64));
+            }
+            Phase::Cancel => out.approved = true,
+        }
+        Ok(out)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI; run with TEMPORAL_CLI set"]
+async fn review_refines_existing_draft_and_conflicts_preserve_all_proposals()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let options = LocalWorkflowEnvironmentOptions::builder()
+                .server_executable(EphemeralExe::ExistingPath(std::env::var("TEMPORAL_CLI")?))
+                .startup_timeout(Duration::from_secs(30))
+                .build();
+            let env = WorkflowEnvironment::start_local(options).await?;
+            let client = env.client().clone();
+            let runtime = Runtime::from_current_tokio(Default::default())?;
+            let queue = format!("test-{}", uuid::Uuid::new_v4());
+            let activities = RefinementActivities::default();
+            let records = activities.0.clone();
+            let options = WorkerOptions::new(&queue)
+                .register_workflow::<ResearchWorkflow>()?
+                .register_activities(activities)
+                .build();
+            let mut worker = Worker::new(&runtime, client.clone(), options)?;
+            let shutdown = worker.shutdown_handle();
+            let worker_task = tokio::task::spawn_local(async move { worker.run().await });
+            for mode in ["assemble", "conflict", "edit-conflict"] {
+                let run = NewRun {
+                    kind: RunKind::Research,
+                    brief: mode.into(),
+                    profile: Profile {
+                        fanout: 2,
+                        budget_seconds: 120,
+                        review_cycles: 2,
+                    },
+                };
+                let handle = client
+                    .start_workflow(
+                        ResearchWorkflow::run,
+                        run,
+                        WorkflowStartOptions::new(&queue, uuid::Uuid::new_v4().to_string()).build(),
+                    )
+                    .await?;
+                let result = tokio::time::timeout(
+                    Duration::from_secs(15),
+                    handle.get_result(Default::default()),
+                )
+                .await??;
+                assert_eq!(result.status, "completed");
+                assert_eq!(result.cycles, 2);
+                let history: Vec<_> = records
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|r| r.brief.instructions[0] == mode)
+                    .cloned()
+                    .collect();
+                let next_plan = history
+                    .iter()
+                    .find(|r| r.phase == Phase::Plan && r.draft_id.is_some())
+                    .unwrap();
+                assert_eq!(next_plan.draft_id.as_deref(), Some("draft-1"));
+                assert_eq!(
+                    next_plan.base_digest.as_deref(),
+                    Some("a".repeat(64).as_str())
+                );
+                assert_eq!(next_plan.feedback, vec!["improve comparison"]);
+                assert_eq!(next_plan.findings, vec!["finding:initial"]);
+                let last_research = history
+                    .iter()
+                    .rposition(|r| r.phase == Phase::Research)
+                    .unwrap();
+                let first_edit = history.iter().position(|r| r.phase == Phase::Edit).unwrap();
+                assert!(first_edit > last_research);
+                let Some(assembled) = history.iter().find(|r| r.phase == Phase::Assemble) else {
+                    assert_eq!(mode, "edit-conflict");
+                    let fallback: Vec<_> = history
+                        .iter()
+                        .filter(|r| r.phase == Phase::Draft && r.draft_id.is_some())
+                        .collect();
+                    assert_eq!(fallback.len(), 1);
+                    assert_eq!(fallback[0].proposals, vec!["proposal:first-section"]);
+                    assert!(
+                        fallback[0]
+                            .feedback
+                            .iter()
+                            .any(|f| f.contains("second-section"))
+                    );
+                    assert_eq!(
+                        history
+                            .iter()
+                            .filter(|r| r.phase == Phase::Research)
+                            .count(),
+                        2
+                    );
+                    continue;
+                };
+                assert_eq!(assembled.proposals.len(), 2);
+                assert_eq!(assembled.findings.len(), 2);
+                let second_review = history
+                    .iter()
+                    .find(|r| r.phase == Phase::Review && r.draft_id.as_deref() == Some("draft-2"))
+                    .unwrap();
+                assert_eq!(second_review.proposals, assembled.proposals);
+                assert_eq!(
+                    second_review.base_digest.as_deref(),
+                    Some("b".repeat(64).as_str())
+                );
+                let publication = history.iter().find(|r| r.phase == Phase::Publish).unwrap();
+                assert_eq!(publication.proposals, assembled.proposals);
+                let followup_drafts: Vec<_> = history
+                    .iter()
+                    .filter(|r| r.phase == Phase::Draft && r.draft_id.is_some())
+                    .collect();
+                if mode == "conflict" {
+                    assert_eq!(followup_drafts.len(), 1);
+                    assert_eq!(followup_drafts[0].proposals, assembled.proposals);
+                } else {
+                    assert!(followup_drafts.is_empty());
+                }
+            }
+            shutdown();
+            tokio::time::timeout(Duration::from_secs(10), worker_task).await???;
+            env.shutdown().await?;
+            Ok(())
+        })
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires read-only Temporal connection and REPLAY_WORKFLOW_ID"]
+async fn legacy_history_replays_without_adaptive_marker() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (conn, opts) = temporalio_client::ClientOptions::load_from_config(
+        temporalio_client::envconfig::LoadClientConfigProfileOptions::default(),
+    )?;
+    let client =
+        temporalio_client::Client::new(temporalio_client::Connection::connect(conn).await?, opts)?;
+    let handle =
+        client.get_workflow_handle::<ResearchWorkflow>(std::env::var("REPLAY_WORKFLOW_ID")?);
+    let history = handle.fetch_history(temporalio_client::WorkflowFetchHistoryOptions::default());
+    let options = temporalio_sdk::workflow_replayer::WorkflowReplayerOptions::new()
+        .register_workflow::<ResearchWorkflow>()?
+        .build();
+    temporalio_sdk::workflow_replayer::WorkflowReplayer::new(options)?
+        .replay_workflow(history)
+        .await?;
+    Ok(())
+}
+
+#[derive(Clone, Default)]
+struct LargeFeedbackActivities(std::sync::Arc<std::sync::Mutex<Vec<PhaseRequest>>>);
+#[activities]
+impl LargeFeedbackActivities {
+    #[activity(name = "ResearchActivities::call")]
+    async fn call(
+        self: std::sync::Arc<Self>,
+        _ctx: ActivityContext,
+        request: PhaseRequest,
+    ) -> Result<PhaseResponse, ActivityError> {
+        self.0.lock().unwrap().push(request.clone());
+        let mut response = PhaseResponse::default();
+        match request.phase {
+            Phase::Plan if request.cycle == 1 => response.tasks = vec!["initial task".into()],
+            Phase::Plan => (),
+            Phase::Research => response.finding = Some("finding:one".into()),
+            Phase::Finalize => {
+                response.approved = true;
+                response.findings = vec!["finding:one".into()];
+            }
+            Phase::Draft | Phase::Assemble => {
+                response.draft_id = Some(format!("draft-{}", request.cycle));
+                response.draft_digest = Some("a".repeat(64));
+            }
+            Phase::Review => response.feedback = vec!["x".repeat(60_000); 10],
+            Phase::Cancel => response.approved = true,
+            _ => return Err(std::io::Error::other("unexpected phase").into()),
+        }
+        Ok(response)
+    }
+}
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI; run with TEMPORAL_CLI set"]
+async fn oversized_accumulated_feedback_fails_with_compact_confirmed_cleanup()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let options = LocalWorkflowEnvironmentOptions::builder()
+                .server_executable(EphemeralExe::ExistingPath(std::env::var("TEMPORAL_CLI")?))
+                .startup_timeout(Duration::from_secs(30))
+                .build();
+            let env = WorkflowEnvironment::start_local(options).await?;
+            let client = env.client().clone();
+            let runtime = Runtime::from_current_tokio(Default::default())?;
+            let queue = format!("test-{}", uuid::Uuid::new_v4());
+            let activities = LargeFeedbackActivities::default();
+            let records = activities.0.clone();
+            let options = WorkerOptions::new(&queue)
+                .register_workflow::<ResearchWorkflow>()?
+                .register_activities(activities)
+                .build();
+            let mut worker = Worker::new(&runtime, client.clone(), options)?;
+            let shutdown = worker.shutdown_handle();
+            let worker_task = tokio::task::spawn_local(async move { worker.run().await });
+            let run = NewRun {
+                kind: RunKind::Research,
+                brief: "bounded feedback".into(),
+                profile: Profile {
+                    fanout: 1,
+                    budget_seconds: 120,
+                    review_cycles: 3,
+                },
+            };
+            let handle = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    run,
+                    WorkflowStartOptions::new(&queue, uuid::Uuid::new_v4().to_string()).build(),
+                )
+                .await?;
+            let result = tokio::time::timeout(
+                Duration::from_secs(20),
+                handle.get_result(Default::default()),
+            )
+            .await??;
+            assert_eq!(result.status, "evidence_context_limit");
+            assert!(result.artifact_id.is_none());
+            let records = records.lock().unwrap().clone();
+            assert_eq!(
+                records.iter().filter(|r| r.phase == Phase::Review).count(),
+                2
+            );
+            assert_eq!(records.iter().filter(|r| r.phase == Phase::Plan).count(), 2);
+            let cleanup = records
+                .iter()
+                .find(|r| r.phase == Phase::Cancel)
+                .expect("confirmed cleanup must run");
+            assert_eq!(cleanup.brief.instructions, vec!["confirmed cleanup"]);
+            assert!(
+                cleanup.feedback.is_empty()
+                    && cleanup.findings.is_empty()
+                    && cleanup.gaps.is_empty()
+                    && cleanup.proposals.is_empty()
+            );
+            assert!(serde_json::to_vec(cleanup)?.len() < 1024);
+            shutdown();
+            tokio::time::timeout(Duration::from_secs(10), worker_task).await???;
             env.shutdown().await?;
             Ok(())
         })

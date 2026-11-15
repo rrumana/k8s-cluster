@@ -17,6 +17,8 @@ pub const UPSTREAM_REVISION: &str = "a08cde76ad6482dd758a4220b14213d79185ac30";
 pub const TOKEN_AUDIENCE: &str = "kagent-invocation";
 const SESSION_SERVICE: &str = "kagent.api.v1.SessionService";
 const A2A_SERVICE: &str = "lf.a2a.v1.A2AService";
+pub const MAX_AGENT_MESSAGE_BYTES: usize = 7 * 1024 * 1024;
+const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
 pub struct Config {
@@ -173,9 +175,9 @@ impl Client {
         validate_agent(agent)?;
         nonempty_id(session_id)?;
         nonempty_id(message_id)?;
-        if text.is_empty() || text.len() > 1024 * 1024 {
+        if text.is_empty() || text.len() > MAX_AGENT_MESSAGE_BYTES {
             return Err(Error::InvalidRequest(
-                "message text must contain 1..1048576 bytes",
+                "message text exceeds the bounded agent request limit",
             ));
         }
         let request = a2a::SendMessageRequest {
@@ -195,6 +197,11 @@ impl Client {
                 history_length: Some(1),
             }),
         };
+        if request.encoded_len().saturating_add(5) > MAX_REQUEST_BYTES {
+            return Err(Error::InvalidRequest(
+                "serialized agent request exceeds the wire limit",
+            ));
+        }
         let result: Outcome<a2a::SendMessageResponse> =
             self.rpc(A2A_SERVICE, "SendMessage", &request, true).await?;
         Ok(match result {

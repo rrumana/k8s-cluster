@@ -9,8 +9,9 @@ use temporalio_sdk::{
     activities::{ActivityContext, ActivityError},
 };
 
-pub const DEFAULT_FANOUT: usize = 4;
+pub const DEFAULT_FANOUT: usize = 14;
 pub const MAX_FANOUT: usize = 14;
+pub const MAX_PLANNED_TASKS: usize = 56;
 pub const MAX_REVIEW_CYCLES: u8 = 3;
 pub const BUDGET: Duration = Duration::from_secs(7200);
 
@@ -23,6 +24,13 @@ pub struct ResearchWorkflow {
     cycles: u8,
     findings: Vec<String>,
     feedback: Vec<String>,
+    soft_due: bool,
+    partial: bool,
+    gaps: Vec<String>,
+    finalized_cycle: Option<u8>,
+    base_draft_id: Option<String>,
+    base_digest: Option<String>,
+    base_proposals: Vec<String>,
 }
 
 #[workflow_methods]
@@ -51,8 +59,28 @@ impl ResearchWorkflow {
             TimedOut,
             Cancelled,
         }
+        let adaptive = ctx.patched("adaptive-partial-research-v1");
         let outcome = {
-            let work = run_research(ctx, &run_id, fanout, review_limit).fuse();
+            let work = async {
+                if adaptive {
+                    let reserve = Duration::from_secs(1200).min(budget / 2);
+                    let clock = async {
+                        let _ = ctx.timer(budget - reserve).await;
+                        ctx.state_mut(|s| s.soft_due = true);
+                        futures::future::pending::<()>().await;
+                    }
+                    .fuse();
+                    let research = run_research_v2(ctx, &run_id, fanout, review_limit).fuse();
+                    futures::pin_mut!(clock, research);
+                    temporalio_sdk::workflows::select! {
+                        result = research => result,
+                        _ = clock => unreachable!(),
+                    }
+                } else {
+                    run_research(ctx, &run_id, fanout, review_limit).await
+                }
+            }
+            .fuse();
             futures::pin_mut!(work);
             temporalio_sdk::workflows::select! {
                 result = work => Stop::Done(result),
@@ -63,7 +91,11 @@ impl ResearchWorkflow {
         match outcome {
             Stop::Done(Ok(result)) => Ok(result),
             other => {
-                let phase = request(ctx, &run_id, Phase::Cancel, None, None);
+                let phase = if adaptive {
+                    cleanup_request(&run_id)
+                } else {
+                    request(ctx, &run_id, Phase::Cancel, None, None)
+                };
                 // This returns only once the service has confirmed all remote tasks terminal.
                 ctx.execute_activity(ResearchActivities::call, phase, activity_options())
                     .await?;
@@ -115,6 +147,8 @@ fn result(
         findings: s.findings.clone(),
         artifact_id,
         approved_digest,
+        partial: s.partial,
+        gaps: s.gaps.clone(),
     })
 }
 fn request(
@@ -133,6 +167,13 @@ fn request(
         findings: s.findings.clone(),
         feedback: s.feedback.clone(),
         draft_id,
+        partial: false,
+        gaps: Vec::new(),
+        max_tasks: None,
+        evidence_refs: false,
+        wrapping_up: false,
+        proposals: Vec::new(),
+        base_digest: None,
     })
 }
 async fn checkpoint(
@@ -284,22 +325,459 @@ async fn run_cycle(
         Some(approved_digest),
     )))
 }
-fn terminal_failure_status(error: &temporalio_sdk::WorkflowTermination) -> Option<&'static str> {
-    if let temporalio_sdk::WorkflowTermination::Failed(OutgoingWorkflowError::ActivityExecution(
-        activity,
-    )) = error
-    {
-        if let Some(IncomingError::Application(failure)) = activity.reason() {
-            if failure.is_non_retryable() {
-                return match failure.type_name() {
-                    Some("INVALID_AGENT_OUTPUT") => Some("invalid_agent_output"),
-                    Some("INVALID_ACTIVITY_RESPONSE") => Some("invalid_activity_response"),
-                    _ => None,
+// New schedules are isolated behind a single replay marker in `run`.
+fn request_v2(
+    ctx: &WorkflowContext<ResearchWorkflow>,
+    run_id: &str,
+    phase: Phase,
+    task: Option<String>,
+    draft_id: Option<String>,
+) -> WorkflowResult<PhaseRequest> {
+    let mut value = request(ctx, run_id, phase, task, draft_id);
+    value.evidence_refs = true;
+    value.max_tasks = (phase == Phase::Plan).then_some(MAX_PLANNED_TASKS as u8);
+    ctx.state(|s| {
+        value.partial = s.partial;
+        value.wrapping_up = s.soft_due;
+        value.gaps = s.gaps.clone();
+        if matches!(phase, Phase::Review | Phase::Publish) {
+            value.proposals = s.base_proposals.clone();
+        }
+        if value.draft_id.is_none()
+            && matches!(
+                phase,
+                Phase::Plan | Phase::Draft | Phase::Edit | Phase::Assemble
+            )
+        {
+            value.draft_id = s.base_draft_id.clone();
+        }
+        if value.draft_id.is_some() {
+            value.base_digest = s.base_digest.clone();
+        }
+        if matches!(
+            phase,
+            Phase::Draft | Phase::Edit | Phase::Assemble | Phase::Review | Phase::Publish
+        ) {
+            if let Some(cycle) = s.finalized_cycle {
+                value.cycle = cycle;
+            }
+        }
+    });
+    ensure_v2_request_size(&value)?;
+    Ok(value)
+}
+
+const MAX_V2_REQUEST_BYTES: usize = 1024 * 1024;
+fn ensure_v2_request_size(value: &PhaseRequest) -> WorkflowResult<()> {
+    let bytes = serde_json::to_vec(value).map_err(|_| {
+        terminal_workflow_error(
+            "EVIDENCE_CONTEXT_LIMIT",
+            "research request cannot be serialized",
+        )
+    })?;
+    if bytes.len() > MAX_V2_REQUEST_BYTES {
+        return Err(terminal_workflow_error(
+            "EVIDENCE_CONTEXT_LIMIT",
+            "research request exceeds the evidence context limit",
+        ));
+    }
+    Ok(())
+}
+
+// Cancel is authorized by run ID and intentionally skips brief matching in the
+// service. Keep it small even when the run's accumulated state is oversized.
+fn cleanup_request(run_id: &str) -> PhaseRequest {
+    PhaseRequest {
+        run_id: run_id.to_owned(),
+        phase: Phase::Cancel,
+        brief: Brief {
+            revision: 1,
+            instructions: vec!["confirmed cleanup".into()],
+        },
+        cycle: 1,
+        task: None,
+        findings: Vec::new(),
+        feedback: Vec::new(),
+        draft_id: None,
+        partial: false,
+        gaps: Vec::new(),
+        max_tasks: None,
+        evidence_refs: false,
+        wrapping_up: false,
+        proposals: Vec::new(),
+        base_digest: None,
+    }
+}
+
+async fn run_research_v2(
+    ctx: &WorkflowContext<ResearchWorkflow>,
+    run_id: &str,
+    fanout: usize,
+    review_limit: u8,
+) -> WorkflowResult<ResearchResult> {
+    let mut active_revision = None;
+    loop {
+        ctx.wait_condition(|s| !s.paused || s.cancelled || s.soft_due)
+            .await?;
+        if ctx.state(|s| s.cancelled) {
+            futures::future::pending::<()>().await;
+        }
+        let revision = ctx.state(|s| s.brief.as_ref().unwrap().revision);
+        if active_revision != Some(revision) {
+            ctx.state_mut(|s| {
+                s.findings.clear();
+                s.feedback.clear();
+                s.partial = false;
+                s.gaps.clear();
+                s.finalized_cycle = None;
+                s.base_draft_id = None;
+                s.base_digest = None;
+                s.base_proposals.clear();
+            });
+            active_revision = Some(revision);
+        }
+        let cycle = run_cycle_v2(ctx, run_id, fanout, review_limit, revision).fuse();
+        futures::pin_mut!(cycle);
+        let done = temporalio_sdk::workflows::select! {
+            changed = ctx.wait_condition(|s| s.brief.as_ref().is_some_and(|b| b.revision != revision)) => { changed?; None },
+            result = cycle => Some(result?),
+        };
+        if let Some(Some(done)) = done {
+            return Ok(done);
+        }
+    }
+}
+
+async fn run_cycle_v2(
+    ctx: &WorkflowContext<ResearchWorkflow>,
+    run_id: &str,
+    fanout: usize,
+    review_limit: u8,
+    revision: u64,
+) -> WorkflowResult<Option<ResearchResult>> {
+    if !checkpoint(ctx, revision).await? {
+        return Ok(None);
+    }
+    let mut edit_tasks = Vec::new();
+    let mut rewrite_required = ctx.state(|s| s.soft_due && s.base_draft_id.is_some());
+    if !ctx.state(|s| s.soft_due) {
+        let plan = ctx
+            .execute_activity(
+                ResearchActivities::call,
+                request_v2(ctx, run_id, Phase::Plan, None, None)?,
+                activity_options(),
+            )
+            .fuse();
+        futures::pin_mut!(plan);
+        let plan = temporalio_sdk::workflows::select! {
+            due = ctx.wait_condition(|s| s.soft_due) => { due?; None },
+            result = plan => Some(result?),
+        };
+        let mut tasks = if let Some(plan) = plan {
+            edit_tasks = plan.edit_tasks;
+            rewrite_required = plan.rewrite_required;
+            plan.tasks.into_iter()
+        } else {
+            // A planner interrupted at the reserve cannot prescribe targeted edits.
+            rewrite_required = ctx.state(|s| s.base_draft_id.is_some());
+            Vec::new().into_iter()
+        };
+        // Poll SDK futures directly: FuturesUnordered installs its own waker,
+        // which the Temporal deterministic executor correctly rejects.
+        let mut running = Vec::new();
+        loop {
+            while running.len() < fanout && !ctx.state(|s| s.soft_due || s.paused || s.cancelled) {
+                let Some(task) = tasks.next() else {
+                    break;
                 };
+                running.push(Box::pin(ctx.execute_activity(
+                    ResearchActivities::call,
+                    request_v2(ctx, run_id, Phase::Research, Some(task), None)?,
+                    activity_options(),
+                )));
+            }
+            if ctx.state(|s| s.soft_due) || (running.is_empty() && tasks.len() == 0) {
+                break;
+            }
+            if running.is_empty() {
+                if !checkpoint(ctx, revision).await? {
+                    return Ok(None);
+                }
+                continue;
+            }
+            let next = std::future::poll_fn(|cx| {
+                for (index, activity) in running.iter_mut().enumerate() {
+                    if let std::task::Poll::Ready(value) = activity.as_mut().poll(cx) {
+                        drop(running.remove(index));
+                        return std::task::Poll::Ready(Some(value));
+                    }
+                }
+                std::task::Poll::Pending
+            })
+            .fuse();
+            futures::pin_mut!(next);
+            let response = temporalio_sdk::workflows::select! {
+                due = ctx.wait_condition(|s| s.soft_due) => { due?; None },
+                response = next => response,
+            };
+            match response {
+                None => break,
+                Some(Ok(_)) => (), // Finalize reads the authoritative durable receipts.
+                Some(Err(error)) => {
+                    if !matches!(error.reason(), Some(IncomingError::Application(f)) if f.is_non_retryable() && f.type_name() == Some("INVALID_AGENT_OUTPUT"))
+                    {
+                        return Err(error.into());
+                    }
+                }
+            }
+        }
+        drop(running);
+    }
+    if !checkpoint(ctx, revision).await? {
+        return Ok(None);
+    }
+    let finalized = ctx
+        .execute_activity(
+            ResearchActivities::call,
+            request_v2(ctx, run_id, Phase::Finalize, None, None)?,
+            activity_options(),
+        )
+        .await?;
+    ctx.state_mut(|s| {
+        s.findings = finalized.findings;
+        s.gaps = finalized.gaps;
+        s.partial = !s.gaps.is_empty();
+        s.finalized_cycle = Some(s.cycles + 1);
+    });
+    if ctx.state(|s| s.findings.is_empty()) {
+        ctx.execute_activity(
+            ResearchActivities::call,
+            cleanup_request(run_id),
+            activity_options(),
+        )
+        .await?;
+        return Ok(Some(result(ctx, "insufficient_evidence", None, None)));
+    }
+
+    if !checkpoint(ctx, revision).await? {
+        return Ok(None);
+    }
+    let has_base = ctx.state(|s| s.base_draft_id.is_some());
+    if !has_base && !edit_tasks.is_empty() {
+        return Err(terminal_workflow_error(
+            "INVALID_ACTIVITY_RESPONSE",
+            "initial plan requested edits without a draft",
+        ));
+    }
+    let mut proposals = Vec::new();
+    let mut failed_edits = Vec::new();
+    if has_base {
+        let mut tasks = edit_tasks.into_iter();
+        let mut running = Vec::new();
+        loop {
+            while running.len() < fanout && !ctx.state(|s| s.paused || s.cancelled) {
+                let Some(task) = tasks.next() else {
+                    break;
+                };
+                running.push((
+                    task.clone(),
+                    Box::pin(ctx.execute_activity(
+                        ResearchActivities::call,
+                        request_v2(ctx, run_id, Phase::Edit, Some(task), None)?,
+                        activity_options(),
+                    )),
+                ));
+            }
+            if running.is_empty() && tasks.len() == 0 {
+                break;
+            }
+            if running.is_empty() {
+                if !checkpoint(ctx, revision).await? {
+                    return Ok(None);
+                }
+                continue;
+            }
+            let next = std::future::poll_fn(|cx| {
+                for (index, (_, activity)) in running.iter_mut().enumerate() {
+                    if let std::task::Poll::Ready(value) = activity.as_mut().poll(cx) {
+                        let (task, _) = running.remove(index);
+                        return std::task::Poll::Ready((task, value));
+                    }
+                }
+                std::task::Poll::Pending
+            })
+            .await;
+            match next {
+                (_, Ok(value)) => {
+                    proposals.push(value.proposal_id.expect("validated edit response"))
+                }
+                (task, Err(error)) if matches!(error.reason(), Some(IncomingError::Application(f)) if f.is_non_retryable() && matches!(f.type_name(), Some("EDIT_CONFLICT" | "INVALID_AGENT_OUTPUT"))) => {
+                    failed_edits.push(task)
+                }
+                (_, Err(error)) => return Err(error.into()),
             }
         }
     }
-    None
+    if !checkpoint(ctx, revision).await? {
+        return Ok(None);
+    }
+    if !failed_edits.is_empty() {
+        rewrite_required = true;
+        // Preserve every failed scope without exceeding the feedback limits.
+        let note = format!(
+            "Targeted editors could not produce valid proposals; address all these scopes in the coherent revision:\n{}",
+            failed_edits.join("\n")
+        );
+        let fits = ctx.state_mut(|s| {
+            if s.feedback.len() < 42 && note.len() <= 65536 {
+                s.feedback.push(note);
+                true
+            } else if let Some(last) = s.feedback.last_mut() {
+                if last.len() + 1 + note.len() <= 65536 {
+                    last.push('\n');
+                    last.push_str(&note);
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        });
+        if !fits {
+            return Err(terminal_workflow_error(
+                "EVIDENCE_CONTEXT_LIMIT",
+                "editor feedback exceeds the evidence context limit",
+            ));
+        }
+    }
+    let mut phase_request = request_v2(
+        ctx,
+        run_id,
+        if has_base && !rewrite_required {
+            Phase::Assemble
+        } else {
+            Phase::Draft
+        },
+        None,
+        None,
+    )?;
+    phase_request.proposals = proposals.clone();
+    ensure_v2_request_size(&phase_request)?;
+    let draft = match ctx
+        .execute_activity(ResearchActivities::call, phase_request, activity_options())
+        .await
+    {
+        Ok(value) => value,
+        Err(error)
+            if matches!(error.reason(), Some(IncomingError::Application(f)) if f.is_non_retryable() && f.type_name() == Some("EDIT_CONFLICT"))
+                && has_base
+                && !rewrite_required =>
+        {
+            let mut fallback = request_v2(ctx, run_id, Phase::Draft, None, None)?;
+            fallback.proposals = proposals.clone();
+            ensure_v2_request_size(&fallback)?;
+            ctx.execute_activity(ResearchActivities::call, fallback, activity_options())
+                .await?
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let draft_id = draft.draft_id.expect("validated activity response");
+    let Some(draft_digest) = draft
+        .draft_digest
+        .filter(|v| valid_digest(&Some(v.clone())))
+    else {
+        return Err(terminal_workflow_error(
+            "INVALID_ACTIVITY_RESPONSE",
+            "draft digest missing",
+        ));
+    };
+    ctx.state_mut(|s| {
+        s.base_draft_id = Some(draft_id.clone());
+        s.base_digest = Some(draft_digest);
+        s.base_proposals = proposals;
+    });
+    if !checkpoint(ctx, revision).await? {
+        return Ok(None);
+    }
+    let review = ctx
+        .execute_activity(
+            ResearchActivities::call,
+            request_v2(ctx, run_id, Phase::Review, None, Some(draft_id.clone()))?,
+            activity_options(),
+        )
+        .await?;
+    if !checkpoint(ctx, revision).await? {
+        return Ok(None);
+    }
+    ctx.state_mut(|s| s.cycles += 1);
+    if !review.approved {
+        if ctx.state(|s| s.cycles >= review_limit) {
+            return Ok(Some(result(ctx, "review_limit", None, None)));
+        }
+        ctx.state_mut(|s| s.feedback.extend(review.feedback));
+        return Ok(None);
+    }
+    let digest = review.approved_digest.expect("validated review digest");
+    if ctx.state(|s| s.base_digest.as_deref() != Some(digest.as_str())) {
+        return Err(terminal_workflow_error(
+            "INVALID_ACTIVITY_RESPONSE",
+            "review digest differs from draft",
+        ));
+    }
+    let publish = request_v2(ctx, run_id, Phase::Publish, None, Some(draft_id))?;
+    let published = ctx
+        .execute_activity(ResearchActivities::call, publish, activity_options())
+        .await?;
+    if published.approved_digest.as_deref() != Some(digest.as_str()) {
+        return Err(ApplicationFailure::new(std::io::Error::other(
+            "published digest differs from approval",
+        ))
+        .into());
+    }
+    if !checkpoint(ctx, revision).await? {
+        return Ok(None);
+    }
+    Ok(Some(result(
+        ctx,
+        "completed",
+        published.artifact_id,
+        Some(digest),
+    )))
+}
+fn terminal_workflow_error(
+    kind: &str,
+    message: &'static str,
+) -> temporalio_sdk::WorkflowTermination {
+    ApplicationFailure::builder(std::io::Error::other(message))
+        .type_name(kind.to_owned())
+        .non_retryable(true)
+        .build()
+        .into()
+}
+fn terminal_failure_status(error: &temporalio_sdk::WorkflowTermination) -> Option<&'static str> {
+    let failure = match error {
+        temporalio_sdk::WorkflowTermination::Failed(OutgoingWorkflowError::ActivityExecution(
+            activity,
+        )) => match activity.reason() {
+            Some(IncomingError::Application(failure)) => failure,
+            _ => return None,
+        },
+        temporalio_sdk::WorkflowTermination::Failed(OutgoingWorkflowError::Application(
+            failure,
+        )) => failure,
+        _ => return None,
+    };
+    if !failure.is_non_retryable() {
+        return None;
+    }
+    match failure.type_name() {
+        Some("INVALID_AGENT_OUTPUT") => Some("invalid_agent_output"),
+        Some("INVALID_ACTIVITY_RESPONSE") => Some("invalid_activity_response"),
+        Some("EVIDENCE_CONTEXT_LIMIT") => Some("evidence_context_limit"),
+        Some("EDIT_CONFLICT") => Some("edit_conflict"),
+        _ => None,
+    }
 }
 fn terminal_activity_error(kind: &str, message: &'static str) -> ActivityError {
     ApplicationFailure::builder(std::io::Error::other(message))
@@ -308,23 +786,35 @@ fn terminal_activity_error(kind: &str, message: &'static str) -> ActivityError {
         .build()
         .into()
 }
-fn invalid_output_response(status: reqwest::StatusCode, body: &[u8]) -> bool {
+fn terminal_service_error(status: reqwest::StatusCode, body: &[u8]) -> Option<&'static str> {
     if status != reqwest::StatusCode::UNPROCESSABLE_ENTITY {
-        return false;
+        return None;
     }
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) else {
-        return false;
+        return None;
     };
-    value
+    let code = value
         .get("error")
         .and_then(|v| v.get("code"))
-        .and_then(|v| v.as_str())
-        == Some("INVALID_AGENT_OUTPUT")
-        && value
-            .get("error")
-            .and_then(|v| v.get("retryable"))
-            .and_then(|v| v.as_bool())
-            == Some(false)
+        .and_then(|v| v.as_str());
+    if value
+        .get("error")
+        .and_then(|v| v.get("retryable"))
+        .and_then(|v| v.as_bool())
+        != Some(false)
+    {
+        return None;
+    }
+    match code {
+        Some("INVALID_AGENT_OUTPUT") => Some("INVALID_AGENT_OUTPUT"),
+        Some("EVIDENCE_CONTEXT_LIMIT") => Some("EVIDENCE_CONTEXT_LIMIT"),
+        Some("EDIT_CONFLICT") => Some("EDIT_CONFLICT"),
+        _ => None,
+    }
+}
+#[cfg(test)]
+fn invalid_output_response(status: reqwest::StatusCode, body: &[u8]) -> bool {
+    terminal_service_error(status, body) == Some("INVALID_AGENT_OUTPUT")
 }
 fn activity_options() -> ActivityOptions {
     ActivityOptions::start_to_close_timeout(Duration::from_secs(120))
@@ -379,18 +869,34 @@ impl ResearchActivities {
             }
             body.extend_from_slice(&chunk);
         }
-        decode_activity_response(status, &request.phase, &body)
+        decode_activity_response_inner(
+            status,
+            &request.phase,
+            &body,
+            request.evidence_refs && request.draft_id.is_some(),
+            request.evidence_refs,
+        )
     }
 }
+#[cfg(test)]
 fn decode_activity_response(
     status: reqwest::StatusCode,
     phase: &Phase,
     body: &[u8],
 ) -> Result<PhaseResponse, ActivityError> {
-    if invalid_output_response(status, body) {
+    decode_activity_response_inner(status, phase, body, false, false)
+}
+fn decode_activity_response_inner(
+    status: reqwest::StatusCode,
+    phase: &Phase,
+    body: &[u8],
+    allow_empty_plan: bool,
+    require_digest: bool,
+) -> Result<PhaseResponse, ActivityError> {
+    if let Some(code) = terminal_service_error(status, body) {
         return Err(terminal_activity_error(
-            "INVALID_AGENT_OUTPUT",
-            "Research agent returned invalid output",
+            code,
+            "Research service reported a terminal error",
         ));
     }
     if !status.is_success() {
@@ -398,9 +904,18 @@ fn decode_activity_response(
             std::io::Error::other(format!("Research activity returned HTTP {status}")).into(),
         );
     }
-    decode_activity_success(phase, body)
+    decode_activity_success_inner(phase, body, allow_empty_plan, require_digest)
 }
+#[cfg(test)]
 fn decode_activity_success(phase: &Phase, body: &[u8]) -> Result<PhaseResponse, ActivityError> {
+    decode_activity_success_inner(phase, body, false, false)
+}
+fn decode_activity_success_inner(
+    phase: &Phase,
+    body: &[u8],
+    allow_empty_plan: bool,
+    require_digest: bool,
+) -> Result<PhaseResponse, ActivityError> {
     let invalid = || {
         terminal_activity_error(
             "INVALID_ACTIVITY_RESPONSE",
@@ -408,7 +923,7 @@ fn decode_activity_success(phase: &Phase, body: &[u8]) -> Result<PhaseResponse, 
         )
     };
     let result: PhaseResponse = serde_json::from_slice(body).map_err(|_| invalid())?;
-    if !valid_response(phase, &result) {
+    if !valid_response_inner(phase, &result, allow_empty_plan, require_digest) {
         return Err(invalid());
     }
     Ok(result)
@@ -420,22 +935,54 @@ fn valid_revision(current: Option<&Brief>, incoming: &Brief) -> bool {
             incoming.revision > old.revision && incoming.instructions.starts_with(&old.instructions)
         })
 }
+#[cfg(test)]
 fn valid_response(phase: &Phase, value: &PhaseResponse) -> bool {
+    valid_response_inner(phase, value, false, false)
+}
+fn valid_response_inner(
+    phase: &Phase,
+    value: &PhaseResponse,
+    allow_empty_plan: bool,
+    require_digest: bool,
+) -> bool {
     let present = |v: &Option<String>| v.as_ref().is_some_and(|s| !s.trim().is_empty());
     match phase {
         Phase::Plan => {
-            !value.tasks.is_empty()
-                && value.tasks.len() <= MAX_FANOUT
-                && value.tasks.iter().all(|s| !s.trim().is_empty())
+            (allow_empty_plan || !value.tasks.is_empty())
+                && value.tasks.len() + value.edit_tasks.len() <= MAX_PLANNED_TASKS
+                && value.tasks.iter().chain(value.edit_tasks.iter()).all(|s| {
+                    !s.trim().is_empty() && s.len() <= 512 && !s.chars().any(char::is_control)
+                })
         }
         Phase::Research => present(&value.finding),
-        Phase::Draft => present(&value.draft_id),
+        Phase::Draft | Phase::Assemble => {
+            present(&value.draft_id) && (!require_digest || valid_digest(&value.draft_digest))
+        }
+        Phase::Edit => present(&value.proposal_id),
         Phase::Review => {
-            (value.approved && valid_digest(&value.approved_digest))
-                || (!value.approved && !value.feedback.is_empty())
+            value.feedback.len() <= 42
+                && value
+                    .feedback
+                    .iter()
+                    .all(|s| !s.trim().is_empty() && s.len() <= 65536)
+                && ((value.approved && valid_digest(&value.approved_digest))
+                    || (!value.approved && !value.feedback.is_empty()))
         }
         Phase::Publish => present(&value.artifact_id) && valid_digest(&value.approved_digest),
         Phase::Cancel => value.approved,
+        Phase::Finalize => {
+            value.approved
+                && value.findings.len() <= 168
+                && value.gaps.len() <= 168
+                && value
+                    .findings
+                    .iter()
+                    .all(|s| !s.trim().is_empty() && s.len() <= 128)
+                && value
+                    .gaps
+                    .iter()
+                    .all(|s| !s.trim().is_empty() && s.len() <= 600)
+        }
     }
 }
 
@@ -448,6 +995,67 @@ fn valid_digest(value: &Option<String>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn legacy_request_serialization_omits_new_fields() {
+        let value = PhaseRequest {
+            run_id: "run".into(),
+            phase: Phase::Research,
+            brief: Brief {
+                revision: 1,
+                instructions: vec!["brief".into()],
+            },
+            cycle: 1,
+            task: Some("task".into()),
+            findings: vec![],
+            feedback: vec![],
+            draft_id: None,
+            partial: false,
+            gaps: vec![],
+            max_tasks: None,
+            evidence_refs: false,
+            wrapping_up: false,
+            proposals: vec![],
+            base_digest: None,
+        };
+        assert_eq!(
+            serde_json::to_value(value).unwrap(),
+            serde_json::json!({
+                "run_id":"run", "phase":"research", "brief":{"revision":1,"instructions":["brief"]},
+                "cycle":1,"task":"task","findings":[],"feedback":[],"draft_id":null
+            })
+        );
+    }
+    #[test]
+    fn evidence_context_limit_is_nonretryable_only_when_explicit() {
+        assert_eq!(
+            terminal_service_error(
+                reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+                br#"{"error":{"code":"EVIDENCE_CONTEXT_LIMIT","retryable":false}}"#
+            ),
+            Some("EVIDENCE_CONTEXT_LIMIT")
+        );
+        assert_eq!(
+            terminal_service_error(
+                reqwest::StatusCode::SERVICE_UNAVAILABLE,
+                br#"{"error":{"code":"EVIDENCE_CONTEXT_LIMIT","retryable":false}}"#
+            ),
+            None
+        );
+    }
+    #[test]
+    fn adaptive_request_guard_counts_serialized_payload_and_cleanup_is_compact() {
+        let mut request = cleanup_request("run-id");
+        assert!(ensure_v2_request_size(&request).is_ok());
+        request.feedback = vec!["x".repeat(60_000); 18];
+        assert!(ensure_v2_request_size(&request).is_err());
+        let cleanup = cleanup_request("run-id");
+        assert!(
+            cleanup.feedback.is_empty()
+                && cleanup.findings.is_empty()
+                && cleanup.proposals.is_empty()
+        );
+        assert!(serde_json::to_vec(&cleanup).unwrap().len() < 1024);
+    }
     #[test]
     fn ordered_revisions_cannot_rewrite_history() {
         let first = Brief {

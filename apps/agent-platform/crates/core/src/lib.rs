@@ -23,7 +23,7 @@ pub struct Profile {
 impl Default for Profile {
     fn default() -> Self {
         Self {
-            fanout: 4,
+            fanout: 14,
             budget_seconds: 7200,
             review_cycles: 3,
         }

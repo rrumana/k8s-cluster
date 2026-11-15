@@ -15,8 +15,11 @@
   import Plus from '$lib/components/icons/Plus.svelte';
   import Spinner from '$lib/components/common/Spinner.svelte';
   import Markdown from '$lib/components/chat/Messages/Markdown.svelte';
-  type Run = { id: string; title: string | null; state: { status: string; revision: number; artifact_id?: string | null; request: { brief: string }; instructions: string[] } };
-  type Progress = { run_id: string; revision: number; status: string; phase: string | null; cycle: number | null; started_at: string; updated_at: string; counts: { planned: number; active: number; completed: number }; tasks: { label: string; status: string }[] };
+  type Run = { id: string; title: string | null; state: { status: string; revision: number; artifact_id?: string | null; request: { brief: string; profile?: { fanout: number; budget_seconds: number; review_cycles: number } }; instructions: string[] } };
+  type ArtifactSummary = { id: string; revision: number; kind: string; created_at: string; partial: boolean; gaps: string[] };
+  type Artifact = { id: string; run_id: string; revision: number; kind: string; content: unknown; test_only: boolean };
+  type TaskCounts = { planned: number; active: number; completed: number };
+  type Progress = { counts_by_type?: { research: TaskCounts; edit: TaskCounts }; max_concurrency?: number; wrapping_up?: boolean; latest_artifact?: {id: string; kind: string; partial: boolean; gaps: string[]} | null; run_id: string; revision: number; status: string; phase: string | null; cycle: number | null; started_at: string; updated_at: string; counts: { planned: number; active: number; completed: number }; tasks: { label: string; status: string; type?: 'research' | 'edit' }[] };
   type Memory = { id: string; content: string; scope: string; confirmed: boolean; expires_at: string | null };
   type Schedule = { id: string; name: string; brief: string; interval_seconds: number; state: string; sync_state: string; last_error?: string | null; next_action_at?: string | null };
   type Capabilities = { research_mode: 'synthetic' | 'unverified'; schedules_enabled: boolean; discord_enabled: boolean };
@@ -29,7 +32,9 @@
   let schedulesAvailable = true, inboxAvailable = true;
   let capabilities: Capabilities | null = null;
   let scheduleName = '', scheduleBrief = '', scheduleInterval = '86400', schedulePublic = false;
-  let artifact: { content: unknown; test_only: boolean } | null = null;
+  let artifact: Artifact | null = null;
+  let maxConcurrency = 14, draftsOpen = false, draftsLoading = false, draftError = '';
+  let drafts: ArtifactSummary[] = [], draftArtifact: Artifact | null = null, draftRequest = 0;
   let controller: AbortController | null = null;
   let streamMessage = '';
   let progress: Progress | null = null, progressUnavailable = false, sessionsOpen = false;
@@ -57,7 +62,7 @@
     return Number.isNaN(time.getTime()) ? value : time.toLocaleString();
   }
   function phaseLabel(phase: string): string {
-    const labels: Record<string, string> = { plan: 'Planning research', research: 'Investigating sources', draft: 'Writing report', review: 'Reviewing report', publish: 'Preparing report', cancel: 'Cancelling research' };
+    const labels: Record<string, string> = { plan: 'Planning research', research: 'Investigating sources', finalize: 'Collecting research findings', edit: 'Editing report', assemble: 'Assembling revisions', draft: 'Writing report', review: 'Reviewing report', publish: 'Preparing report', cancel: 'Cancelling research' };
     return labels[phase.toLowerCase()] ?? phase.replace(/_/g, ' ');
   }
   function toggleMessage(index: number) {
@@ -72,6 +77,40 @@
     if (typeof content === 'string') return content;
     if (content && typeof content === 'object' && 'markdown' in content && typeof content.markdown === 'string') return content.markdown;
     return JSON.stringify(content, null, 2);
+  }
+  function partialReport(content: unknown): boolean {
+    return !!content && typeof content === 'object' && 'partial' in content && content.partial === true;
+  }
+  function reportGaps(content: unknown): string[] {
+    return content && typeof content === 'object' && 'gaps' in content && Array.isArray(content.gaps)
+      ? content.gaps.filter((gap): gap is string => typeof gap === 'string') : [];
+  }
+  function resetDrafts() {
+    draftRequest += 1; draftsOpen = false; draftsLoading = false; drafts = []; draftArtifact = null; draftError = '';
+  }
+  async function toggleDrafts() {
+    if (!selected) return;
+    if (draftsOpen) { resetDrafts(); return; }
+    const runId = selected.id, requestId = ++draftRequest;
+    draftsOpen = true; draftsLoading = true; draftError = '';
+    try {
+      const result: ArtifactSummary[] = await api(`/runs/${runId}/artifacts`);
+      if (selected?.id === runId && requestId === draftRequest) drafts = result.filter(item => item.kind === 'draft').reverse();
+    } catch { if (selected?.id === runId && requestId === draftRequest) draftError = 'Saved drafts are temporarily unavailable.'; }
+    finally { if (requestId === draftRequest) draftsLoading = false; }
+  }
+  async function viewDraft(id: string) {
+    if (!selected) return;
+    const runId = selected.id, requestId = ++draftRequest;
+    draftsLoading = true; draftError = '';
+    try {
+      const result: Artifact = await api(`/artifacts/${id}`);
+      if (selected?.id === runId && requestId === draftRequest) {
+        if (result.kind !== 'draft' || result.run_id !== runId) throw new Error('Invalid draft');
+        draftArtifact = result;
+      }
+    } catch { if (selected?.id === runId && requestId === draftRequest) draftError = 'Could not read this saved draft.'; }
+    finally { if (requestId === draftRequest) draftsLoading = false; }
   }
   async function idempotencySlot(path: string, body: unknown) {
     const data = new TextEncoder().encode(JSON.stringify([path, body]));
@@ -163,7 +202,7 @@
     return progressTask;
   }
   function newRun() {
-    controller?.abort(); selected = null; expandedMessages = new Set(); progress = null; artifact = null; streamMessage = ''; instruction = ''; sessionsOpen = false;
+    controller?.abort(); resetDrafts(); maxConcurrency = 14; selected = null; expandedMessages = new Set(); progress = null; artifact = null; streamMessage = ''; instruction = ''; sessionsOpen = false;
   }
   function composerKey(event: KeyboardEvent) {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -174,7 +213,7 @@
   async function createRun() {
     if (busy || !researchAvailable) return; busy = true; mutationVersion += 1;
     try {
-      selected = await api('/runs', 'POST', { kind: 'research', brief });
+      selected = await api('/runs', 'POST', { kind: 'research', brief, profile: { fanout: Number(maxConcurrency), budget_seconds: 7200, review_cycles: 3 } });
       brief = ''; await refresh(); if (selected) { void titleRun(selected); void refreshProgress(selected.id); void watch(selected.id); }
     } catch (e) { error = e instanceof Error ? e.message : 'Could not create run'; }
     finally { busy = false; }
@@ -195,7 +234,7 @@
       if (selected?.id === run.id && selected?.state.artifact_id === run.state.artifact_id) artifact = result;
     } catch (e) { error = e instanceof Error ? e.message : 'Could not load report'; }
   }
-  async function selectRun(run: Run) { selected = run; expandedMessages = new Set(); progress = null; sessionsOpen = false; void titleRun(run); void refreshProgress(run.id); await loadArtifact(run); if (selected?.id === run.id) void watch(run.id); }
+  async function selectRun(run: Run) { resetDrafts(); selected = run; expandedMessages = new Set(); progress = null; sessionsOpen = false; void titleRun(run); void refreshProgress(run.id); await loadArtifact(run); if (selected?.id === run.id) void watch(run.id); }
   function reconnectDelay(ms: number, signal: AbortSignal): Promise<void> {
     return new Promise((resolve, reject) => {
       if (signal.aborted) { reject(new Error('aborted')); return; }
@@ -371,16 +410,27 @@
                 <section aria-label="Research progress" class="flex gap-3 text-sm text-gray-700 dark:text-gray-200">
                   <div class="mt-0.5 shrink-0 text-gray-500"><Sparkles className="size-5" /></div>
                   <div class="min-w-0 flex-1 space-y-2">
-                    <div class="flex flex-wrap items-center gap-2"><h2 class="font-semibold text-gray-900 dark:text-gray-100">{terminal ? 'Research ' + selected.state.status : progress?.phase ? phaseLabel(progress.phase) : 'Research in progress'}</h2>{#if !terminal && selected.state.status !== 'paused'}<Spinner className="size-4" />{/if}</div>
+                    <div class="flex flex-wrap items-center gap-2"><h2 class="font-semibold text-gray-900 dark:text-gray-100">{terminal ? 'Research ' + selected.state.status : progress?.phase === 'finalize' && progress?.wrapping_up ? 'Wrapping up research' : progress?.phase ? phaseLabel(progress.phase) : 'Research in progress'}</h2>{#if !terminal && selected.state.status !== 'paused'}<Spinner className="size-4" />{/if}</div>
                     <p class="text-xs text-gray-500">Status: {selected.state.status}</p>
+                    {#if progress?.wrapping_up && !terminal}<p class="text-sm text-gray-600 dark:text-gray-300">Wrapping up the available work for a report. Any unfinished work will be called out.</p>{/if}
                     {#if progress}
                       {#if progress.counts.planned > 0}<p class="text-sm text-gray-600 dark:text-gray-300">{progress.counts.completed} of {progress.counts.planned} tasks completed{progress.counts.active ? ` · ${progress.counts.active} active` : ''}</p>{/if}
-                      {#if progress.tasks.length}<ul class="space-y-1 text-xs text-gray-500 dark:text-gray-400">{#each progress.tasks as task}<li class="break-words">{task.label} <span class="capitalize">· {task.status}</span></li>{/each}</ul>{/if}
+                      {#if progress.counts_by_type && progress.counts_by_type.edit.planned > 0}<p class="text-xs text-gray-500">{progress.counts_by_type.research.completed} of {progress.counts_by_type.research.planned} investigator jobs complete · {progress.counts_by_type.edit.completed} of {progress.counts_by_type.edit.planned} edit jobs complete</p>{/if}
+                      {#if progress.tasks.length}<ul class="max-h-64 space-y-1 overflow-y-auto text-xs text-gray-500 dark:text-gray-400">{#each progress.tasks as task}<li class="break-words"><span class="font-medium">{task.type === 'edit' ? 'Editor' : 'Investigator'}:</span> {task.label} <span class="capitalize">· {task.status}</span></li>{/each}</ul>{/if}
                       <p class="text-xs text-gray-500">Elapsed {elapsed(progress.started_at, terminal ? Date.parse(progress.updated_at) : clockNow)}</p>
                     {:else if progressUnavailable}<p class="text-xs text-gray-500">Detailed progress is temporarily unavailable.</p>{/if}
-                    <details class="text-xs text-gray-500"><summary class="cursor-pointer py-1 hover:text-gray-800 dark:hover:text-gray-200">Run details and controls</summary><p class="mt-2">Revision {selected.state.revision}{progress?.cycle ? ` · Cycle ${progress.cycle}` : ''} · {streamMessage}{#if progress} · Last recorded update {localTime(progress.updated_at)}{/if}</p><div class="mt-2 flex flex-wrap gap-3"><button disabled={busy || !['queued','running'].includes(selected.state.status)} class="hover:underline disabled:opacity-40" on:click={() => command('pause')}>Pause</button><button disabled={busy || selected.state.status !== 'paused'} class="hover:underline disabled:opacity-40" on:click={() => command('resume')}>Resume</button><button disabled={busy || terminal || selected.state.status === 'cancelling'} class="hover:underline disabled:opacity-40" on:click={() => command('cancel')}>Cancel run</button></div></details>
+                    <details class="text-xs text-gray-500"><summary class="cursor-pointer py-1 hover:text-gray-800 dark:hover:text-gray-200">Run details and controls</summary><p class="mt-2">Revision {selected.state.revision}{progress?.cycle ? ` · Cycle ${progress.cycle}` : ''}{progress?.max_concurrency ? ` · Max concurrent investigators ${progress.max_concurrency}` : ''} · {streamMessage}{#if progress} · Last recorded update {localTime(progress.updated_at)}{/if}</p><div class="mt-2 flex flex-wrap gap-3"><button disabled={busy || !['queued','running'].includes(selected.state.status)} class="hover:underline disabled:opacity-40" on:click={() => command('pause')}>Pause</button><button disabled={busy || selected.state.status !== 'paused'} class="hover:underline disabled:opacity-40" on:click={() => command('resume')}>Resume</button><button disabled={busy || terminal || selected.state.status === 'cancelling'} class="hover:underline disabled:opacity-40" on:click={() => command('cancel')}>Cancel run</button><button type="button" aria-expanded={draftsOpen} class="hover:underline" on:click={toggleDrafts}>Drafts</button></div></details>
+                    {#if draftsOpen}
+                      <section aria-label="Saved drafts" class="space-y-3 rounded-xl border border-gray-200 p-3 dark:border-gray-700">
+                        <h3 class="font-medium">Saved drafts</h3><p class="text-xs text-gray-500">May be unfinished or rejected; use the published report for the final result.</p>
+                        {#if draftError}<p role="status" class="text-xs text-gray-500">{draftError}</p>{/if}
+                        {#if draftsLoading}<p class="text-xs text-gray-500">Loading draft…</p>{:else if !drafts.length}<p class="text-xs text-gray-500">No saved drafts yet.</p>{/if}
+                        <ul class="space-y-1">{#each drafts as draft}<li><button type="button" disabled={draftsLoading} class="text-left text-xs underline disabled:opacity-40" on:click={() => viewDraft(draft.id)}>Draft · revision {draft.revision} · {localTime(draft.created_at)}{draft.partial ? ' · Partial' : ''}</button></li>{/each}</ul>
+                        {#if draftArtifact}<article aria-label="Unpublished draft" class="space-y-2"><p class="text-xs font-medium text-amber-800 dark:text-amber-200">Unpublished draft · not the final report{partialReport(draftArtifact.content) ? ' · Partial' : ''}</p><div class="prose prose-sm max-w-none break-words dark:prose-invert"><Markdown id="agent-draft-{draftArtifact.id}" content={reportText(draftArtifact.content)} allowHtml={false} allowRemoteContent={false} allowEmbeds={false} editCodeBlock={false} /></div></article>{/if}
+                      </section>
+                    {/if}
                     {#if artifact}
-                      <section class="space-y-3 pt-3" aria-label="Report"><h3 class="text-sm font-semibold text-gray-900 dark:text-gray-100">Report <span class="ml-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">{artifact.test_only ? 'Test only' : 'Unverified'}</span></h3><div class="prose prose-sm max-w-none break-words text-gray-700 dark:prose-invert dark:text-gray-200"><Markdown id="agent-report-{selected.id}" content={reportText(artifact.content)} allowHtml={false} allowRemoteContent={false} allowEmbeds={false} editCodeBlock={false} /></div></section>
+                      <section class="space-y-3 pt-3" aria-label="Report"><h3 class="text-sm font-semibold text-gray-900 dark:text-gray-100">{partialReport(artifact.content) ? 'Partial report' : 'Report'} <span class="ml-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">{artifact.test_only ? 'Test only' : 'Unverified'}</span></h3>{#if partialReport(artifact.content)}<p role="status" class="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">This report is partial. Some planned work was not completed.</p>{#if reportGaps(artifact.content).length}<details class="text-xs text-gray-500"><summary class="cursor-pointer">Unfinished work ({reportGaps(artifact.content).length})</summary><ul class="mt-2 list-disc space-y-1 pl-4">{#each reportGaps(artifact.content) as gap}<li class="break-words">{gap}</li>{/each}</ul></details>{/if}{/if}<div class="prose prose-sm max-w-none break-words text-gray-700 dark:prose-invert dark:text-gray-200"><Markdown id="agent-report-{selected.id}" content={reportText(artifact.content)} allowHtml={false} allowRemoteContent={false} allowEmbeds={false} editCodeBlock={false} /></div></section>
                     {/if}
                   </div>
                 </section>
@@ -456,6 +506,6 @@
     </div>
   </main>
   {#if pane === 'research' && access && !loading}
-    <footer class="shrink-0 px-4 pb-4 pt-2 sm:px-6"><form class="mx-auto max-w-3xl" on:submit|preventDefault={() => selected ? command('instruct') : createRun()}><MessageComposerShell><label class="sr-only" for={selected ? 'instruction' : 'brief'}>{selected ? 'Add instruction' : 'Research brief'}</label>{#if selected}<textarea id="instruction" bind:value={instruction} disabled={!canInstruct || busy} maxlength="16000" rows="2" placeholder={terminal ? 'This research session has ended' : 'Add an instruction…'} on:keydown={composerKey} class="max-h-48 w-full resize-y bg-transparent px-4 pt-3 text-sm outline-none placeholder:text-gray-400 disabled:opacity-50"></textarea>{:else}<textarea id="brief" bind:value={brief} disabled={busy || !researchAvailable} required maxlength="16000" rows="2" placeholder="What would you like to research?" on:keydown={composerKey} class="max-h-48 w-full resize-y bg-transparent px-4 pt-3 text-sm outline-none placeholder:text-gray-400 disabled:opacity-50"></textarea>{/if}<div class="flex justify-end px-3 pb-3"><button type="submit" disabled={busy || (selected ? !canInstruct || !instruction.trim() : !researchAvailable || !brief.trim())} class="rounded-full bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:opacity-40 dark:bg-gray-100 dark:text-gray-900">{selected ? 'Send instruction' : 'Start research'}</button></div></MessageComposerShell></form></footer>
+    <footer class="shrink-0 px-4 pb-4 pt-2 sm:px-6"><form class="mx-auto max-w-3xl" on:submit|preventDefault={() => selected ? command('instruct') : createRun()}>{#if !selected}<div class="mb-2 flex flex-wrap items-center gap-2 text-xs text-gray-500"><label for="research-concurrency">Max concurrent investigators</label><select id="research-concurrency" bind:value={maxConcurrency} disabled={busy || !researchAvailable} class="rounded-lg border border-gray-200 bg-transparent px-2 py-1 dark:border-gray-700">{#each [1,2,4,8,14] as limit}<option value={limit}>{limit}</option>{/each}</select><p class="basis-full">The planner chooses the tasks; this limits how many can run at once.</p></div>{/if}<MessageComposerShell><label class="sr-only" for={selected ? 'instruction' : 'brief'}>{selected ? 'Add instruction' : 'Research brief'}</label>{#if selected}<textarea id="instruction" bind:value={instruction} disabled={!canInstruct || busy} maxlength="16000" rows="2" placeholder={terminal ? 'This research session has ended' : 'Add an instruction…'} on:keydown={composerKey} class="max-h-48 w-full resize-y bg-transparent px-4 pt-3 text-sm outline-none placeholder:text-gray-400 disabled:opacity-50"></textarea>{:else}<textarea id="brief" bind:value={brief} disabled={busy || !researchAvailable} required maxlength="16000" rows="2" placeholder="What would you like to research?" on:keydown={composerKey} class="max-h-48 w-full resize-y bg-transparent px-4 pt-3 text-sm outline-none placeholder:text-gray-400 disabled:opacity-50"></textarea>{/if}<div class="flex justify-end px-3 pb-3"><button type="submit" disabled={busy || (selected ? !canInstruct || !instruction.trim() : !researchAvailable || !brief.trim())} class="rounded-full bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:opacity-40 dark:bg-gray-100 dark:text-gray-900">{selected ? 'Send instruction' : 'Start research'}</button></div></MessageComposerShell></form></footer>
   {/if}
 </div>

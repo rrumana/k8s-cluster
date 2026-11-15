@@ -181,6 +181,8 @@ spec:
           value: platform-research-repair
         - name: KAGENT_DRAFT_AGENT
           value: platform-research-writer
+        - name: KAGENT_EDIT_AGENT
+          value: platform-research-editor
         - name: KAGENT_REVIEW_AGENT
           value: platform-research-reviewer
         securityContext:

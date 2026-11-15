@@ -17,7 +17,7 @@ use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 const AUDIENCE: &str = "kagent-invocation";
 const SESSION: &str = "/kagent.api.v1.SessionService/";
 const A2A: &str = "/lf.a2a.v1.A2AService/";
-const MAX_REQUEST: usize = 1024 * 1024;
+const MAX_REQUEST: usize = 8 * 1024 * 1024;
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
 
 #[derive(Clone)]
@@ -143,6 +143,9 @@ fn decode<T: Message + Default>(body: &[u8]) -> Result<T, StatusCode> {
 /// Decode and reencode the projection so unknown protobuf fields cannot smuggle
 /// tools, extra session options, or streaming configuration through the gateway.
 pub fn authorize(path: &str, bytes: &[u8], roles: &[String]) -> Result<Vec<u8>, StatusCode> {
+    if bytes.len() > MAX_REQUEST {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    }
     let body = unframe(bytes)?;
     let output = match path.strip_prefix(SESSION) {
         Some("CreateSession") => {
@@ -225,6 +228,9 @@ pub fn authorize(path: &str, bytes: &[u8], roles: &[String]) -> Result<Vec<u8>, 
             _ => return Err(StatusCode::FORBIDDEN),
         },
     };
+    if output.len().saturating_add(5) > MAX_REQUEST {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    }
     Ok(frame(&output))
 }
 async fn invoke(
@@ -302,6 +308,33 @@ mod tests {
     use super::*;
     fn roles() -> Vec<String> {
         vec!["kagent/platform-research-planner".into()]
+    }
+    #[test]
+    fn large_authorized_agent_request_is_bounded_by_wire_limit() {
+        let request = a2a::SendMessageRequest {
+            tenant: "kagent/platform-research-planner".into(),
+            message: Some(a2a::Message {
+                message_id: "message-1".into(),
+                context_id: "session-1".into(),
+                role: 1,
+                parts: vec![a2a::Part {
+                    content: Some(a2a::part::Content::Text("x".repeat(2 * 1024 * 1024))),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let body = frame(&request.encode_to_vec());
+        assert!(authorize(&format!("{A2A}SendMessage"), &body, &roles()).is_ok());
+        assert_eq!(
+            authorize(
+                &format!("{A2A}SendMessage"),
+                &vec![0; MAX_REQUEST + 1],
+                &roles()
+            ),
+            Err(StatusCode::PAYLOAD_TOO_LARGE)
+        );
     }
     #[tokio::test]
     async fn verifies_identity_before_dispatch_and_strips_caller_headers() {

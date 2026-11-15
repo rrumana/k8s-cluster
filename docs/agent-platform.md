@@ -27,31 +27,58 @@ Open [Research](https://chat.rcrumana.xyz/agent-platform?pane=research) to submi
 public brief, select a run, follow events, add corrections, pause/resume, cancel
 and retrieve its report. Generated titles and a compact session menu organize runs;
 phase/task progress comes from durable records, without a token or tool-output stream.
-Corrections replan against ordered instructions. Budget
-exhaustion closes a run after cleanup; extending a closed budget needs a new run.
-Cancellation remains unresolved until remote termination is confirmed.
+Corrections replan against ordered instructions. Saved drafts are available through
+Run details and controls, labeled as unpublished. Cancellation remains unresolved
+until remote termination is confirmed.
 
-The Temporal pipeline uses distinct planner, researcher, writer and reviewer
+The Temporal pipeline uses distinct planner, researcher, writer, editor and reviewer
 [Agents](../cluster/apps/ai/kagent/agent-platform-roles/roles.yaml). Only the
 researcher has public-search/read tools. Review binds the exact draft digest and
 brief, but reports are **model-generated and unverified**: source URL checks and
 model review do not independently establish factual accuracy or citation support.
 Fixture mode is labeled `Test only`; unknown capability mode disables new work.
-Defaults are four research tasks, a two-hour budget and three review cycles;
-fanout is capped at fourteen within sixteen shared A2A permits. Review rejection
-starts another bounded cycle; publication requires approval of the exact draft.
+The planner chooses research and editing work from the brief, retained findings,
+current draft and review feedback. Each round permits up to 56 combined jobs;
+the default concurrency ceiling is fourteen within sixteen shared A2A permits.
+Slots are reused as jobs finish. Follow-up rounds may require no new research.
+The first report is one coherent writer generation; later editors propose exact
+changes to its body. Conflicting edits trigger one coherent revision with all
+proposals retained. Up to three reviews are allowed; publication requires approval
+of the exact assembled or rewritten draft.
+
+Accepted findings and their reported sources are immutable PostgreSQL records;
+Temporal carries references. New runs have no eight-source quota; legacy runs retain
+their original limit. The service preserves
+returned references and caveats, bounds finding text to 128 KiB and rejects evidence
+that exceeds the inference transport budget explicitly, without silently dropping
+sources. Serialized workflow activity requests are limited to 1 MiB; excess feedback
+fails explicitly and still permits remote cleanup. Planner, writer, reviewer and
+editor use high reasoning with a 131,072-token
+generation ceiling; investigators use 65,536. These limits include reasoning tokens
+and apply per model call, not to the whole research run.
+
+For a two-hour run, new investigation stops at 100 minutes, leaving 20 minutes for
+synthesis and review. Shorter runs reserve up to half their budget. Completed
+findings are retained while unfinished investigations are stopped. Reports with
+unfinished work explicitly list their gaps and are marked partial; they still need
+review approval. At the hard deadline, remaining work is cancelled and the run fails
+if no report was published. Unpublished drafts remain inspectable. Confirming remote
+termination can extend cleanup beyond the budget. Pausing does not stop the clock.
+Already-started workflows retain their original orchestration version during upgrades.
 
 Completed findings tolerate bounded formatting differences while preserving
 qualifications. Eligible invalid findings get one durable reformat attempt through
 a separate Agent without research tools; it cannot add sources or facts.
-Unrecoverable output fails the run after confirmed remote cleanup. Transient
+Unusable investigator output becomes an explicit coverage gap; without any accepted
+findings, the run fails. Invalid editor proposals fall back to the writer. Transient
 transport/provider errors retain bounded backoff within the run budget.
 
 ```mermaid
 flowchart LR
-    plan["Plan"] --> research["Parallel investigators"] --> draft["Write report"] --> review["Review exact draft"]
+    plan["Plan remaining work"] --> research["Investigate missing evidence"] --> draft["Write or edit current draft"] --> review["Review exact draft"]
+    plan -->|"Existing evidence is sufficient"| draft
     review -->|"Approved"| publish["Publish / inbox"]
-    review -->|"Rejected; cycles remain"| plan
+    review -->|"Targeted feedback; cycles remain"| plan
 ```
 
 Open [Assistant](https://chat.rcrumana.xyz/agent-platform?pane=assistant) for Inbox,
@@ -61,7 +88,7 @@ Inbox items open their exact run/report and support read/dismiss; terminal failu
 are also recorded.
 
 Schedules require an explicitly public brief and an interval from 15 minutes to
-31 days. Their bounded profile permits 1–4 research tasks, 60–1800 seconds and
+31 days. Their bounded profile permits 1–4 concurrent jobs, 60–1800 seconds and
 1–2 review cycles. Only the supplied brief is sent, without private memory/chat
 or cluster context. Enable operator qualification in [configuration](../cluster/apps/ai/agent-platform/config.env).
 Temporal Schedules start durable Tick workflows with duplicate/overlap fences;

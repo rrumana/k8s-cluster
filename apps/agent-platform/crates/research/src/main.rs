@@ -66,6 +66,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             name,
         })?;
     }
+    if let Ok(name) = std::env::var("KAGENT_EDIT_AGENT") {
+        service = service.with_editor_role(ResourceReference {
+            namespace: namespace.clone(),
+            name,
+        })?;
+    }
     let reconciler = service.clone();
     tokio::spawn(async move {
         loop {
