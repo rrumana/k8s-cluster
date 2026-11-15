@@ -178,6 +178,11 @@ spec:
         - name: KAGENT_RESEARCH_AGENT
           value: platform-research-investigator
         - {name: KAGENT_OPENING_MESSAGE_DEDUP, value: 'true'}
+        - {name: KAGENT_SCOPED_RESEARCH_AGENT, value: platform-research-investigator-scoped}
+        - {name: RETRIEVAL_JWT_ISSUER, value: 'https://idp.ate-system.svc'}
+        - {name: RETRIEVAL_JWT_AUDIENCE, value: agent-platform-retrieval}
+        - {name: RETRIEVAL_ATESPACE, value: kagent}
+        - {name: RETRIEVAL_CA_PATH, value: /substrate-ca/trust-bundle.pem}
         - name: RESEARCH_REPAIR_AGENT
           value: platform-research-repair
         - name: KAGENT_DRAFT_AGENT
@@ -205,6 +210,7 @@ spec:
         - name: kagent-token
           mountPath: /var/run/kagent
           readOnly: true
+        - {name: substrate-ca, mountPath: /substrate-ca, readOnly: true}
         - name: invocation-ca
           mountPath: /invocation-ca
           readOnly: true
@@ -225,6 +231,14 @@ spec:
           periodSeconds: 5
           failureThreshold: 30
       volumes:
+      - name: substrate-ca
+        projected:
+          sources:
+          - clusterTrustBundle:
+              signerName: servicedns.podcert.ate.dev/identity
+              labelSelector:
+                matchLabels: {podcert.ate.dev/canarying: live}
+              path: trust-bundle.pem
       - name: postgres-ca
         secret:
           secretName: pg-ai-ca

@@ -458,3 +458,16 @@ spec:
   - port: http
     interval: 30s
     scrapeTimeout: 10s
+
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: agent-platform-retrieval-upstream, namespace: agent-research}
+spec:
+  podSelector: {matchLabels: {app: kagent-research}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: agent-platform}}
+          podSelector: {matchLabels: {app: agent-platform-research}}
+      ports: [{protocol: TCP, port: 8000}]
