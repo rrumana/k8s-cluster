@@ -145,7 +145,7 @@ Secrets or mutations.
 
 Public retrieval uses the free Bing, Mwmbl and Wikipedia engines in the
 [SearXNG configuration](../cluster/apps/ai/kagent/research/settings.yml).
-Fourteen distinct searches can wait in a FIFO queue; identical searches are
+Up to fourteen distinct searches are admitted through a FIFO queue; identical searches are
 cached/coalesced. Provider requests are serialized and start at least one second
 apart; document reads have separate capacity. Engine failures back off independently,
 so one failed engine does not suspend healthy ones. Empty partial results explicitly

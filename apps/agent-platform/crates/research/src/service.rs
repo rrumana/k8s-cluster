@@ -2025,6 +2025,10 @@ fn sourced_finding(value: &Value) -> Result<String> {
     sourced_finding_with_limits(value, false)
 }
 fn sourced_finding_with_limits(value: &Value, extended: bool) -> Result<String> {
+    if extended && value.get("findings").is_some() {
+        let normalized = normalize_finding_array(value)?;
+        return sourced_finding_with_limits(&normalized, true);
+    }
     let claim = nonempty_text(value.get("finding"))?;
     if claim.len() > if extended { 131_072 } else { 16_384 } {
         return Err(if extended {
@@ -2106,6 +2110,76 @@ fn sourced_finding_with_limits(value: &Value, extended: bool) -> Result<String> 
         return Err(evidence_context_limit());
     }
     Ok(finding)
+}
+
+/// Preserve every statement and its ordered source/limitation association when
+/// an investigator returns multiple complete sourced findings in one artifact.
+/// The aggregate still goes through the normal extended evidence validator.
+fn normalize_finding_array(value: &Value) -> Result<Value> {
+    let invalid_array = || ServiceError(StatusCode::BAD_GATEWAY, "invalid findings array");
+    let object = value.as_object().ok_or_else(invalid_array)?;
+    if object.len() != 1 {
+        return Err(invalid_array());
+    }
+    let items = object
+        .get("findings")
+        .and_then(Value::as_array)
+        .ok_or_else(invalid_array)?;
+    if items.is_empty() || items.len() > 168 {
+        return Err(invalid_array());
+    }
+    let mut statements = Vec::with_capacity(items.len());
+    let mut sources = Vec::new();
+    let mut limitations = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        let map = item.as_object().ok_or_else(invalid_array)?;
+        if map.len() != 3
+            || !["finding", "sources", "limitations"]
+                .iter()
+                .all(|key| map.contains_key(*key))
+        {
+            return Err(invalid_array());
+        }
+        let entries = map
+            .get("sources")
+            .and_then(Value::as_array)
+            .ok_or_else(invalid_array)?;
+        if entries.iter().any(|source| {
+            source.as_object().is_none_or(|entry| {
+                entry.len() != 2 || !entry.contains_key("title") || !entry.contains_key("url")
+            })
+        }) {
+            return Err(invalid_array());
+        }
+        // Reuse the exact per-item validation before aggregating anything.
+        let validated: Value = serde_json::from_str(&sourced_finding_with_limits(item, true)?)
+            .map_err(|_| invalid_array())?;
+        let item_sources = validated["sources"].as_array().ok_or_else(invalid_array)?;
+        let item_limitations = validated["limitations"]
+            .as_array()
+            .ok_or_else(invalid_array)?;
+        let first_source = sources.len() + 1;
+        let first_limitation = limitations.len() + 1;
+        sources.extend(item_sources.iter().cloned());
+        limitations.extend(item_limitations.iter().cloned());
+        let limitation_range = if item_limitations.is_empty() {
+            "none".to_owned()
+        } else {
+            format!("{}-{}", first_limitation, limitations.len())
+        };
+        statements.push(format!(
+            "Finding {} (source entries {}-{}; limitation entries {}):\n{}",
+            index + 1,
+            first_source,
+            sources.len(),
+            limitation_range,
+            validated["finding"].as_str().ok_or_else(invalid_array)?
+        ));
+        if statements.iter().map(String::len).sum::<usize>() > 131_072 {
+            return Err(evidence_context_limit());
+        }
+    }
+    Ok(json!({"finding":statements.join("\n\n"),"sources":sources,"limitations":limitations}))
 }
 fn validate_source_findings(findings: &[String]) -> Result<Vec<Value>> {
     validate_source_findings_with_limits(findings, false)
@@ -2461,6 +2535,58 @@ mod tests {
         assert_eq!(value["limitations"], original["limitations"]);
         let report = qualify_report_with_limits("body", &[encoded], true).unwrap();
         assert_eq!(report.matches("https://example.org/").count(), 20);
+    }
+    #[test]
+    fn extended_findings_array_preserves_statements_sources_and_limitations() {
+        let items: Vec<Value> = (0..13).map(|i| {
+            let sources: Vec<Value> = (0..if i < 8 {3} else {2}).map(|j|
+                json!({"title":format!("source {i}-{j}"),"url":format!("https://example.org/{i}/{j}")})).collect();
+            let limitations: Vec<String> = (0..if i == 0 {4} else {3}).map(|j|format!("qualification {i}-{j}")).collect();
+            json!({"finding":format!("original statement {i}"),"sources":sources,"limitations":limitations})
+        }).collect();
+        let input = json!({"findings":items});
+        assert!(
+            sourced_finding(&input).is_err(),
+            "legacy single-finding contract stays unchanged"
+        );
+        let value: Value =
+            serde_json::from_str(&sourced_finding_with_limits(&input, true).unwrap()).unwrap();
+        let text = value["finding"].as_str().unwrap();
+        let actual_sources = value["sources"].as_array().unwrap();
+        let actual_limitations = value["limitations"].as_array().unwrap();
+        assert_eq!(actual_sources.len(), 34);
+        assert_eq!(actual_limitations.len(), 40);
+        let expected_sources: Vec<Value> = items
+            .iter()
+            .flat_map(|item| item["sources"].as_array().unwrap().clone())
+            .collect();
+        let expected_limitations: Vec<Value> = items
+            .iter()
+            .flat_map(|item| item["limitations"].as_array().unwrap().clone())
+            .collect();
+        assert_eq!(*actual_sources, expected_sources);
+        assert_eq!(*actual_limitations, expected_limitations);
+        for i in 0..13 {
+            assert!(text.contains(&format!("original statement {i}")));
+        }
+        assert!(text.contains("Finding 1 (source entries 1-3; limitation entries 1-4)"));
+        assert!(text.contains("Finding 13 (source entries 33-34; limitation entries 38-40)"));
+    }
+    #[test]
+    fn extended_findings_array_rejects_nested_unknown_and_oversized_content() {
+        let valid = json!({"finding":"claim","sources":[{"title":"source","url":"https://example.org/a"}],"limitations":[]});
+        for invalid in [
+            json!({"findings":[]}),
+            json!({"findings":[{"findings":[valid.clone()]}]}),
+            json!({"findings":[valid.clone()],"extra":"would be dropped"}),
+            json!({"findings":[{"finding":"claim","sources":[{"title":"s","url":"https://example.org","quote":"must not disappear"}],"limitations":[]}]}),
+        ] {
+            assert!(sourced_finding_with_limits(&invalid, true).is_err());
+        }
+        let large = json!({"finding":"x".repeat(70_000),"sources":[{"title":"s","url":"https://example.org"}],"limitations":[]});
+        assert!(
+            sourced_finding_with_limits(&json!({"findings":[large.clone(),large]}), true).is_err()
+        );
     }
     #[test]
     fn reference_prompt_planner_limit_is_independent_of_concurrency() {
