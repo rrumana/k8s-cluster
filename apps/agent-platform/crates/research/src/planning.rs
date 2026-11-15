@@ -33,7 +33,10 @@ impl Service {
         {
             prompt["validation_feedback"]["scope_audit"] = json!(feedback);
         }
-        if request.incremental {
+        if request.adaptive_research && request.phase == Phase::Clarify {
+            let original_task = self.finish_operation(original).await?;
+            clarify_correction(&mut prompt, task_json(&original_task).ok());
+        } else if request.incremental {
             let original_task = self.finish_operation(original).await?;
             if let Ok(candidate) = task_json(&original_task) {
                 prompt["candidate_plan"] = candidate;
@@ -68,9 +71,9 @@ impl Service {
         self.ensure_planning_admission(&mut tx, run_id, request.incremental)
             .await?;
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO agent_operations(id,run_id,step_key,session_request_id,message_id,status,agent_namespace,agent_name,request_sha256,instruction_revision) VALUES($1,$2,$3,$4,$5,'prepared',$6,$7,$8,$9) ON CONFLICT(run_id,step_key) DO NOTHING")
+        let prepared = sqlx::query("INSERT INTO agent_operations(id,run_id,step_key,session_request_id,message_id,status,agent_namespace,agent_name,request_sha256,instruction_revision) VALUES($1,$2,$3,$4,$5,'prepared',$6,$7,$8,$9) ON CONFLICT(run_id,step_key) DO NOTHING")
             .bind(id).bind(run_id).bind(&retry.step_key).bind(format!("session-{id}")).bind(format!("message-{id}"))
-            .bind(&retry.agent.namespace).bind(&retry.agent.name).bind(request_hash(&retry)).bind(request.brief.revision as i64).execute(&mut *tx).await?;
+            .bind(&retry.agent.namespace).bind(&retry.agent.name).bind(request_hash(&retry)).bind(request.brief.revision as i64).execute(&mut *tx).await?.rows_affected() == 1;
         let saved: Vec<u8> = sqlx::query_scalar(
             "SELECT request_sha256 FROM agent_operations WHERE run_id=$1 AND step_key=$2",
         )
@@ -82,12 +85,25 @@ impl Service {
             return Err(conflict());
         }
         tx.commit().await?;
+        if prepared {
+            // Only fixed validation reasons; never log prompt or model content.
+            eprintln!(
+                "research format correction: run={run_id} phase={:?} reason={}",
+                request.phase, cause.0
+            );
+        }
         let task = self.finish_operation(&retry).await?;
         match self
             .interpret(run_id, run, request, draft, retry.clone(), &task)
             .await
         {
-            Err(ServiceError(StatusCode::BAD_GATEWAY, _)) => Err(invalid_output()),
+            Err(ServiceError(StatusCode::BAD_GATEWAY, reason)) => {
+                eprintln!(
+                    "research format correction failed: run={run_id} phase={:?} reason={reason}",
+                    request.phase
+                );
+                Err(invalid_output())
+            }
             Ok(response) => {
                 match self
                     .audit_scoped_plan(run_id, request, &retry, &response)
@@ -201,6 +217,15 @@ impl Service {
     }
 }
 
+fn clarify_correction(prompt: &mut Value, candidate: Option<Value>) {
+    prompt["validation_feedback"]["instruction"] = json!(
+        "Correct the clarification output format identified by reason. Return exactly {\"questions\":[\"question text\"]}, or {\"questions\":[]} if no material question is needed. Each item must be a plain JSON string, never an object with question, choices or multiple fields. Preserve needed question meanings; put any essential alternatives in the question text. Respect output_limits and recorded owner answers. Do not answer the questions, invent owner choices, or generate a plan. Return only the corrected JSON object; this is the only automatic correction."
+    );
+    if let Some(candidate) = candidate {
+        prompt["candidate_clarification"] = candidate;
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum AuditOutcome {
     Approved,
@@ -249,19 +274,33 @@ pub(super) fn questions(value: &Value) -> Result<Vec<String>> {
     questions_limited(value, 4)
 }
 pub(super) fn questions_limited(value: &Value, limit: usize) -> Result<Vec<String>> {
+    question_array(value, limit).map_err(|_| malformed())
+}
+pub(super) fn adaptive_questions(value: &Value) -> Result<Vec<String>> {
+    question_array(value, 8).map_err(|reason| ServiceError(StatusCode::BAD_GATEWAY, reason))
+}
+fn question_array(value: &Value, limit: usize) -> std::result::Result<Vec<String>, &'static str> {
     let questions = value
         .get("questions")
         .and_then(Value::as_array)
-        .ok_or_else(malformed)?;
+        .ok_or("questions must be a JSON array of strings")?;
     if questions.len() > limit {
-        return Err(malformed());
+        return Err("questions exceeds the question count in output_limits");
     }
     questions
         .iter()
         .map(|v| {
-            let text = v.as_str().ok_or_else(malformed)?;
-            if text.trim().is_empty() || text.len() > 1000 || text.chars().any(char::is_control) {
-                return Err(malformed());
+            let text = v
+                .as_str()
+                .ok_or("each questions item must be a plain JSON string, not an object")?;
+            if text.trim().is_empty() {
+                return Err("question text must not be empty");
+            }
+            if text.len() > 1000 {
+                return Err("question text exceeds 1000 UTF-8 bytes");
+            }
+            if text.chars().any(char::is_control) {
+                return Err("question text must not contain control characters");
             }
             Ok(text.to_owned())
         })
@@ -649,6 +688,13 @@ pub(super) fn prompt_v6(mut value: Value, request: &PhaseRequest) -> Value {
     }
     if request.adaptive_research {
         value["adaptive_research"] = json!(true);
+        if matches!(request.phase, Phase::Clarify | Phase::Plan) {
+            value["question_format"] = json!({
+                "type":"array", "items":{"type":"string"}, "maxItems":8,
+                "instruction":"Each questions item is a plain JSON string containing one concise question. Do not return objects with question, choices, or multiple fields. Include essential alternatives in the text. Use an empty array when no material owner choice blocks useful research.",
+                "example":{"questions":["Which comparison scope should be used?"]}
+            });
+        }
         match request.phase {
             Phase::Plan => {
                 value["comparison_policy"] = json!(
@@ -687,7 +733,11 @@ pub(super) fn parse_incremental_plan(
 ) -> Result<PhaseResponse> {
     let mut response = PhaseResponse::default();
     let questions = value.get("questions").cloned().unwrap_or_else(|| json!([]));
-    response.questions = questions_limited(&json!({"questions":questions}), 8)?;
+    response.questions = if request.adaptive_research {
+        adaptive_questions(&json!({"questions":questions}))?
+    } else {
+        questions_limited(&json!({"questions":questions}), 8)?
+    };
     if !response.questions.is_empty() {
         if value
             .get("work_packets")
@@ -1016,6 +1066,64 @@ mod tests {
         let grouped = json!({"questions":["a","b","c","d","e","f"]});
         assert!(questions(&grouped).is_err());
         assert_eq!(questions_limited(&grouped, 8).unwrap().len(), 6);
+    }
+    #[test]
+    fn adaptive_clarification_reports_the_actual_shape_error() {
+        for item in [
+            json!({"question":"What scope?","choices":["A","B"],"multiple":false}),
+            json!({"question":"What scope?"}),
+        ] {
+            let error = adaptive_questions(&json!({"questions":[item]})).unwrap_err();
+            assert_eq!(error.0, StatusCode::BAD_GATEWAY);
+            assert_eq!(
+                error.1,
+                "each questions item must be a plain JSON string, not an object"
+            );
+        }
+        assert!(
+            adaptive_questions(&json!({"questions":[]}))
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            adaptive_questions(&json!({"questions":["What scope?"]})).unwrap(),
+            ["What scope?"]
+        );
+        for invalid in [
+            json!({"questions":[""]}),
+            json!({"questions":["line\nbreak"]}),
+            json!({"questions":["é".repeat(501)]}),
+            json!({"questions":vec!["question";9]}),
+        ] {
+            assert!(adaptive_questions(&invalid).is_err());
+        }
+    }
+    #[test]
+    fn adaptive_clarification_contract_and_correction_are_phase_specific() {
+        let (mut req, _) = incremental_plan_fixture();
+        req.phase = Phase::Clarify;
+        let old = prompt_v5(prompt_v4(&req, None, 4, "2026-11-15", false, &[], &[]).unwrap());
+        assert!(
+            prompt_v6(old.clone(), &req)
+                .get("question_format")
+                .is_none()
+        );
+        req.adaptive_research = true;
+        let mut prompt = prompt_v6(old, &req);
+        assert_eq!(prompt["question_format"]["items"]["type"], "string");
+        assert_eq!(prompt["question_format"]["maxItems"], 8);
+        prompt["validation_feedback"] =
+            json!({"reason":"each questions item must be a plain JSON string, not an object"});
+        let candidate = json!({"questions":[{"question":"What scope?"}]});
+        clarify_correction(&mut prompt, Some(candidate.clone()));
+        assert_eq!(prompt["candidate_clarification"], candidate);
+        assert!(prompt.get("candidate_plan").is_none());
+        let instruction = prompt["validation_feedback"]["instruction"]
+            .as_str()
+            .unwrap();
+        assert!(instruction.contains("plain JSON string"));
+        assert!(!instruction.contains("packet"));
+        assert!(!instruction.contains("Re-evaluate the plan"));
     }
     #[test]
     fn typed_edit_review_reaches_models_and_cannot_restart_investigators() {

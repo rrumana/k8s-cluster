@@ -1627,7 +1627,9 @@ impl Service {
                 if !request.scoped_planning {
                     return Err(invalid());
                 }
-                response.questions = if request.incremental {
+                response.questions = if request.adaptive_research {
+                    planning::adaptive_questions(&value)?
+                } else if request.incremental {
                     planning::questions_limited(&value, 8)?
                 } else {
                     planning::questions(&value)?

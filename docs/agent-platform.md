@@ -293,12 +293,12 @@ and [Storage and backups](storage-backups.md).
 
 ## Temporary work notes — not operational documentation
 
-- Incremental execution requires a coordinated API/service, workflow and bounded
-  runtime release. The coordinated release is deployed; housing benchmark
-  qualification is in progress. Its first attempt stopped at the planning limit
-  before investigation. The saved artifact passes the narrow format-normalization
-  regression; the matching release is being validated. No housing-answer quality
-  or retrieval-throughput improvement has been established yet.
+- The latest unassisted housing qualification preserved the original 2,429-byte
+  question (SHA-256 `2b06e12e…32ce78`) and failed during Clarify: both completed
+  outputs were valid JSON but returned question objects instead of strings
+  (seven initially, four on correction). No questions were accepted and no
+  investigators, evidence or report were produced. Preserve this failed baseline;
+  housing-answer quality and retrieval throughput remain unqualified.
 - Free search engines have no availability guarantee. IPv6 remains separate work:
   Eva router advertisements are disabled and search Pods use IPv4. Qualify a stable
   restricted egress path before considering dual stack; no IP rotation is planned.
