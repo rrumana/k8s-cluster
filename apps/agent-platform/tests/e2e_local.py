@@ -326,6 +326,31 @@ def incremental_deadline_case(stack):
 
 
 def incremental_case(stack):
+    original = 'E2E_CLARIFY_OBJECT_RETRY: compare the fixture choices without guessing the owner preference.'
+    status, body = request(stack, '/runs', 'POST', {
+        'kind':'research', 'brief':original,
+        'profile':{'fanout':1,'budget_seconds':300,'review_cycles':1}, 'incremental':True,
+    }, key=str(uuid.uuid4()))
+    assert status == 201, (status, body)
+    clarified = body['id']
+    path = '/runs/' + clarified + '/clarification'
+    pending = wait_for('corrected clarification', lambda: request(stack, path)[1])
+    assert pending['revision'] == 1 and pending['questions'] == ['Which fixture scope should stay constant?'], pending
+    events = [e for e in control(stack)['events'] if e['run_id'] == clarified and e['phase'] == 'clarify']
+    assert len(events) == 2 and not events[0]['planner_retry'] and events[1]['planner_retry'], events
+    assert not events[1]['has_candidate_plan'] and 'packet' not in events[1]['retry_instruction'].lower(), events[1]
+    assert db_value(stack, f"SELECT count(*) FROM agent_operations WHERE run_id='{clarified}' AND step_key LIKE '%-planner-retry-1' AND status='completed'") == '1'
+    assert db_value(stack, f"SELECT count(*) FROM research_phase_receipts WHERE run_id='{clarified}' AND request->>'phase'='plan'") == '0'
+    answer = 'Keep fixture scope A.'
+    status, result = request(stack, path + '/' + pending['id'], 'POST', {'answer':answer}, key=str(uuid.uuid4()))
+    assert status == 200 and result['state']['revision'] == 2, (status, result)
+    final = wait_for('corrected clarification publication', lambda: (s if (s := run_state(stack, clarified))['status'] in ('completed','failed') else None))
+    assert final['status'] == 'completed' and final['instructions'] == [original, answer], final
+    assert db_value(stack, f"SELECT count(*) FROM research_clarifications WHERE run_id='{clarified}' AND revision=1 AND answered_at IS NOT NULL AND answer='Keep fixture scope A.'") == '1'
+    events = [e for e in control(stack)['events'] if e['run_id'] == clarified and e['revision'] == 2]
+    assert any(e['phase'] == 'plan' and e['owner_clarifications'] == 1 for e in events), events
+    print('PASS: malformed clarification gets one phase-specific correction, owner answer persists and original brief reaches planning', flush=True)
+
     status, body = request(stack, '/runs', 'POST', {
         'kind':'research', 'brief':'E2E_INCREMENTAL: explain the narrow fixture question.',
         'profile':{'fanout':2,'budget_seconds':300,'review_cycles':1}, 'incremental':True,

@@ -130,6 +130,8 @@ class Fixture:
                 if prompt.get('prompt_version', 0) >= 4 and 'plan' in agent and not is_plan_reviewer:
                     if prompt.get('phase') == 'clarify':
                         answer = {'questions': ['Which fixture scope should stay constant?', 'Which fixture baseline should be compared?'] if 'E2E_CLARIFY' in payload and not prompt.get('owner_clarifications') else []}
+                        if 'E2E_CLARIFY_OBJECT_RETRY' in payload and not prompt.get('owner_clarifications'):
+                            answer = {'questions': ['Which fixture scope should stay constant?'] if prompt.get('validation_feedback') else [{'question': 'Which fixture scope should stay constant?', 'choices': ['A', 'B'], 'multiple': False}]}
                     else:
                         tasks = answer.get('tasks', [])
                         packets = [{'id': f'work-{i+1}', 'task': task, 'scope': f'Exclusive fixture evidence boundary {i+1}', 'exclusions': ['Global synthesis belongs to the writer'], 'depends_on': [], 'effort': 'quick', 'stop_when': 'One fixture source resolves this bounded evidence question'} for i, task in enumerate(tasks)]
@@ -203,6 +205,9 @@ class Fixture:
                 # Structured fixture metadata only: never store prompt/thought text.
                 review_binding = {k:v for k,v in prompt.items() if k not in ('candidate_review_output','review_validation_error','review_correction_instruction')}
                 self.events.append({'run_id':run_id, 'phase':'plan_audit' if is_plan_reviewer else prompt.get('phase'), 'revision':recursive(prompt.get('brief', {}),'revision'), 'agent':agent, 'packet_id':work.get('id'), 'depends_on':work.get('depends_on', []), 'prerequisite_findings':len(prompt.get('findings', [])), 'owner_clarifications':len(prompt.get('owner_clarifications', [])), 'search_limit':prompt.get('search_limit'), 'planner_retry':bool(prompt.get('validation_feedback')), 'has_artifact':answer is not None, 'scope_feedback_received':SCOPE_FEEDBACK in json.dumps(prompt.get('validation_feedback', {})), 'audit_approved':answer.get('approved') if is_plan_reviewer else None, 'audit_questions':len(answer.get('questions', [])) if is_plan_reviewer else 0, 'prompt_version':prompt.get('prompt_version'), 'review_action':prompt.get('review_action'), 'review_issues':prompt.get('review_issues',[]), 'review_issue_ids':[i.get('id') for i in prompt.get('review_issues',[])], 'review_repair':bool(prompt.get('review_validation_error')), 'review_binding_hash':hashlib.sha256(json.dumps(review_binding,sort_keys=True,separators=(',',':')).encode()).hexdigest() if prompt.get('phase')=='review' else None})
+                if prompt.get('phase') == 'clarify' and 'E2E_CLARIFY_OBJECT_RETRY' in payload:
+                    self.events[-1]['has_candidate_plan'] = 'candidate_plan' in prompt
+                    self.events[-1]['retry_instruction'] = prompt.get('validation_feedback', {}).get('instruction', '')
                 task_id = 'task-' + msgid
                 self.tasks[task_id] = {'session': sid, 'answer': answer, 'extra_plan_brace': 'E2E_PLAN_NORMALIZE' in payload and prompt.get('phase') == 'plan', 'held': 'checkpoint' if prompt.get('phase') == 'research' and any(marker in payload for marker in ('E2E_CHECKPOINT_DAG','E2E_FALLBACK','E2E_SLICE_DEADLINE')) and prompt.get('work_packet',{}).get('id') == 'base' else ('cancel' if 'E2E_CANCEL' in payload and prompt.get('phase') != 'clarify' else ('review' if 'E2E_HOLD' in payload and 'review' in agent and not is_plan_reviewer else '')), 'agent': agent, 'cancelled': False, 'message_id': msgid}
                 if is_plan_reviewer and ('E2E_AUDIT_AMBIGUOUS' in payload or 'E2E_AUDIT_HOLD' in payload):
