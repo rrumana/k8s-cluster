@@ -817,7 +817,8 @@ impl Service {
         let operation = if let Some(agent) = agent {
             let mut expanded = request.clone();
             if request.evidence_refs && !request.findings.is_empty() {
-                expanded.findings = Self::resolve_findings(&mut tx, run_id, request).await?;
+                let resolved = Self::resolve_findings(&mut tx, run_id, request).await?;
+                expanded.findings = prompt_findings(request, snapshot.is_some(), resolved);
             }
             let legacy = OperationRequest {
                 run_id,
@@ -2049,7 +2050,8 @@ impl Service {
                 namespace: row.get("agent_namespace"),
                 name: row.get("agent_name"),
             };
-            if agent != self.roles.research {
+            let expected = self.research_role_for_request(&original);
+            if expected != Some(&agent) {
                 return Err(conflict());
             }
             let task = self
@@ -2077,6 +2079,18 @@ impl Service {
             }
         }
         Ok(())
+    }
+    fn research_role_for_request(
+        &self,
+        request: &PhaseRequest,
+    ) -> Option<&session::ResourceReference> {
+        if request.incremental {
+            self.incremental_research_role.as_ref()
+        } else if request.scoped_planning {
+            self.scoped_research_role.as_ref()
+        } else {
+            Some(&self.roles.research)
+        }
     }
     /// Freeze this cycle before observing/cancelling work; no global tombstone is
     /// created, so accepted evidence can still be reviewed and published.
@@ -2113,9 +2127,9 @@ impl Service {
             return Err(evidence_context_limit());
         }
         let mut gaps = request.gaps.clone();
-        let plans: Vec<Value> = sqlx::query_scalar("SELECT response FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='plan' AND request->'brief'=$2 AND (request->>'cycle')::int<=$3 AND response IS NOT NULL ORDER BY (request->>'cycle')::int,created_at")
+        let plans: Vec<(i32,Value)> = sqlx::query_as("SELECT (request->>'cycle')::int,response FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='plan' AND request->'brief'=$2 AND (request->>'cycle')::int<=$3 AND response IS NOT NULL ORDER BY (request->>'cycle')::int,created_at")
             .bind(run_id).bind(json!(request.brief)).bind(request.cycle as i32).fetch_all(&mut *tx).await?;
-        for plan in plans {
+        for (cycle, plan) in plans {
             for packet in plan
                 .get("work_packets")
                 .and_then(Value::as_array)
@@ -2130,8 +2144,8 @@ impl Service {
                     .get("task")
                     .and_then(Value::as_str)
                     .ok_or_else(conflict)?;
-                let complete:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='research' AND request->'brief'=$2 AND request->'work'->>'id'=$3 AND response->>'slice_state'='complete' AND (response->>'finding' IS NOT NULL OR response->>'checkpoint' IS NOT NULL))")
-                    .bind(run_id).bind(json!(request.brief)).bind(id).fetch_one(&mut *tx).await?;
+                let complete:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='research' AND request->'brief'=$2 AND request->'work'->>'id'=$3 AND (request->>'cycle')::int=$4 AND response->>'slice_state'='complete' AND (response->>'finding' IS NOT NULL OR response->>'checkpoint' IS NOT NULL))")
+                    .bind(run_id).bind(json!(request.brief)).bind(id).bind(cycle).fetch_one(&mut *tx).await?;
                 if !complete {
                     let gap = format!("Unfinished research: {task}");
                     if !gaps.contains(&gap) {
@@ -2716,6 +2730,26 @@ fn digest_evidence(request: &PhaseRequest) -> Result<Vec<u8>> {
     if request.evidence_refs {
         serde_json::to_vec(&json!({"findings":request.findings,"partial":request.partial,"gaps":request.gaps,"proposals":request.proposals,"base_draft_id":request.draft_id,"base_digest":request.base_digest}))
     } else { serde_json::to_vec(&request.findings) }.map_err(|_| invalid())
+}
+fn prompt_findings(
+    request: &PhaseRequest,
+    has_snapshot: bool,
+    resolved: Vec<String>,
+) -> Vec<String> {
+    if request.incremental && has_snapshot {
+        // Snapshot prompts receive the full checkpoint and copied passages;
+        // retain terminal summaries while avoiding duplicate checkpoint claims.
+        request
+            .findings
+            .iter()
+            .zip(resolved)
+            .filter_map(|(reference, content)| {
+                (!reference.starts_with("checkpoint:")).then_some(content)
+            })
+            .collect()
+    } else {
+        resolved
+    }
 }
 fn render_draft(
     body: &str,
@@ -3584,6 +3618,18 @@ mod tests {
         assert_eq!(output["critic_guidance"], json!(["clarify caveat"]));
         assert!(output["draft_id"].is_null());
     }
+    #[test]
+    fn snapshot_prompt_does_not_duplicate_checkpoint_claim_summaries() {
+        let mut req = request();
+        req.incremental = true;
+        req.findings = vec!["finding:terminal".into(), "checkpoint:durable".into()];
+        let resolved = vec!["terminal summary".into(), "checkpoint summary".into()];
+        assert_eq!(
+            prompt_findings(&req, true, resolved.clone()),
+            vec!["terminal summary"]
+        );
+        assert_eq!(prompt_findings(&req, false, resolved.clone()), resolved);
+    }
     #[tokio::test]
     #[ignore = "requires an isolated empty PostgreSQL database in DATABASE_URL"]
     async fn fallback_seals_only_previously_approved_partial_snapshot() {
@@ -3630,7 +3676,7 @@ mod tests {
             .execute(&db)
             .await
             .unwrap();
-        sqlx::raw_sql("CREATE TABLE research_packet_operations(operation_id uuid PRIMARY KEY,run_id uuid,revision bigint,cycle integer,packet_id text,slice integer); CREATE TABLE research_checkpoints(id uuid PRIMARY KEY,operation_id uuid,content jsonb); CREATE TABLE research_passages(operation_id uuid,passage_id text,passage jsonb)").execute(&db).await.unwrap();
+        sqlx::raw_sql("CREATE TABLE research_packet_operations(operation_id uuid PRIMARY KEY,run_id uuid,revision bigint,cycle integer,packet_id text,slice integer); CREATE TABLE research_checkpoints(id uuid PRIMARY KEY,operation_id uuid,content jsonb,created_at timestamptz DEFAULT now()); CREATE TABLE research_passages(operation_id uuid,passage_id text,passage jsonb)").execute(&db).await.unwrap();
         sqlx::query("INSERT INTO research_packet_operations VALUES($1,$2,$3,1,'packet',0)")
             .bind(operation)
             .bind(run)
@@ -3638,7 +3684,7 @@ mod tests {
             .execute(&db)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO research_checkpoints VALUES($1,$2,$3)").bind(checkpoint).bind(operation).bind(json!({"claims":[{"id":"a","statement":"Evidence claim","supports":[{"passage_id":"pass_1","quote":"quoted"}]}]})).execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO research_checkpoints(id,operation_id,content) VALUES($1,$2,$3)").bind(checkpoint).bind(operation).bind(json!({"claims":[{"id":"a","statement":"Evidence claim","supports":[{"passage_id":"pass_1","quote":"quoted"}]}]})).execute(&db).await.unwrap();
         sqlx::query("INSERT INTO research_passages VALUES($1,'pass_1',$2)").bind(operation).bind(json!({"source_url":"https://example.org/source","untrusted_source_text":"quoted text"})).execute(&db).await.unwrap();
         let mut tx = db.begin().await.unwrap();
         let resolved = Service::resolve_findings(&mut tx, run, &req).await.unwrap();
@@ -3681,6 +3727,49 @@ mod tests {
             true,
         )
         .unwrap();
+        sqlx::raw_sql("CREATE TABLE runs(id uuid PRIMARY KEY,state jsonb NOT NULL); CREATE TABLE research_cancellations(run_id uuid PRIMARY KEY); CREATE TABLE research_findings(operation_id uuid,run_id uuid,revision bigint,cycle smallint,task text,created_at timestamptz DEFAULT now()); CREATE TABLE research_phase_receipts(run_id uuid,request jsonb,response jsonb,created_at timestamptz DEFAULT now())").execute(&db).await.unwrap();
+        let mut run_state = Run::new(NewRun {
+            kind: RunKind::Research,
+            brief: "Compare sources".into(),
+            profile: Profile::default(),
+            noninteractive: false,
+            incremental: true,
+        })
+        .unwrap();
+        run_state.status = Status::Running;
+        sqlx::query("INSERT INTO runs VALUES($1,$2)")
+            .bind(run)
+            .bind(json!(run_state))
+            .execute(&db)
+            .await
+            .unwrap();
+        for (cycle, task) in [(1, "old task"), (2, "new task")] {
+            sqlx::query(
+                "INSERT INTO research_phase_receipts(run_id,request,response) VALUES($1,$2,$3)",
+            )
+            .bind(run)
+            .bind(json!({"phase":"plan","brief":req.brief,"cycle":cycle}))
+            .bind(json!({"work_packets":[{"id":"same-id","task":task}]}))
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO research_phase_receipts(run_id,request,response) VALUES($1,$2,$3)",
+        )
+        .bind(run)
+        .bind(json!({"phase":"research","brief":req.brief,"cycle":1,"work":{"id":"same-id"}}))
+        .bind(json!({"slice_state":"complete","checkpoint":format!("checkpoint:{checkpoint}")}))
+        .execute(&db)
+        .await
+        .unwrap();
+        let mut snapshot_request = req.clone();
+        snapshot_request.phase = Phase::Snapshot;
+        snapshot_request.evidence_refs = true;
+        snapshot_request.cycle = 2;
+        snapshot_request.gaps.clear();
+        let snapshot_result = service.snapshot(run, &snapshot_request).await.unwrap();
+        assert_eq!(snapshot_result.gaps, vec!["Unfinished research: new task"]);
         let mut tx = db.begin().await.unwrap();
         assert!(
             service
@@ -3910,8 +3999,31 @@ mod tests {
         );
         assert!(
             service
+                .clone()
                 .with_plan_review_role(agent("agents", "audit"))
                 .is_ok()
+        );
+        let scoped = service
+            .with_scoped_research_role(agent("agents", "scoped"))
+            .unwrap();
+        let mut req = request();
+        assert_eq!(
+            scoped.research_role_for_request(&req),
+            Some(&agent("agents", "research"))
+        );
+        req.scoped_planning = true;
+        assert_eq!(
+            scoped.research_role_for_request(&req),
+            Some(&agent("agents", "scoped"))
+        );
+        req.incremental = true;
+        assert!(scoped.research_role_for_request(&req).is_none());
+        let incremental = scoped
+            .with_incremental_research_role(agent("agents", "incremental"))
+            .unwrap();
+        assert_eq!(
+            incremental.research_role_for_request(&req),
+            Some(&agent("agents", "incremental"))
         );
     }
 }
