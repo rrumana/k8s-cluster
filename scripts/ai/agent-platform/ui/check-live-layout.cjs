@@ -30,14 +30,22 @@ if (!token) throw new Error('Could not create owner smoke token');
       let rect=await shell.boundingBox();
       assert(rect && rect.x >= -1 && rect.x+rect.width <= (mobile ? 391 : 1441));
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),true,'horizontal overflow');
+      const assertDistinctResearchIcon = async () => {
+        const nav=page.getByRole('navigation',{name:'Agent platform'});
+        await nav.waitFor({timeout:10000});
+        const research=await nav.getByRole('link',{name:'Research',exact:true}).locator('svg').innerHTML();
+        const search=await page.locator('#sidebar-search-button svg').first().innerHTML();
+        assert.notEqual(research,search,'Research icon matches Search');
+      };
       if (mobile) {
         await page.locator('#sidebar-toggle-button').click();
-        await page.getByRole('navigation',{name:'Agent platform'}).waitFor({timeout:10000});
+        await assertDistinctResearchIcon();
         await page.getByRole('link',{name:'Assistant',exact:true}).click();
         await page.getByRole('heading',{name:'Assistant',exact:true}).waitFor();
         await page.waitForTimeout(400);
         assert.equal(await page.locator('#sidebar-toggle-button').getAttribute('aria-label'),'Open Sidebar');
       } else {
+        await assertDistinctResearchIcon();
         let sidebar=await page.locator('#sidebar').first().boundingBox();
         assert(sidebar && rect.x >= sidebar.x+sidebar.width-2,'expanded sidebar covers content');
         await page.getByRole('button',{name:'Close Sidebar',exact:true}).first().click();
@@ -51,7 +59,15 @@ if (!token) throw new Error('Could not create owner smoke token');
         await page.getByRole('link',{name:'Assistant',exact:true}).click();
         await page.getByRole('heading',{name:'Assistant',exact:true}).waitFor();
       }
+      const workspace=page.getByRole('region',{name:'Assistant workspace'});
+      await workspace.waitFor();
+      const workspaceBox=await workspace.boundingBox();
+      assert(workspaceBox && workspaceBox.width<=769,'Assistant is not a single column');
+      assert.equal(await page.getByRole('region',{name:'Agent inbox'}).count(),1);
+      assert.equal(await page.getByRole('region',{name:'Memories',exact:true}).count(),0);
+      await page.getByRole('button',{name:'Memories',exact:true}).click();
       await page.locator('#memory').waitFor();
+      assert.equal(await page.getByRole('region',{name:'Agent inbox'}).count(),0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),true);
       const image = await page.screenshot();
       assert(image.length>1000,'empty screenshot');

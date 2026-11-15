@@ -23,7 +23,7 @@ if (!token) throw new Error('Could not create local test token');
         await page.addInitScript(({token, theme}) => { localStorage.token = token; localStorage.theme = theme; localStorage.sidebar = 'true'; }, { token, theme });
         const requests = [];
         let mode = 'synthetic', schedulesEnabled = true;
-        let schedules = [];
+        let schedules = [], delayNextSchedule = false, delayedPollStarted = false, activeScheduleReads = 0, maxScheduleReads = 0;
         let inbox = [{ id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', run_id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc', title:'Fixture update', status:'completed', test_only:true }];
         await page.route('**/api/agent-platform-bridge/**', async route => {
           const request = route.request(), path = new URL(request.url()).pathname, method = request.method();
@@ -34,9 +34,14 @@ if (!token) throw new Error('Could not create local test token');
             body = {research_mode:mode,schedules_enabled:schedulesEnabled,discord_enabled:false};
           }
           if (method === 'GET' && path.endsWith('/runs')) body = [{id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',state:{status:'completed',revision:1,artifact_id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',request:{brief:'Fixture research'},instructions:['Fixture research']}}];
-          else if (method === 'GET' && path.endsWith('/artifacts/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee')) body = {content:{markdown:'Example report'},test_only:false};
+          else if (method === 'GET' && path.endsWith('/artifacts/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee')) body = {content:{markdown:'# Example report\n\n[Source](https://example.com)\n\n<img src="https://example.invalid/tracker">\n\n```python\nprint(1)\n```'},test_only:false};
           else if (method === 'GET' && path.endsWith('/events')) return route.fulfill({status:503,body:''});
-          else if (method === 'GET' && path.endsWith('/schedules')) body = schedules;
+          else if (method === 'GET' && path.endsWith('/schedules')) {
+            activeScheduleReads++; maxScheduleReads = Math.max(maxScheduleReads, activeScheduleReads);
+            body = structuredClone(schedules);
+            if (delayNextSchedule) { delayNextSchedule = false; delayedPollStarted = true; await new Promise(resolve => setTimeout(resolve, 1400)); }
+            activeScheduleReads--;
+          }
           else if (method === 'GET' && path.endsWith('/inbox')) body = inbox;
           else if (method === 'POST' && path.endsWith('/schedules')) {
             body = {id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', ...request.postDataJSON(), state:'active', sync_state:'pending'};
@@ -49,7 +54,12 @@ if (!token) throw new Error('Could not create local test token');
         await page.getByRole('heading', {name:'Research', exact:true}).waitFor({timeout:45000});
         await page.locator('#brief').waitFor({timeout:30000});
         await page.getByRole('button',{name:'Fixture research completed'}).click();
-        await page.getByRole('region',{name:'Report'}).getByText('Unverified',{exact:true}).waitFor();
+        const report = page.getByRole('region',{name:'Report'});
+        await report.getByText('Unverified',{exact:true}).waitFor();
+        await report.getByRole('heading',{name:'Example report'}).waitFor();
+        assert.equal(await report.getByRole('link',{name:'Source'}).count(), 1);
+        assert.equal(await report.locator('img').count(), 0, 'report rendered a remote image');
+        assert.equal(await report.getByRole('button',{name:/run code/i}).count(), 0, 'report exposed code execution');
         await page.waitForTimeout(400);
         assert.equal(await page.evaluate(() => document.documentElement.classList.contains('dark')), theme === 'dark');
         colors[theme] = await page.evaluate(() => getComputedStyle(document.querySelector('.app > div')).backgroundColor);
@@ -57,15 +67,23 @@ if (!token) throw new Error('Could not create local test token');
         let rect = await shell.boundingBox();
         assert(rect && rect.x >= -1 && rect.x + rect.width <= (mobile ? 391 : 1441));
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, 'horizontal overflow');
+        const assertDistinctResearchIcon = async () => {
+          const nav = page.getByRole('navigation', {name:'Agent platform'});
+          await nav.waitFor({timeout:10000});
+          const researchPath = await nav.getByRole('link',{name:'Research',exact:true}).locator('svg').innerHTML();
+          const searchPath = await page.locator('#sidebar-search-button svg').first().innerHTML();
+          assert.notEqual(researchPath, searchPath, 'Research icon matches Search');
+        };
         if (mobile) {
           await page.locator('#sidebar-toggle-button').click();
-          await page.getByRole('navigation', {name:'Agent platform'}).waitFor({timeout:10000});
+          await assertDistinctResearchIcon();
           await page.getByRole('link', {name:'Assistant', exact:true}).click();
           await page.getByRole('heading', {name:'Assistant',exact:true}).waitFor();
           await page.waitForTimeout(400);
           assert.equal(await page.locator('#sidebar-toggle-button').getAttribute('aria-label'), 'Open Sidebar');
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
         } else {
+          await assertDistinctResearchIcon();
           const sidebar = page.locator('#sidebar').first();
           const sr = await sidebar.boundingBox();
           assert(sr && rect.x >= sr.x + sr.width - 2, 'expanded sidebar covers page');
@@ -82,7 +100,17 @@ if (!token) throw new Error('Could not create local test token');
           await page.getByRole('link',{name:'Assistant',exact:true}).click();
           await page.getByRole('heading',{name:'Assistant',exact:true}).waitFor();
         }
+        const workspace = page.getByRole('region',{name:'Assistant workspace'});
+        await workspace.waitFor();
+        const workspaceBox = await workspace.boundingBox();
+        assert(workspaceBox && workspaceBox.width <= 769, 'Assistant is not constrained to a single column');
+        assert.equal(await page.getByRole('region',{name:'Agent inbox'}).count(), 1);
+        assert.equal(await page.getByRole('region',{name:'Memories',exact:true}).count(), 0);
+        await page.getByRole('button',{name:'Memories',exact:true}).click();
         await page.locator('#memory').waitFor();
+        assert.equal(await page.getByRole('region',{name:'Agent inbox'}).count(), 0);
+        await page.getByRole('button',{name:'Schedules',exact:true}).click();
+        assert.equal(await page.getByRole('region',{name:'Memories',exact:true}).count(), 0);
         const consent = page.getByRole('checkbox');
         await consent.waitFor();
         const createSchedule = page.getByRole('button',{name:'Create schedule'});
@@ -90,21 +118,41 @@ if (!token) throw new Error('Could not create local test token');
         await page.locator('#schedule-brief').fill('A public research question');
         assert.equal(await createSchedule.isDisabled(), true);
         await consent.check();
+        if (theme === 'light' && !mobile) {
+          delayNextSchedule = true;
+          const deadline = Date.now() + 15000;
+          while (!delayedPollStarted && Date.now() < deadline) await page.waitForTimeout(100);
+          assert(delayedPollStarted, 'visible Assistant did not refresh in 10 seconds');
+        }
         await createSchedule.click();
         await page.getByText('Fixture schedule', {exact:true}).waitFor();
         const sent = requests.find(item => item.method === 'POST' && item.path.endsWith('/schedules'));
         assert(sent && sent.key && sent.body.public_brief === true && sent.body.interval_seconds === 86400, 'public schedule request not qualified');
+        assert.equal(maxScheduleReads, 1, 'Assistant refreshes overlapped');
         mode = 'unverified'; schedulesEnabled = false;
+        await page.getByRole('button',{name:'Inbox',exact:false}).click();
         await page.getByRole('button',{name:'Mark read'}).click();
         await page.getByText('research replies are model-generated and unverified', {exact:false}).waitFor();
+        await page.getByRole('button',{name:'Schedules',exact:true}).click();
         assert.equal(await createSchedule.isDisabled(), true, 'disabled capability did not gate schedule');
         mode = mobile ? 'unknown' : 'unavailable';
+        await page.getByRole('button',{name:'Inbox',exact:false}).click();
         await page.getByRole('button',{name:'Dismiss'}).click();
         await page.getByText('research mode is unavailable', {exact:false}).waitFor();
+        await page.getByText('All caught up').waitFor();
+        await page.getByRole('button',{name:'Schedules',exact:true}).click();
         assert.equal(await createSchedule.isDisabled(), true, 'missing capability did not gate schedule');
-        await page.getByText('No updates yet.').waitFor();
         const actions = requests.filter(item => item.method === 'POST' && (item.path.endsWith('/read') || item.path.endsWith('/dismiss')));
         assert(actions.length === 2 && actions.every(item => item.key), 'inbox actions lack idempotency');
+        if (theme === 'dark' && !mobile) {
+          await page.waitForTimeout(300);
+          const before = requests.filter(item => item.method === 'GET' && item.path.endsWith('/schedules')).length;
+          await page.evaluate(() => Object.defineProperty(document, 'visibilityState', {configurable:true, get:()=>'hidden'}));
+          await page.waitForTimeout(11000);
+          const after = requests.filter(item => item.method === 'GET' && item.path.endsWith('/schedules')).length;
+          assert.equal(after, before, 'hidden Assistant continued polling');
+          await page.evaluate(() => { delete document.visibilityState; });
+        }
         const image = await page.screenshot();
         assert(image.length > 1000, 'empty screenshot');
         console.log(`PASS: ${mobile ? 'mobile' : 'desktop'} ${theme}, sidebar navigation and layout`);
