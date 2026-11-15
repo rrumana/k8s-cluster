@@ -68,14 +68,19 @@ reuse earlier passages from the same packet. A timeout or ambiguous cancellation
 never creates evidence or frees a permit. Snapshot manifests bind ordered finding
 and checkpoint references plus gaps to an immutable ID/digest.
 
-| Boundary | Incremental limit |
+| Boundary | New adaptive limit |
 | --- | --- |
 | Planning | Clarify 120s; Plan 180s; 300s cumulative active Clarify/Plan, excluding owner waiting |
 | Work allocation | At most six initial packets; 56 combined research/edit jobs per round |
-| Renewal | At most three slices per packet; 600s dispatch limit and eight reserved model turns per slice |
-| Packet/run model budget | 24 turns / 1M-token budget charge per packet; 256 turns / 8M per run across revisions |
+| Renewal | At most three slices per packet; 600s dispatch limit and 16 model turns per slice |
+| Packet/run model budget | 48 turns / 1M-token budget charge per packet; 256 turns / 8M per run across revisions |
 | Retrieval | 8/24/48 searches per quick/standard/deep packet; 48 external tool admissions per slice |
 | Overall execution | Up to two hours; three final review cycles, plus early provisional review per round |
+
+New adaptive acquisition closes at ten turns or 300 seconds: no further search
+or new URLs. Cached extraction continues until fourteen turns or 480 seconds,
+then only checkpointing and finishing remain. Replayed incremental-v1 histories
+retain their original eight-turn slices and 24-turn packet ceiling.
 
 Each turn first charges a conservative input-plus-output bound. New reservations
 can settle against valid runtime-forwarded provider usage; missing usage stays
@@ -126,8 +131,12 @@ geography/date, assumptions and inclusions/exclusions. The
 cents, keeps gross/incremental scenarios separate and leaves unknown quantities
 null. It checks declared packet-row arithmetic/ownership, not whether prices are
 current, comparable or complete; range endpoints are not confidence intervals.
-The writer's cross-packet totals and prose are not automatically recomputed by this
-helper and still require manual verification.
+Adaptive rows also declare package/per-unit price basis, matching quantity units
+and whether an alternative is selected for totals. Whole-package quotes use
+quantity one; unselected alternative quotes are retained without being added.
+These are declared-unit/selection checks, not proof that natural-language component
+boundaries are non-overlapping. The writer's cross-packet totals and prose are not
+automatically recomputed and still require manual verification.
 
 ```mermaid
 flowchart LR
@@ -263,10 +272,14 @@ Use the [local runner](../scripts/ai/agent-platform/dev/run.sh) for isolated moc
 [preview smoke](../scripts/ai/agent-platform/preview-smoke.py) for owner API/research,
 and [proactive smoke](../scripts/ai/agent-platform/proactive-smoke.py) for one actual
 Schedule/Tick/research/inbox path with confirmed cleanup. The
-[housing benchmark](../scripts/ai/agent-platform/housing-benchmark.py) prepares private
-inputs by default; explicit execution follows coordinated release qualification.
-Its read-only capture and offline evaluation check provenance/arithmetic separately
-from the manual scope, coverage, contradiction and factual-support rubric.
+[housing benchmark](../scripts/ai/agent-platform/housing-benchmark.py) prepares only
+the hash-locked original question, without prior Q&A or operator prompt additions.
+Clarifications use the harness's live question/answer flow; the runner never fills
+answers or suppresses questions. Explicit execution follows release qualification.
+Read-only capture and offline evaluation separate provenance/arithmetic from manual
+scope, coverage, contradiction and factual-support review. Assisted diagnostic runs
+do not qualify as an unassisted baseline; preserve original archives and label them
+through sidecars.
 
 pg-ai archiving and scheduled backups remain held. The [local-backup component](../cluster/platform/base/data/data-definitions/postgres/pg-ai/local-backup/)
 is inactive; activate only with real scoped RGW credentials, successful base/WAL
@@ -275,6 +288,8 @@ Never point production clients at the drill or archive into its source prefix.
 Same-cluster RGW is logical/operational recovery, not offsite protection. Retain
 matching Vault/PKI material and native workspace objects; see [Recovery](recovery.md)
 and [Storage and backups](storage-backups.md).
+
+---
 
 ## Temporary work notes — not operational documentation
 
