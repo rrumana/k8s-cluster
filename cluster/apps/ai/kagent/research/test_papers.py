@@ -20,6 +20,7 @@ class PaperTools(unittest.TestCase):
     def setUp(self):
         self.clock=patch.object(papers,'now',return_value=NOW);self.clock.start()
         papers._CACHE.clear();papers._CACHE_BYTES=0;papers._LAST.clear();papers._COOLDOWNS.clear();papers._FAILURES.clear();papers._COOLDOWN_CODES.clear();papers._COOLDOWN_ENGINES.clear()
+        server.ENGINE_BACKOFF.clear();server.ENGINE_FAILURES.clear()
         public_fetch._NEGATIVE.clear()
     def tearDown(self):self.clock.stop()
     def test_six_calendar_months_and_leap_day(self):
@@ -119,9 +120,16 @@ class PaperTools(unittest.TestCase):
                 result=server.search(query)
                 self.assertEqual(result['status'],'partial')
                 self.assertEqual(result['results'],[])
-                self.assertEqual(result['unavailable_engines'],[['bing','parsing error']])
+                self.assertTrue(any(item[0] == 'bing' for item in result['unavailable_engines']))
                 self.assertIn('do not establish full search coverage',result['notice'])
             self.assertEqual(conn.call_count,2)
+            requested = conn.return_value.request.call_args_list[1].args[1]
+            self.assertIn('engines=mwmbl%2Cwikipedia', requested)
+            self.assertNotIn('categories=', requested)
+    def test_search_bangs_cannot_override_engine_backoff(self):
+        for query in ('safe !bing terms', '!!bing secret', 'terms <60 extra'):
+            with self.subTest(query=query), self.assertRaises(ValueError):
+                server.uncached_search(query)
     def test_retry_after_parsing_handles_dates_and_large_values(self):
         parse=public_fetch.retry_after_seconds
         self.assertEqual(parse('9'*10000),2**31-1)

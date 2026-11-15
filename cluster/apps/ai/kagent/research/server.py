@@ -65,6 +65,10 @@ for tool in TOOLS:
 def uncached_search(query, limit=5):
     if not isinstance(query, str) or not 3 <= len(query) <= 256 or type(limit) is not int or not 1 <= limit <= 5 or any(ord(c) < 32 for c in query):
         raise ValueError("Invalid search arguments")
+    # SearXNG query bangs override the explicit engine list; timeout directives
+    # override the bounded request timeout. Neither is a search term here.
+    if any(part.startswith(('!', '<')) for part in query.split()):
+        raise ValueError("Search engine and timeout directives are not supported")
     # Fixed private backend, not a caller-controlled URL or redirect. No auth.
     now = time.monotonic()
     with ENGINE_LOCK:
@@ -77,7 +81,9 @@ def uncached_search(query, limit=5):
         raise error
     conn = http.client.HTTPConnection("kagent-search.agent-research.svc.cluster.local", 8080, timeout=15)
     try:
-        conn.request("GET", "/search?" + urlencode({"q": query, "format": "json", "categories": "general", "engines": ','.join(available), "language": "en", "safesearch": 1}))
+        # SearXNG unions `categories` with `engines`; specifying general here
+        # would silently re-enable the excluded engines.
+        conn.request("GET", "/search?" + urlencode({"q": query, "format": "json", "engines": ','.join(available), "language": "en", "safesearch": 1}))
         response = conn.getresponse()
         if response.status != 200:
             retry = retry_after_seconds(response.getheader("Retry-After", ""))
