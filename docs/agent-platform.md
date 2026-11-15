@@ -241,6 +241,13 @@ and [Storage and backups](storage-backups.md).
 
 ## Temporary work notes — not operational documentation
 
+- Qualification on 2026-11-15: a live fourteen-query burst completed without queue
+  rejection; a later thirty-minute sample recorded about 450 searches, no queue
+  rejections/timeouts and 1.3 seconds mean queue wait. A complete scoped research
+  run used one Quick packet and one search, then published a non-partial report.
+  Manual source review supported its main comparison but found two missing
+  qualifications. This establishes the execution path, with research quality still
+  needing broader evaluation.
 - Qualify sustained search throughput and research quality across several briefs;
   the 14-query burst is a short sample, not a provider quota. Free engines have no
   availability guarantee. IPv6 remains separate work; no IP rotation is planned.
