@@ -66,6 +66,16 @@ def _admit(provider):
     finally:
         gate.release()
 
+def cache_lookup(key, ttl):
+    """Read a fresh cached value without entering provider admission."""
+    with _LOCK:
+        item = _CACHE.get(key)
+        if item and time.monotonic() - item[0] < ttl:
+            _CACHE.move_to_end(key)
+            return True, item[1]
+    return False, None
+
+
 def cached(key, ttl, provider, factory):
     global _CACHE_BYTES
     page = provider == 'web' and isinstance(key, tuple) and len(key) > 1 and key[0] in ('document', 'page')
@@ -98,6 +108,10 @@ def cached(key, ttl, provider, factory):
         pause = max(0, _LAST.get(provider, 0) + interval - time.monotonic())
         if pause:
             time.sleep(pause)
+        if provider == 'search':
+            # Fixed start-to-start pacing; the one-at-a-time gate still bounds
+            # concurrency and no failed call is retried automatically.
+            _LAST[provider] = time.monotonic()
         try:
             value = factory()
             _FAILURES.pop(provider,None)
@@ -119,7 +133,8 @@ def cached(key, ttl, provider, factory):
                     _COOLDOWN_ENGINES.pop(provider, None)
             raise
         finally:
-            _LAST[provider] = time.monotonic()
+            if provider != 'search':
+                _LAST[provider] = time.monotonic()
         weight = len(json.dumps(value, ensure_ascii=False).encode())
         with _LOCK:
             previous = _CACHE.pop(key, None)

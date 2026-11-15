@@ -11,7 +11,9 @@ import papers
 import documents
 import reports
 import calculator
+from search_queue import SearchQueue
 
+SEARCH_QUEUE = SearchQueue()
 METRICS = Counter()
 DURATIONS = defaultdict(float)
 METRICS_LOCK = threading.Lock()
@@ -23,6 +25,9 @@ def metrics_text():
         lines += [f'kagent_research_tool_seconds_sum{{tool="{tool}"}} {seconds}' for tool,seconds in sorted(DURATIONS.items())]
     with documents._lock:
         lines += ['kagent_research_document_cache_entries '+str(len(documents._documents))]
+    queue, depth, wait = SEARCH_QUEUE.snapshot()
+    lines += [f'kagent_research_search_queue_total{{outcome="{key}"}} {value}' for key,value in sorted(queue.items())]
+    lines += [f'kagent_research_search_queue_depth {depth}', f'kagent_research_search_queue_wait_seconds_sum {wait}']
     return '\n'.join(lines)+'\n'
 
 
@@ -110,7 +115,12 @@ def search(query, limit=5):
     # turn a parallel tool batch into an unbounded burst at public providers.
     if not isinstance(query, str) or not 3 <= len(query) <= 256 or type(limit) is not int or not 1 <= limit <= 5 or any(ord(c) < 32 for c in query):
         raise ValueError("Invalid search arguments")
-    return papers.cached(('web', query, limit), 300, 'search', lambda: uncached_search(query, limit))
+    key = ('web', query, limit)
+    found, cached = papers.cache_lookup(key, 300)
+    if found:
+        SEARCH_QUEUE.cache_hit()
+        return cached
+    return SEARCH_QUEUE.run(key, lambda: papers.cached(key, 300, 'search', lambda: uncached_search(query, limit)))
 
 
 def call(name, args):
@@ -143,8 +153,9 @@ def call(name, args):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 32
-    slots = threading.BoundedSemaphore(16)
+    slots = threading.BoundedSemaphore(32)
     calls = threading.BoundedSemaphore(4)
+    search_calls = threading.BoundedSemaphore(20)
 
     def process_request(self, request, address):
         if not self.slots.acquire(blocking=False):
@@ -213,8 +224,9 @@ class Handler(BaseHTTPRequestHandler):
                 label=name if any(t['name']==name for t in TOOLS) else 'unknown'
                 outcome='ok'
                 admitted=False
+                admission = self.server.search_calls if name == 'search_public_web' else self.server.calls
                 try:
-                    admitted=self.server.calls.acquire(timeout=90)
+                    admitted=admission.acquire(blocking=False) if name == 'search_public_web' else admission.acquire(timeout=90)
                     if not admitted:
                         raise FetchError('SERVICE_BUSY','Research workers are occupied; resume this operation after a short wait',True,5)
                     value = call(params.get("name"), params.get("arguments", {}))
@@ -234,7 +246,7 @@ class Handler(BaseHTTPRequestHandler):
                     outcome=detail['code']
                 finally:
                     if admitted:
-                        self.server.calls.release()
+                        admission.release()
                     with METRICS_LOCK:
                         METRICS[(label,outcome)]+=1
                         DURATIONS[label]+=time.monotonic()-started
