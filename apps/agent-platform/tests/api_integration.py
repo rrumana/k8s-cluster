@@ -296,3 +296,56 @@ assert request('/inbox', owner='another-owner')[0] == 401
 assert request(clarify_base)[1]['id'] == collision_question, 'failed run lost owner-visible unresolved questions'
 assert request(clarify_base + '/' + collision_question, {'answer':'Cannot resume failed run'}, 'failed-answer')[0] == 409
 print('Research clock and scheduled clarification inbox passed: preflight has no clock, legacy fallback, stable start across revisions, scoped reason/questions.')
+
+# Answered clarification history is durable across revisions and terminal state.
+history_path = '/runs/' + clarify_run_id + '/clarifications'
+status, history = request(history_path)
+assert status == 200 and [q['revision'] for q in history] == [1,2,3,4], history
+assert history[0]['questions'] == questions and history[0]['answer'] == answer['answer'] and history[0]['answered_at']
+assert history[1]['answer'] is None and history[1]['questions'] == ['Superseded question']
+assert history[2]['answer'] in ['Scenario 1','Scenario 2'] and history[2]['answered_at']
+assert history[3]['answer'] is None
+assert request(history_path, owner='someone-else')[0] == 401
+assert request('/runs/' + foreign_id + '/clarifications')[0] == 404
+assert request(answer_path, answer, 'history-replay')[0] == 200
+assert request(history_path)[1] == history, 'retry duplicated or changed Q&A history'
+
+status, timeline = request('/runs', {'kind':'research','brief':'Conversation history fixture'}, 'history-run')
+assert status == 201
+timeline_id = timeline['id']; timeline_path = '/runs/' + timeline_id
+assert request(timeline_path + '/clarifications') == (200, [])
+sql(f"UPDATE runs SET state=jsonb_set(state,'{{status}}','\"running\"') WHERE id='{timeline_id}'")
+first_q = '33333333-0000-4000-8000-000000000001'
+second_q = '33333333-0000-4000-8000-000000000002'
+sql(f"INSERT INTO research_clarifications(id,run_id,revision,questions) VALUES ('{first_q}','{timeline_id}',1,'[\"First question\"]')")
+assert request(timeline_path + '/clarification/' + first_q, {'answer':'Same exact text'}, 'history-answer-1')[0] == 200
+assert request(timeline_path + '/commands', {'type':'instruct','text':'Same exact text'}, 'history-generic-instruction')[0] == 200
+sql(f"INSERT INTO research_clarifications(id,run_id,revision,questions) VALUES ('{second_q}','{timeline_id}',3,'[\"Second question\"]')")
+exact_answer = '  Second answer\nwith exact spacing  '
+assert request(timeline_path + '/clarification/' + second_q, {'answer':exact_answer}, 'history-answer-2')[0] == 200
+status, timeline_history = request(timeline_path + '/clarifications')
+assert status == 200 and [q['revision'] for q in timeline_history] == [1,3]
+instructions = request(timeline_path)[1]['state']['instructions']
+assert instructions == ['Conversation history fixture','Same exact text','Same exact text',exact_answer]
+assert all(instructions[q['revision']] == q['answer'] for q in timeline_history), 'answer must bind to its exact instruction position, not matching text elsewhere'
+assert timeline_history[1]['answer'] == exact_answer
+
+# Planner substeps follow the deterministic chain, never an earlier poll's later
+# updated_at. Legacy NULL timings remain unknown rather than fabricated starts.
+plan_key = 'visible-planning-chain'
+plan_step = 'phase-' + hashlib.sha256(plan_key.encode()).hexdigest()
+sql(f"INSERT INTO research_phase_receipts(run_id,idempotency_key,request) VALUES ('{timeline_id}','{plan_key}','{{\"phase\":\"plan\",\"cycle\":1,\"brief\":{{\"revision\":4}}}}')")
+for index, (suffix, status, started) in enumerate([('', 'completed', '12:00'),('-scope-audit-1','completed','12:05'),('-planner-retry-1','running','12:10')]):
+    op_id = f'22222222-0000-4000-8000-{index+1:012d}'
+    sql(f"INSERT INTO agent_operations(id,run_id,step_key,session_request_id,message_id,status,agent_namespace,agent_name,request_sha256,instruction_revision,created_at,started_at,updated_at) VALUES ('{op_id}','{timeline_id}','{plan_step}{suffix}','timing-session-{index}','timing-message-{index}','{status}','kagent','planner',decode(repeat('00',32),'hex'),4,'2026-01-01 {started}:00Z','2026-01-01 {started}:00Z','2026-01-01 12:11:00Z')")
+step = request(timeline_path + '/progress')[1]['current_step']
+assert step['stage'] == 'plan_correction' and step['attempt'] == 2 and step['status'] == 'running' and step['started_at'].startswith('2026-01-01 12:10'), step
+sql(f"UPDATE agent_operations SET updated_at='2026-01-01 13:00:00Z' WHERE run_id='{timeline_id}' AND step_key='{plan_step}'")
+assert request(timeline_path + '/progress')[1]['current_step'] == step
+sql(f"INSERT INTO agent_operations(id,run_id,step_key,session_request_id,message_id,status,agent_namespace,agent_name,request_sha256,instruction_revision,created_at,started_at) VALUES ('22222222-0000-4000-8000-000000000004','{timeline_id}','{plan_step}-planner-retry-1-scope-audit-1','timing-audit-session','timing-audit-message','prepared','kagent','auditor',decode(repeat('00',32),'hex'),4,NULL,NULL)")
+step = request(timeline_path + '/progress')[1]['current_step']
+assert step['stage'] == 'scope_review' and step['attempt'] == 2 and step['status'] == 'prepared' and step['created_at'] is None and step['started_at'] is None, step
+sql(f"UPDATE agent_operations SET instruction_revision=3 WHERE id='22222222-0000-4000-8000-000000000004'")
+assert request(timeline_path + '/progress')[1]['current_step']['stage'] == 'plan_correction'
+assert request(timeline_path + '/progress', owner='someone-else')[0] == 401
+print('Persistent Q&A history and planner substages passed: exact answer positions, auth, idempotency, legacy NULL timing, fixed chain and revision exclusion.')

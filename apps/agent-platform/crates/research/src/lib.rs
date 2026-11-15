@@ -141,7 +141,7 @@ impl Executor {
             return Ok(Progress::NoCapacity);
         };
         // Commit the irreversible send claim and fencing info before the network call.
-        let claimed = sqlx::query("UPDATE agent_operations SET status='submitted',permit_pool=$2,permit_slot=$3,permit_generation=$4,updated_at=now() WHERE id=$1 AND status='prepared' AND cancel_requested=false AND session_id=$5")
+        let claimed = sqlx::query("UPDATE agent_operations SET status='submitted',permit_pool=$2,permit_slot=$3,permit_generation=$4,started_at=COALESCE(started_at,now()),updated_at=now() WHERE id=$1 AND status='prepared' AND cancel_requested=false AND session_id=$5")
             .bind(id).bind(&permit.pool).bind(permit.slot).bind(permit.generation).bind(&sid).execute(&self.db).await?.rows_affected() == 1;
         if !claimed {
             agent_store::release(&self.db, &permit).await?;

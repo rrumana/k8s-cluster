@@ -636,6 +636,7 @@ mod tests {
             include_str!("../../../migrations/0011_dispatch_recovery.sql"),
             include_str!("../../../migrations/0012_research_clarifications.sql"),
             include_str!("../../../migrations/0013_research_search_budget.sql"),
+            include_str!("../../../migrations/0014_operation_timing.sql"),
         ] {
             sqlx::raw_sql(sql).execute(&db).await.unwrap();
         }

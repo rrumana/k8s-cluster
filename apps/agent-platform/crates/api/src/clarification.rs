@@ -7,6 +7,30 @@ pub(crate) struct Answer {
     answer: String,
 }
 
+pub(crate) async fn history(State(app): State<App>, Path(id): Path<Uuid>) -> Result<Json<Value>> {
+    let mut tx = app.db.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let owned: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM runs WHERE id=$1 AND owner=$2)")
+            .bind(id)
+            .bind(app.owner.as_ref())
+            .fetch_one(&mut *tx)
+            .await?;
+    if !owned {
+        return Err(ApiError(StatusCode::NOT_FOUND, "run not found"));
+    }
+    let rows = sqlx::query("SELECT id,revision,questions,answer,created_at::text AS created_at,answered_at::text AS answered_at FROM research_clarifications WHERE run_id=$1 ORDER BY revision,created_at,id")
+        .bind(id).fetch_all(&mut *tx).await?;
+    let history = rows.into_iter().map(|row| json!({"id":row.get::<Uuid,_>("id"),
+        "revision":row.get::<i64,_>("revision"),"questions":row.get::<Value,_>("questions"),
+        "answer":row.get::<Option<String>,_>("answer"),"created_at":row.get::<String,_>("created_at"),
+        "answered_at":row.get::<Option<String>,_>("answered_at")})).collect::<Vec<_>>();
+    tx.commit().await?;
+    Ok(Json(json!(history)))
+}
+
 pub(crate) async fn pending(State(app): State<App>, Path(id): Path<Uuid>) -> Result<Json<Value>> {
     let mut tx = app.db.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")

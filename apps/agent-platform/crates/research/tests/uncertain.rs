@@ -52,6 +52,11 @@ async fn ambiguous_send_is_never_reissued_or_released() -> Result<(), Box<dyn st
     ))
     .execute(&db)
     .await?;
+    sqlx::raw_sql(include_str!(
+        "../../../migrations/0014_operation_timing.sql"
+    ))
+    .execute(&db)
+    .await?;
     let run_id = Uuid::new_v4();
     sqlx::query("INSERT INTO runs(id,owner,idempotency_key,request,state) VALUES($1,'test','key','{}','{}')").bind(run_id).execute(&db).await?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -214,7 +219,26 @@ async fn ambiguous_send_is_never_reissued_or_released() -> Result<(), Box<dyn st
         message: "evidence request".into(),
     };
     assert_eq!(executor.execute(&request).await?, Progress::Uncertain);
+    let started: Option<String> = sqlx::query_scalar(
+        "SELECT started_at::text FROM agent_operations WHERE run_id=$1 AND step_key=$2",
+    )
+    .bind(run_id)
+    .bind(&request.step_key)
+    .fetch_one(&db)
+    .await?;
+    assert!(started.is_some());
     assert_eq!(executor.execute(&request).await?, Progress::Uncertain);
+    let observed_started: Option<String> = sqlx::query_scalar(
+        "SELECT started_at::text FROM agent_operations WHERE run_id=$1 AND step_key=$2",
+    )
+    .bind(run_id)
+    .bind(&request.step_key)
+    .fetch_one(&db)
+    .await?;
+    assert_eq!(
+        observed_started, started,
+        "polling must not reset the dispatch start time"
+    );
     assert_eq!(sent.load(Ordering::SeqCst), 1);
     let row = sqlx::query("SELECT id,status FROM agent_operations")
         .fetch_one(&db)
@@ -260,6 +284,11 @@ async fn ambiguous_send_is_never_reissued_or_released() -> Result<(), Box<dyn st
         .operation_id(run_id, "retry-step")
         .await?
         .unwrap();
+    let retry_started: Option<String> =
+        sqlx::query_scalar("SELECT started_at::text FROM agent_operations WHERE id=$1")
+            .bind(retry_id)
+            .fetch_one(&db)
+            .await?;
     let reason: Option<String> =
         sqlx::query_scalar("SELECT dispatch_reason FROM agent_operations WHERE id=$1")
             .bind(retry_id)
@@ -285,6 +314,15 @@ async fn ambiguous_send_is_never_reissued_or_released() -> Result<(), Box<dyn st
     );
     assert_eq!(*message_id.lock().unwrap(), original_message);
     assert_eq!(sent.load(Ordering::SeqCst), sent_before + 1);
+    let after_retry: Option<String> =
+        sqlx::query_scalar("SELECT started_at::text FROM agent_operations WHERE id=$1")
+            .bind(retry_id)
+            .fetch_one(&db)
+            .await?;
+    assert_eq!(
+        after_retry, retry_started,
+        "retry must not replace the original start time"
+    );
     // A concurrent cancellation prevents another taskless retry.
     let cancelled_request = Request {
         step_key: "cancelled-step".into(),
