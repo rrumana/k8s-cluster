@@ -13,6 +13,7 @@ name = "agent-api"
 version = "0.1.0"
 dependencies = [
  "agent-core",
+ "agent-proactive",
  "async-stream",
  "axum",
  "serde",
@@ -40,12 +41,31 @@ version = "0.1.0"
 dependencies = [
  "agent-kagent",
  "agent-store",
+ "prost",
  "reqwest 0.12.28",
  "serde_json",
  "serenity",
  "sqlx",
+ "tempfile",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "agent-invocation"
+version = "0.1.0"
+dependencies = [
+ "agent-kagent",
+ "axum",
+ "axum-server",
+ "base64 0.22.1",
+ "futures-util",
+ "prost",
+ "reqwest 0.12.28",
+ "rustls 0.23.46",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
@@ -82,6 +102,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "agent-proactive"
+version = "0.1.0"
+dependencies = [
+ "agent-core",
+ "futures",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "temporalio-client",
+ "temporalio-common",
+ "temporalio-macros",
+ "temporalio-sdk",
+ "temporalio-workflow",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "agent-research"
 version = "0.1.0"
 dependencies = [
@@ -99,6 +139,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "url",
  "uuid",
 ]
 
@@ -156,6 +197,15 @@ name = "anyhow"
 version = "1.0.104"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
+
+[[package]]
+name = "arc-swap"
+version = "1.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "84a22b5d51209f6de83d37a0b33d320acb8da88823e42a94c075140708f032a5"
+dependencies = [
+ "rustversion",
+]
 
 [[package]]
 name = "arrayvec"
@@ -270,6 +320,28 @@ dependencies = [
  "tower-layer",
  "tower-service",
  "tracing",
+]
+
+[[package]]
+name = "axum-server"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c1ab4a3ec9ea8a657c72d99a03a824af695bd0fb5ec639ccbd9cd3543b41a5f9"
+dependencies = [
+ "arc-swap",
+ "bytes",
+ "fs-err",
+ "http",
+ "http-body",
+ "hyper",
+ "hyper-util",
+ "pin-project-lite",
+ "rustls 0.23.46",
+ "rustls-pemfile",
+ "rustls-pki-types",
+ "tokio",
+ "tokio-rustls 0.26.6",
+ "tower-service",
 ]
 
 [[package]]
@@ -860,6 +932,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8878864ba14bb86e818a412bfd6f18f9eabd4ec0f008a28e8f7eb61db532fcf9"
 dependencies = [
  "futures-core",
+]
+
+[[package]]
+name = "fs-err"
+version = "3.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b5c95b673b8f6f7235229ae11c5642d81b04c2e64c1e2fb417bc0cf73ca45f29"
+dependencies = [
+ "autocfg",
+ "tokio",
 ]
 
 [[package]]
@@ -2480,6 +2562,15 @@ dependencies = [
  "rustls-pki-types",
  "schannel",
  "security-framework",
+]
+
+[[package]]
+name = "rustls-pemfile"
+version = "2.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dce314e5fee3f39953d46bb63bb8a46d40c2f8fb7cc5a3b6cab2bde9721d6e50"
+dependencies = [
+ "rustls-pki-types",
 ]
 
 [[package]]

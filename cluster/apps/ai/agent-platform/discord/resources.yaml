@@ -1,0 +1,110 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: agent-platform-discord
+  annotations: {argocd.argoproj.io/sync-wave: "-10"}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {name: vault, kind: ClusterSecretStore}
+  target: {name: agent-platform-discord, creationPolicy: Owner}
+  data:
+    - secretKey: DISCORD_BOT_TOKEN
+      remoteRef: {key: apps/ai/agent-platform-discord, property: token}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: agent-platform-discord}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: agent-platform-discord}}
+  template:
+    metadata: {labels: {app: agent-platform-discord}}
+    spec:
+      serviceAccountName: agent-platform-discord
+      automountServiceAccountToken: false
+      imagePullSecrets: [{name: harbor-pull-creds}]
+      nodeSelector: {homelab.rcrumana.xyz/node-plane: storage}
+      tolerations:
+        - {key: homelab.rcrumana.xyz/storage, operator: Equal, value: "true", effect: NoSchedule}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: discord
+          image: agent-platform-image
+          command: [/bin/agent-discord]
+          envFrom:
+            - configMapRef: {name: agent-platform-config}
+            - configMapRef: {name: agent-platform-discord-config}
+            - secretRef: {name: agent-platform-database-runtime}
+            - secretRef: {name: agent-platform-api}
+            - secretRef: {name: agent-platform-discord}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - {name: postgres-ca, mountPath: /data-ca, readOnly: true}
+            - {name: kagent-token, mountPath: /var/run/kagent, readOnly: true}
+            - {name: invocation-ca, mountPath: /invocation-ca, readOnly: true}
+      volumes:
+        - name: postgres-ca
+          secret: {secretName: pg-ai-ca}
+        - name: invocation-ca
+          secret:
+            secretName: agent-platform-invocation-tls
+            items: [{key: ca.crt, path: ca.crt}]
+        - name: kagent-token
+          projected:
+            sources:
+              - serviceAccountToken: {path: token, audience: kagent-invocation, expirationSeconds: 3600}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: agent-platform-discord-api}
+spec:
+  podSelector: {matchLabels: {app: agent-platform-api}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: agent-platform-discord}}
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: agent-platform-discord-api-egress}
+spec:
+  podSelector: {matchLabels: {app: agent-platform-discord}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app: agent-platform-api}}
+      ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: agent-platform-discord-external}
+spec:
+  endpointSelector: {matchLabels: {app: agent-platform-discord}}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: ANY}]
+          rules: {dns: [{matchPattern: "*"}]}
+    - toFQDNs:
+        - {matchName: discord.com}
+        - {matchName: gateway.discord.gg}
+        - {matchPattern: "*.discord.gg"}
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]

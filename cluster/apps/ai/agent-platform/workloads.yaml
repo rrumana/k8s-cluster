@@ -6,71 +6,108 @@ spec:
   replicas: 2
   strategy:
     type: RollingUpdate
-    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   selector:
-    matchLabels: {app: agent-platform-api}
+    matchLabels:
+      app: agent-platform-api
   template:
     metadata:
-      labels: {app: agent-platform-api}
+      labels:
+        app: agent-platform-api
     spec:
       automountServiceAccountToken: false
-      imagePullSecrets: [{name: harbor-pull-creds}]
-      nodeSelector: {homelab.rcrumana.xyz/node-plane: storage}
+      imagePullSecrets:
+      - name: harbor-pull-creds
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
       tolerations:
-        - {key: homelab.rcrumana.xyz/storage, operator: Equal, value: "true", effect: NoSchedule}
+      - key: homelab.rcrumana.xyz/storage
+        operator: Equal
+        value: 'true'
+        effect: NoSchedule
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
         fsGroup: 65532
-        seccompProfile: {type: RuntimeDefault}
+        seccompProfile:
+          type: RuntimeDefault
       terminationGracePeriodSeconds: 30
       containers:
-        - name: api
-          image: agent-platform-image
-          command: [/bin/agent-api]
-          envFrom:
-            - configMapRef: {name: agent-platform-config}
-            - secretRef: {name: agent-platform-database-runtime}
-            - secretRef: {name: agent-platform-api}
-          ports: [{name: http, containerPort: 8080}]
-          env:
-            - {name: LISTEN_ADDRESS, value: "0.0.0.0:8080"}
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities: {drop: [ALL]}
-          resources:
-            requests: {cpu: 50m, memory: 128Mi}
-            limits: {memory: 512Mi}
-          volumeMounts:
-            - {name: postgres-ca, mountPath: /data-ca, readOnly: true}
-          readinessProbe:
-            httpGet: {path: /readyz, port: http}
-            periodSeconds: 5
-          livenessProbe:
-            httpGet: {path: /healthz, port: http}
-            periodSeconds: 10
-          startupProbe:
-            httpGet: {path: /healthz, port: http}
-            periodSeconds: 5
-            failureThreshold: 30
-      volumes:
+      - name: api
+        image: agent-platform-image
+        command:
+        - /bin/agent-api
+        envFrom:
+        - configMapRef:
+            name: agent-platform-config
+        - secretRef:
+            name: agent-platform-database-runtime
+        - secretRef:
+            name: agent-platform-api
+        ports:
+        - name: http
+          containerPort: 8080
+        env:
+        - name: LISTEN_ADDRESS
+          value: 0.0.0.0:8080
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        volumeMounts:
         - name: postgres-ca
-          secret: {secretName: pg-ai-ca}
+          mountPath: /data-ca
+          readOnly: true
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 10
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 5
+          failureThreshold: 30
+      volumes:
+      - name: postgres-ca
+        secret:
+          secretName: pg-ai-ca
       topologySpreadConstraints:
-        - maxSkew: 1
-          topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
-          labelSelector: {matchLabels: {app: agent-platform-api}}
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app: agent-platform-api
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: agent-platform-api
 spec:
-  selector: {app: agent-platform-api}
-  ports: [{name: http, port: 8080, targetPort: http}]
+  selector:
+    app: agent-platform-api
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -81,91 +118,137 @@ spec:
   strategy:
     type: Recreate
   selector:
-    matchLabels: {app: agent-platform-research}
+    matchLabels:
+      app: agent-platform-research
   template:
     metadata:
-      labels: {app: agent-platform-research}
+      labels:
+        app: agent-platform-research
     spec:
       automountServiceAccountToken: false
-      imagePullSecrets: [{name: harbor-pull-creds}]
-      nodeSelector: {homelab.rcrumana.xyz/node-plane: storage}
+      imagePullSecrets:
+      - name: harbor-pull-creds
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
       tolerations:
-        - {key: homelab.rcrumana.xyz/storage, operator: Equal, value: "true", effect: NoSchedule}
+      - key: homelab.rcrumana.xyz/storage
+        operator: Equal
+        value: 'true'
+        effect: NoSchedule
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
         fsGroup: 65532
-        seccompProfile: {type: RuntimeDefault}
+        seccompProfile:
+          type: RuntimeDefault
       terminationGracePeriodSeconds: 30
       containers:
-        - name: research
-          image: agent-platform-image
-          command: [/bin/agent-research]
-          envFrom:
-            - configMapRef: {name: agent-platform-config}
-            - secretRef: {name: agent-platform-database-runtime}
-            - secretRef: {name: agent-platform-activity}
-          ports: [{name: http, containerPort: 8082}]
-          env:
-            - {name: LISTEN_ADDRESS, value: "0.0.0.0:8082"}
-            - {name: TEST_MODE, value: "true"}
-            - {name: KAGENT_URL, value: "http://127.0.0.1:8090"}
-            - {name: KAGENT_TOKEN_PATH, value: /fixture-token/token}
-            - {name: KAGENT_AGENT_NAMESPACE, value: synthetic-preview}
-            - {name: KAGENT_PLAN_AGENT, value: fixture-plan}
-            - {name: KAGENT_RESEARCH_AGENT, value: fixture-research}
-            - {name: KAGENT_DRAFT_AGENT, value: fixture-draft}
-            - {name: KAGENT_REVIEW_AGENT, value: fixture-review}
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities: {drop: [ALL]}
-          resources:
-            requests: {cpu: 50m, memory: 128Mi}
-            limits: {memory: 512Mi}
-          volumeMounts:
-            - {name: postgres-ca, mountPath: /data-ca, readOnly: true}
-            - {name: fixture-token, mountPath: /fixture-token, readOnly: true}
-          readinessProbe:
-            httpGet: {path: /healthz, port: http}
-            periodSeconds: 5
-          livenessProbe:
-            httpGet: {path: /healthz, port: http}
-            periodSeconds: 10
-          startupProbe:
-            httpGet: {path: /healthz, port: http}
-            periodSeconds: 5
-            failureThreshold: 30
-        # Synthetic A2A fixture, isolated on loopback. No real model or tools run.
-        - name: synthetic-kagent
-          image: harbor.rcrumana.xyz/apps-private/kagent-platform-python@sha256:4505e944b48506b63ebc62717c2dbdffdd8f1a57d64c0ee0aec687a7d44b01bb
-          command: [python3, /fixture/mock_kagent.py, --port, "8090"]
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities: {drop: [ALL]}
-          resources:
-            requests: {cpu: 10m, memory: 32Mi}
-            limits: {memory: 128Mi}
-          volumeMounts: [{name: fixture, mountPath: /fixture, readOnly: true}]
-      volumes:
+      - name: research
+        image: agent-platform-image
+        command:
+        - /bin/agent-research
+        envFrom:
+        - configMapRef:
+            name: agent-platform-config
+        - secretRef:
+            name: agent-platform-database-runtime
+        - secretRef:
+            name: agent-platform-activity
+        ports:
+        - name: http
+          containerPort: 8082
+        env:
+        - name: LISTEN_ADDRESS
+          value: 0.0.0.0:8082
+        - name: TEST_MODE
+          value: 'false'
+        - name: RESEARCH_ALLOW_UNVERIFIED_REPORTS
+          value: 'true'
+        - name: KAGENT_URL
+          value: https://agent-platform-invocation.agent-platform.svc.cluster.local:8443
+        - name: KAGENT_TOKEN_PATH
+          value: /var/run/kagent/token
+        - name: KAGENT_CA_PATH
+          value: /invocation-ca/ca.crt
+        - name: KAGENT_AGENT_NAMESPACE
+          value: kagent
+        - name: KAGENT_PLAN_AGENT
+          value: platform-research-planner
+        - name: KAGENT_RESEARCH_AGENT
+          value: platform-research-investigator
+        - name: KAGENT_DRAFT_AGENT
+          value: platform-research-writer
+        - name: KAGENT_REVIEW_AGENT
+          value: platform-research-reviewer
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        volumeMounts:
         - name: postgres-ca
-          secret: {secretName: pg-ai-ca}
-        - name: fixture
-          configMap: {name: agent-platform-preview-fixture}
-        - name: fixture-token
-          secret:
-            secretName: agent-platform-activity
-            items: [{key: RESEARCH_ACTIVITY_TOKEN, path: token}]
+          mountPath: /data-ca
+          readOnly: true
+        - name: kagent-token
+          mountPath: /var/run/kagent
+          readOnly: true
+        - name: invocation-ca
+          mountPath: /invocation-ca
+          readOnly: true
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 10
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 5
+          failureThreshold: 30
+      volumes:
+      - name: postgres-ca
+        secret:
+          secretName: pg-ai-ca
+      - name: kagent-token
+        projected:
+          sources:
+          - serviceAccountToken:
+              path: token
+              audience: kagent-invocation
+              expirationSeconds: 3600
+      - name: invocation-ca
+        secret:
+          secretName: agent-platform-invocation-tls
+          items:
+          - key: ca.crt
+            path: ca.crt
+      serviceAccountName: agent-platform-research
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: agent-platform-research
 spec:
-  selector: {app: agent-platform-research}
-  ports: [{name: http, port: 8082, targetPort: http}]
+  selector:
+    app: agent-platform-research
+  ports:
+  - name: http
+    port: 8082
+    targetPort: http
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -175,44 +258,66 @@ spec:
   replicas: 1
   strategy:
     type: RollingUpdate
-    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   selector:
-    matchLabels: {app: agent-platform-worker}
+    matchLabels:
+      app: agent-platform-worker
   template:
     metadata:
-      labels: {app: agent-platform-worker}
+      labels:
+        app: agent-platform-worker
     spec:
       automountServiceAccountToken: false
-      imagePullSecrets: [{name: harbor-pull-creds}]
-      nodeSelector: {homelab.rcrumana.xyz/node-plane: storage}
+      imagePullSecrets:
+      - name: harbor-pull-creds
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
       tolerations:
-        - {key: homelab.rcrumana.xyz/storage, operator: Equal, value: "true", effect: NoSchedule}
+      - key: homelab.rcrumana.xyz/storage
+        operator: Equal
+        value: 'true'
+        effect: NoSchedule
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
         fsGroup: 65532
-        seccompProfile: {type: RuntimeDefault}
+        seccompProfile:
+          type: RuntimeDefault
       terminationGracePeriodSeconds: 30
       containers:
-        - name: worker
-          image: agent-platform-image
-          command: [/bin/agent-workflow]
-          envFrom:
-            - configMapRef: {name: agent-platform-config}
-            - secretRef: {name: agent-platform-activity}
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities: {drop: [ALL]}
-          resources:
-            requests: {cpu: 50m, memory: 128Mi}
-            limits: {memory: 512Mi}
-          volumeMounts:
-            - {name: temporal-client, mountPath: /etc/temporal/client, readOnly: true}
-      volumes:
+      - name: worker
+        image: agent-platform-image
+        command:
+        - /bin/agent-workflow
+        envFrom:
+        - configMapRef:
+            name: agent-platform-config
+        - secretRef:
+            name: agent-platform-activity
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        volumeMounts:
         - name: temporal-client
-          secret: {secretName: temporal-client-tls, defaultMode: 0440}
+          mountPath: /etc/temporal/client
+          readOnly: true
+      volumes:
+      - name: temporal-client
+        secret:
+          secretName: temporal-client-tls
+          defaultMode: 288
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -222,44 +327,144 @@ spec:
   replicas: 1
   strategy:
     type: RollingUpdate
-    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   selector:
-    matchLabels: {app: agent-platform-dispatcher}
+    matchLabels:
+      app: agent-platform-dispatcher
   template:
     metadata:
-      labels: {app: agent-platform-dispatcher}
+      labels:
+        app: agent-platform-dispatcher
     spec:
       automountServiceAccountToken: false
-      imagePullSecrets: [{name: harbor-pull-creds}]
-      nodeSelector: {homelab.rcrumana.xyz/node-plane: storage}
+      imagePullSecrets:
+      - name: harbor-pull-creds
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
       tolerations:
-        - {key: homelab.rcrumana.xyz/storage, operator: Equal, value: "true", effect: NoSchedule}
+      - key: homelab.rcrumana.xyz/storage
+        operator: Equal
+        value: 'true'
+        effect: NoSchedule
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
         fsGroup: 65532
-        seccompProfile: {type: RuntimeDefault}
+        seccompProfile:
+          type: RuntimeDefault
       terminationGracePeriodSeconds: 30
       containers:
-        - name: dispatcher
-          image: agent-platform-image
-          command: [/bin/dispatcher]
-          envFrom:
-            - configMapRef: {name: agent-platform-config}
-            - secretRef: {name: agent-platform-database-runtime}
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities: {drop: [ALL]}
-          resources:
-            requests: {cpu: 50m, memory: 128Mi}
-            limits: {memory: 512Mi}
-          volumeMounts:
-            - {name: postgres-ca, mountPath: /data-ca, readOnly: true}
-            - {name: temporal-client, mountPath: /etc/temporal/client, readOnly: true}
-      volumes:
+      - name: dispatcher
+        image: agent-platform-image
+        command:
+        - /bin/dispatcher
+        envFrom:
+        - configMapRef:
+            name: agent-platform-config
+        - secretRef:
+            name: agent-platform-database-runtime
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        volumeMounts:
         - name: postgres-ca
-          secret: {secretName: pg-ai-ca}
+          mountPath: /data-ca
+          readOnly: true
         - name: temporal-client
-          secret: {secretName: temporal-client-tls, defaultMode: 0440}
+          mountPath: /etc/temporal/client
+          readOnly: true
+      volumes:
+      - name: postgres-ca
+        secret:
+          secretName: pg-ai-ca
+      - name: temporal-client
+        secret:
+          secretName: temporal-client-tls
+          defaultMode: 288
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-platform-proactive
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: agent-platform-proactive
+  template:
+    metadata:
+      labels:
+        app: agent-platform-proactive
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+      - name: harbor-pull-creds
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
+      tolerations:
+      - key: homelab.rcrumana.xyz/storage
+        operator: Equal
+        value: 'true'
+        effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 30
+      containers:
+      - name: proactive
+        image: agent-platform-image
+        command:
+        - /bin/agent-proactive
+        envFrom:
+        - configMapRef:
+            name: agent-platform-config
+        - secretRef:
+            name: agent-platform-database-runtime
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        volumeMounts:
+        - name: postgres-ca
+          mountPath: /data-ca
+          readOnly: true
+        - name: temporal-client
+          mountPath: /etc/temporal/client
+          readOnly: true
+      volumes:
+      - name: postgres-ca
+        secret:
+          secretName: pg-ai-ca
+      - name: temporal-client
+        secret:
+          secretName: temporal-client-tls
+          defaultMode: 288

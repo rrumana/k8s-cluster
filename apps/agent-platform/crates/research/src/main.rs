@@ -47,13 +47,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok("false") | Err(_) => false,
         _ => return Err("TEST_MODE must be true or false".into()),
     };
+    let allow_unverified = match std::env::var("RESEARCH_ALLOW_UNVERIFIED_REPORTS").as_deref() {
+        Ok("true") => true,
+        Ok("false") | Err(_) => false,
+        _ => return Err("RESEARCH_ALLOW_UNVERIFIED_REPORTS must be true or false".into()),
+    };
     let service = Service::new(
         db.clone(),
         Executor::new(db, client),
         roles,
         &required("RESEARCH_ACTIVITY_TOKEN")?,
         test_mode,
-    )?;
+    )?
+    .allow_unverified_reports(allow_unverified)?;
     let reconciler = service.clone();
     tokio::spawn(async move {
         loop {

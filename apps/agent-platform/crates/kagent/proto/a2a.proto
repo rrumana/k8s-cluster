@@ -2,7 +2,10 @@
 // proto/a2a.proto. Text content only; unrecognized metadata/content fields are skipped.
 syntax = "proto3";
 package lf.a2a.v1;
-message Part { oneof content { string text = 1; } string filename = 6; string media_type = 7; }
+// Wire-compatible subset of google.protobuf.Struct/Value for safe thought filtering.
+message PartMetadataValue { oneof kind { bool bool_value = 4; } }
+message PartMetadata { map<string, PartMetadataValue> fields = 1; }
+message Part { oneof content { string text = 1; } PartMetadata metadata = 5; string filename = 6; string media_type = 7; }
 message Message { string message_id = 1; string context_id = 2; string task_id = 3; int32 role = 4; repeated Part parts = 5; }
 message TaskStatus { int32 state = 1; Message message = 2; }
 message Artifact { string artifact_id = 1; string name = 2; string description = 3; repeated Part parts = 4; }

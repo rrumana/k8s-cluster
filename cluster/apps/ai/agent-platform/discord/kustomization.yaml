@@ -1,0 +1,8 @@
+# Enable only after the Vault token and numeric channel allowlist are configured.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - resources.yaml
+configMapGenerator:
+  - name: agent-platform-discord-config
+    envs: [config.env]

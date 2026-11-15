@@ -1,5 +1,6 @@
 mod artifacts;
 mod memory;
+mod proactive;
 use agent_core::{Command, NewRun, Run};
 use axum::{
     Json, Router,
@@ -24,6 +25,9 @@ struct App {
     db: PgPool,
     owner: Arc<str>,
     token: Arc<str>,
+    proactive: agent_proactive::DispatchPolicy,
+    research_mode: Arc<str>,
+    discord_enabled: bool,
 }
 struct ApiError(StatusCode, &'static str);
 impl IntoResponse for ApiError {
@@ -51,7 +55,11 @@ fn key(headers: &HeaderMap) -> Result<&str> {
         .get("idempotency-key")
         .and_then(|h| h.to_str().ok())
         .ok_or_else(invalid)?;
-    if key.is_empty() || key.len() > 128 {
+    if key.is_empty()
+        || key.len() > 128
+        || key.chars().any(char::is_control)
+        || headers.get_all("idempotency-key").iter().count() != 1
+    {
         return Err(invalid());
     }
     Ok(key)
@@ -271,6 +279,14 @@ async fn events(
     };
     Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
 }
+fn configured_discord_enabled(value: Option<&str>) -> bool {
+    value == Some("true")
+}
+async fn capabilities(State(app): State<App>) -> Json<Value> {
+    Json(
+        json!({"research_mode":app.research_mode.as_ref(),"schedules_enabled":app.proactive.enabled,"discord_enabled":app.discord_enabled}),
+    )
+}
 async fn ready(State(app): State<App>) -> Result<StatusCode> {
     sqlx::query("SELECT id FROM research_artifacts LIMIT 0")
         .execute(&app.db)
@@ -311,8 +327,30 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             "BRIDGE_TOKEN must be at least 32 bytes and OWNER_SUBJECT must not be empty".into(),
         );
     }
-    let app = App { db, owner, token };
+    let app = App {
+        db,
+        owner,
+        token,
+        proactive: agent_proactive::DispatchPolicy::from_env(),
+        discord_enabled: configured_discord_enabled(
+            std::env::var("DISCORD_ENABLED").ok().as_deref(),
+        ),
+        research_mode: match std::env::var("RESEARCH_MODE").as_deref() {
+            Ok("synthetic") => "synthetic".into(),
+            Ok("unverified") => "unverified".into(),
+            _ => "unknown".into(),
+        },
+    };
     let routes = Router::new()
+        .route("/capabilities", get(capabilities))
+        .route("/schedules", get(proactive::list).post(proactive::create))
+        .route("/schedules/{id}", axum::routing::delete(proactive::delete))
+        .route("/schedules/{id}/pause", post(proactive::pause))
+        .route("/schedules/{id}/resume", post(proactive::resume))
+        .route("/schedules/{id}/run", post(proactive::run))
+        .route("/inbox", get(proactive::inbox))
+        .route("/inbox/{id}/read", post(proactive::mark_read))
+        .route("/inbox/{id}/dismiss", post(proactive::dismiss))
         .route("/runs/{id}/artifacts", get(artifacts::list))
         .route("/artifacts/{id}", get(artifacts::get))
         .route("/memories", post(memory::create).get(memory::list))
@@ -337,4 +375,30 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .with_graceful_shutdown(shutdown())
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod capability_tests {
+    use super::*;
+    #[tokio::test]
+    async fn discord_capability_requires_exact_explicit_enablement() {
+        let db = PgPoolOptions::new()
+            .connect_lazy("postgresql://unused.invalid/unused")
+            .unwrap();
+        for value in [None, Some("false"), Some("TRUE"), Some("1"), Some("true")] {
+            let enabled = configured_discord_enabled(value);
+            let app = App {
+                db: db.clone(),
+                owner: "test-owner".into(),
+                token: "test-token-unused".into(),
+                proactive: agent_proactive::DispatchPolicy { enabled: false },
+                research_mode: "unverified".into(),
+                discord_enabled: enabled,
+            };
+            let Json(result) = capabilities(State(app)).await;
+            assert_eq!(result["discord_enabled"], value == Some("true"));
+            assert_eq!(result["schedules_enabled"], false);
+            assert_eq!(result["research_mode"], "unverified");
+        }
+    }
 }
