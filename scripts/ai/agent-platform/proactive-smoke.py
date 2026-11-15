@@ -2,23 +2,199 @@
 """Run one owner-authorized public-research schedule and leave no active schedule.
 
 Uses the existing preview smoke's protected Secret read and loopback port-forward.
-Creates a retained run/report, reads/dismisses its inbox item, and tombstones the
-schedule in finally. This checks orchestration, not independent research quality.
+Uses the official Temporal CLI over hostname-verified mTLS to trigger the created
+Schedule exactly once, then checks its Tick workflow result against the API run.
+Creates a retained run/report, reads/dismisses its inbox item, and deletes the
+schedule from PostgreSQL and Temporal in finally. This checks orchestration,
+not independent research quality. Run under the pinned dev Nix shell for the CLI.
 """
 import argparse
+import base64
+import json
+import os
 import importlib.util
 import pathlib
 import socket
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 import uuid
 
+sys.dont_write_bytecode = True
 module_spec = importlib.util.spec_from_file_location('preview_smoke_helpers', pathlib.Path(__file__).with_name('preview-smoke.py'))
 helpers = importlib.util.module_from_spec(module_spec)
 module_spec.loader.exec_module(helpers)
 API = helpers.API
+
+
+def decoded_payload(payload):
+    metadata = payload.get('metadata', {})
+    if base64.b64decode(metadata.get('encoding', ''), validate=True) != b'json/plain':
+        raise RuntimeError('Temporal payload used an unsupported encoding')
+    return json.loads(base64.b64decode(payload['data'], validate=True))
+
+
+def workflow_result(history, schedule_id):
+    events = history.get('events', [])
+    started = next((event['workflowExecutionStartedEventAttributes'] for event in events
+                    if 'workflowExecutionStartedEventAttributes' in event), None)
+    if not started or started.get('workflowType', {}).get('name') != 'ProactiveTickWorkflow':
+        raise RuntimeError('Temporal execution was not the expected tick workflow')
+    inputs = started.get('input', {}).get('payloads', [])
+    if len(inputs) != 1 or decoded_payload(inputs[0]) != schedule_id:
+        raise RuntimeError('Temporal tick input did not match the created schedule')
+    completed = next((event['workflowExecutionCompletedEventAttributes'] for event in events
+                      if 'workflowExecutionCompletedEventAttributes' in event), None)
+    if completed is None:
+        if any(name in event for event in events for name in ('workflowExecutionFailedEventAttributes',
+                   'workflowExecutionCanceledEventAttributes', 'workflowExecutionTerminatedEventAttributes',
+                   'workflowExecutionTimedOutEventAttributes')):
+            raise RuntimeError('Temporal tick terminated without a successful admission')
+        return None
+    payloads = completed.get('result', {}).get('payloads', [])
+    if len(payloads) != 1:
+        raise RuntimeError('Temporal tick returned no unique run ID')
+    return str(uuid.UUID(decoded_payload(payloads[0])))
+
+
+class TemporalClient:
+    def __init__(self, args):
+        self.args = args
+        self.executable = args.temporal_cli or os.environ.get('TEMPORAL_CLI') or shutil.which('temporal')
+        if not self.executable or not os.path.isfile(self.executable) or not os.access(self.executable, os.X_OK):
+            raise RuntimeError('official Temporal CLI required: run this script under scripts/ai/agent-platform/dev/shell.nix')
+        self.directory = None
+        self.forward = None
+        self.command = None
+        self.trigger_attempted = False
+
+    def open(self):
+        self.directory = tempfile.TemporaryDirectory(prefix='agent-platform-temporal-smoke-')
+        try:
+            raw = subprocess.check_output(['kubectl', '-n', self.args.namespace, 'get', 'secret',
+                       self.args.temporal_tls_secret, '-o', 'json'], stderr=subprocess.DEVNULL, timeout=15)
+            secret = json.loads(raw)['data']
+            for name in ('ca.crt', 'tls.crt', 'tls.key'):
+                value = base64.b64decode(secret[name], validate=True)
+                if not value or len(value) > 131072:
+                    raise ValueError('invalid certificate size')
+                path = pathlib.Path(self.directory.name) / name
+                descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(descriptor, 'wb') as output:
+                    output.write(value)
+        except (subprocess.SubprocessError, KeyError, ValueError, OSError):
+            raise RuntimeError('could not prepare protected Temporal mTLS credential files') from None
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1', 0))
+            port = probe.getsockname()[1]
+        self.forward = subprocess.Popen(['kubectl', '-n', self.args.temporal_kube_namespace,
+                          'port-forward', '--address', '127.0.0.1', 'service/' + self.args.temporal_service,
+                          f'{port}:7233'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        ready_deadline = time.monotonic() + 15
+        while time.monotonic() < ready_deadline:
+            if self.forward.poll() is not None:
+                raise RuntimeError('Temporal port-forward exited before becoming ready')
+            with socket.socket() as probe:
+                if probe.connect_ex(('127.0.0.1', port)) == 0:
+                    break
+            time.sleep(.1)
+        else:
+            raise RuntimeError('Temporal port-forward did not become ready')
+        root = pathlib.Path(self.directory.name)
+        self.command = [self.executable, '--disable-config-env', '--disable-config-file',
+                        '--address', f'127.0.0.1:{port}', '--namespace', self.args.temporal_namespace,
+                        # CLI 1.9.1's command discovery misparses a bare --tls
+                        # before the subcommand; use its explicit boolean form.
+                        '--tls=true', '--tls-server-name', self.args.temporal_server_name,
+                        '--tls-ca-path', str(root / 'ca.crt'), '--tls-cert-path', str(root / 'tls.crt'),
+                        '--tls-key-path', str(root / 'tls.key'), '--command-timeout', '15s',
+                        '--client-connect-timeout', '10s', '--output', 'json',
+                        '--no-json-shorthand-payloads', '--log-level', 'never', '--color', 'never']
+
+    def invoke(self, arguments, mutating=False, missing_ok=False):
+        try:
+            result = subprocess.run(self.command + arguments, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, timeout=20, check=False)
+        except (subprocess.SubprocessError, OSError):
+            if mutating:
+                raise RuntimeError('Temporal mutation outcome is uncertain; command will not be retried') from None
+            raise RuntimeError('Temporal observation failed') from None
+        if result.returncode:
+            # Exact pinned-CLI response confirmed with a disposable local server.
+            # TLS, auth, namespace, and connectivity errors are never absence.
+            if missing_ok and result.stderr.strip().lower() == b'error: schedule not found':
+                return None
+            if result.stderr.startswith(b'Error: unknown flag:'):
+                raise RuntimeError('Temporal CLI rejected an unsupported command option')
+            if mutating:
+                raise RuntimeError('Temporal mutation failed or is uncertain; command will not be retried')
+            raise RuntimeError('Temporal observation failed')
+        if mutating:
+            return None
+        if len(result.stdout) > 4194304:
+            raise RuntimeError('Temporal observation exceeded the response limit')
+        try:
+            return json.loads(result.stdout)
+        except (ValueError, UnicodeError):
+            raise RuntimeError('Temporal CLI returned an invalid observation') from None
+
+    def describe(self, schedule_id, missing_ok=False):
+        return self.invoke(['schedule', 'describe', '--schedule-id', 'agent-proactive-' + schedule_id], missing_ok=missing_ok)
+
+    def trigger(self, schedule_id):
+        if self.trigger_attempted:
+            raise RuntimeError('a second Temporal trigger is forbidden in this smoke test')
+        self.trigger_attempted = True
+        self.invoke(['schedule', 'trigger', '--schedule-id', 'agent-proactive-' + schedule_id,
+                     '--overlap-policy', 'Skip'], mutating=True)
+
+    def history(self, workflow_id, run_id):
+        return self.invoke(['workflow', 'show', '--workflow-id', workflow_id, '--run-id', run_id])
+
+    def deleted(self, schedule_id):
+        return self.describe(schedule_id, missing_ok=True) is None
+
+    def delete(self, schedule_id):
+        self.invoke(['schedule', 'delete', '--schedule-id', 'agent-proactive-' + schedule_id], mutating=True)
+
+    def close(self):
+        if self.forward is not None:
+            self.forward.terminate()
+            try:
+                self.forward.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.forward.kill()
+                self.forward.wait()
+        if self.directory is not None:
+            self.directory.cleanup()
+
+
+def validate_schedule(description, schedule_id, queue):
+    action = description.get('schedule', {}).get('action', {}).get('startWorkflow', {})
+    if action.get('workflowType', {}).get('name') != 'ProactiveTickWorkflow' or action.get('taskQueue', {}).get('name') != queue:
+        raise RuntimeError('Temporal schedule action did not match the proactive worker')
+    if action.get('workflowId') != 'proactive-tick-' + schedule_id:
+        raise RuntimeError('Temporal schedule had an unexpected workflow-ID prefix')
+    payloads = action.get('input', {}).get('payloads', [])
+    if len(payloads) != 1 or decoded_payload(payloads[0]) != schedule_id:
+        raise RuntimeError('Temporal schedule action did not bind the created schedule ID')
+
+
+def tick_execution(description, schedule_id):
+    info = description.get('info', {})
+    if int(info.get('actionCount', '0')) != 1:
+        raise RuntimeError('Temporal schedule did not report exactly one trigger action')
+    recent = info.get('recentActions', [])
+    if len(recent) != 1:
+        raise RuntimeError('Temporal schedule did not report one unique tick execution')
+    execution = recent[0].get('startWorkflowResult', {})
+    workflow_id = execution.get('workflowId', '')
+    if not workflow_id.startswith('proactive-tick-' + schedule_id + '-'):
+        raise RuntimeError('Temporal execution was not created by this schedule')
+    return workflow_id, str(uuid.UUID(execution['runId']))
 
 
 def main():
@@ -29,6 +205,13 @@ def main():
     parser.add_argument('--secret-key', default='BRIDGE_TOKEN')
     parser.add_argument('--owner', default=helpers.OWNER)
     parser.add_argument('--timeout', type=int, default=600)
+    parser.add_argument('--temporal-cli', help='Path to the official pinned Temporal CLI')
+    parser.add_argument('--temporal-kube-namespace', default='temporal')
+    parser.add_argument('--temporal-service', default='temporal-frontend')
+    parser.add_argument('--temporal-namespace', default='agent-platform')
+    parser.add_argument('--temporal-tls-secret', default='temporal-client-tls')
+    parser.add_argument('--temporal-server-name', default='temporal-frontend.temporal.svc.cluster.local')
+    parser.add_argument('--proactive-task-queue', default='agent-proactive')
     args = parser.parse_args()
     if not 1 <= args.timeout <= 600:
         raise RuntimeError('timeout must be between 1 and 600 seconds, below the 900-second recurrence')
@@ -41,6 +224,7 @@ def main():
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), helpers.NoRedirect())
     base = f'http://127.0.0.1:{port}'
     schedule_id = None
+    temporal = None
     creation_attempted = False
     name = 'Proactive smoke ' + str(uuid.uuid4())
     cleanup_key = str(uuid.uuid4())
@@ -91,6 +275,8 @@ def main():
         mode = capabilities.get('research_mode')
         if mode not in ('synthetic', 'unverified') or capabilities.get('schedules_enabled') is not True:
             raise RuntimeError('public-research scheduling is not explicitly enabled in a supported mode')
+        temporal = TemporalClient(args)
+        temporal.open()
         body = {
             'name': name,
             'public_brief': True,
@@ -113,9 +299,34 @@ def main():
         status, _ = mutation('POST', f'/schedules/{schedule_id}/resume', key=str(uuid.uuid4()))
         helpers.expect(status, {200}, 'resume')
         await_state('active')
-        status, run = mutation('POST', f'/schedules/{schedule_id}/run', key=str(uuid.uuid4()))
-        helpers.expect(status, {200, 201}, 'manual occurrence')
-        run_id = str(uuid.UUID(run['id']))
+        description = temporal.describe(schedule_id)
+        validate_schedule(description, schedule_id, args.proactive_task_queue)
+        if int(description.get('info', {}).get('actionCount', '0')) != 0:
+            raise RuntimeError('new schedule already had an action; refusing another trigger')
+        current = next(item for item in schedules() if item.get('id') == schedule_id)
+        if current.get('last_run_id') is not None:
+            raise RuntimeError('new schedule already admitted work; refusing another trigger')
+        temporal.trigger(schedule_id)  # Exactly one CLI mutation; never retry ambiguity.
+        run_id = None
+        while time.monotonic() < deadline:
+            current = next((item for item in schedules() if item.get('id') == schedule_id), None)
+            if current and current.get('last_run_id'):
+                run_id = str(uuid.UUID(current['last_run_id']))
+                break
+            time.sleep(1)
+        if run_id is None:
+            raise RuntimeError('Temporal tick did not admit a run before timeout; trigger will not be repeated')
+        workflow_id, workflow_run_id = tick_execution(temporal.describe(schedule_id), schedule_id)
+        while time.monotonic() < deadline:
+            actual = workflow_result(temporal.history(workflow_id, workflow_run_id), schedule_id)
+            if actual is not None:
+                if actual != run_id:
+                    raise RuntimeError('Temporal tick result did not match the admitted API run')
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError('Temporal tick admission result was not confirmed')
+        print(f'Temporal schedule agent-proactive-{schedule_id}: tick {workflow_id} admitted run {run_id}', flush=True)
         status, _ = mutation('POST', f'/schedules/{schedule_id}/pause', key=str(uuid.uuid4()))
         helpers.expect(status, {200}, 'pause future occurrences')
         await_state('paused')
@@ -140,8 +351,8 @@ def main():
         helpers.expect(status, {200}, 'report retrieval')
         if artifact.get('run_id') != run_id or artifact.get('kind') != 'report':
             raise RuntimeError('inbox referenced the wrong report')
-        if mode == 'synthetic' and artifact.get('test_only') is not True:
-            raise RuntimeError('synthetic report lacked its test-only marker')
+        if artifact.get('test_only') is not (mode == 'synthetic'):
+            raise RuntimeError('report marker did not match the advertised research mode')
         item_id = str(uuid.UUID(inbox_item['id']))
         status, _ = mutation('POST', f'/inbox/{item_id}/read', key=str(uuid.uuid4()))
         helpers.expect(status, {204}, 'inbox read')
@@ -189,7 +400,31 @@ def main():
                     time.sleep(1)
                 if not cleanup_ok:
                     raise RuntimeError('SCHEDULE CLEANUP NOT CONFIRMED: pause/delete schedule ' + schedule_id + ' before leaving it unattended')
+                if temporal is not None:
+                    provider_deadline = time.monotonic() + 45
+                    direct_delete_attempted = False
+                    while time.monotonic() < provider_deadline:
+                        try:
+                            if temporal.deleted(schedule_id):
+                                print(f'Temporal schedule agent-proactive-{schedule_id}: absence confirmed', flush=True)
+                                break
+                        except RuntimeError:
+                            time.sleep(1)
+                            continue
+                        if not direct_delete_attempted:
+                            # DB tombstone is already committed. Delete only this
+                            # exact smoke schedule if reconciliation is delayed.
+                            direct_delete_attempted = True
+                            try:
+                                temporal.delete(schedule_id)
+                            except RuntimeError:
+                                pass  # Observe; do not blindly repeat a mutation.
+                        time.sleep(1)
+                    else:
+                        raise RuntimeError('DB deletion confirmed but TEMPORAL CLEANUP NOT CONFIRMED for agent-proactive-' + schedule_id)
         finally:
+            if temporal is not None:
+                temporal.close()
             process.terminate()
             try:
                 process.wait(timeout=5)

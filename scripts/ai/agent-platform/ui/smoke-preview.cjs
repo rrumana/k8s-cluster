@@ -43,9 +43,24 @@ if (!token) throw new Error('Could not acquire ephemeral smoke token');
     await page.getByRole('button', { name: 'Start research', exact: true }).click();
     await page.getByRole('heading', { name: runMarker, exact: true }).waitFor({ timeout: 30000 });
     const report = page.getByRole('region', { name: 'Report' });
-    await report.waitFor({ state: 'visible', timeout: reportTimeout });
-    await report.getByText(expectedMode === 'synthetic' ? 'Test only' : 'Unverified', { exact: true }).waitFor({ timeout: 10000 });
-    await page.getByText('Status: completed', { exact: false }).waitFor({ timeout: 10000 });
+    try {
+      await report.waitFor({ state: 'visible', timeout: reportTimeout });
+      await report.getByText(expectedMode === 'synthetic' ? 'Test only' : 'Unverified', { exact: true }).waitFor({ timeout: 10000 });
+      await page.getByText('Status: completed', { exact: false }).waitFor({ timeout: 10000 });
+    } catch (error) {
+      // The uniquely labeled test run may still be executing. Ask the existing
+      // UI to cancel it; never silently leave it running after a timeout.
+      const cancel = page.getByRole('button', { name: 'Cancel run', exact: true });
+      if (await cancel.count() && await cancel.isEnabled()) {
+        try {
+          await cancel.click();
+          await page.getByText(/Status: (cancelling|cancelled)/).waitFor({timeout: 10000});
+        } catch { console.error('Test run cancellation could not be confirmed; inspect it before retrying.'); }
+      } else if (!(await page.getByText(/Status: (completed|failed|cancelled)/).count())) {
+        console.error('Test run state is unknown; inspect it before retrying.');
+      }
+      throw error;
+    }
     await page.goto('https://chat.rcrumana.xyz/agent-platform?pane=assistant', { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.getByRole('heading', { name: 'Assistant', exact: true }).waitFor({ timeout: 30000 });
     await page.getByText('Memory controls are live.', { exact: false }).waitFor({ timeout: 30000 });

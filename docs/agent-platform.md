@@ -1,86 +1,182 @@
 # Agent platform implementation
 
-An incomplete, owner-only preview is deployed alongside the existing AI services.
-The Temporal and agent-platform Argo applications are registered in GitOps. The preview uses real pg-ai databases, the Rust API, Temporal,
-worker/dispatcher, and research activity/artifact services. Its Kagent endpoint is
-a synthetic fixture on the research Pod's loopback interface: it performs no real
-model inference, research, or tool calls. Reports are explicitly `test_only`.
+An incomplete agent platform is being extended alongside the existing AI services.
+Research and Assistant remain owner-only; Discord is a separate community guide
+restricted to approved guilds/channels. It uses pg-ai, the Rust API, Temporal worker/dispatcher, durable
+research execution and immutable report receipts. The current implementation and
+rollout configuration add real public-search role Agents, recurring schedules,
+an internal inbox and the Discord adapter. Research is labeled **model-generated
+and unverified**; exact-draft review and source-reference checks do not establish
+factual accuracy.
 
-The live backend smoke test passed: both Argo applications are Healthy/Synced,
-and the real API/Temporal workflow produced a labeled test report. The Open WebUI
-cutover is complete with two ready replicas. A browser check verified Research
-submission, live updates and a test report, memory creation/confirmation/deletion,
-and the normal chat model list. The preview is not a production replacement. Existing Kagent workloads and inference routing
-remain in place, and PostgreSQL backup holds remain enabled.
+The v7 UI (image digest prefix `cc2b`) is live with two ready replicas and
+Healthy/Synced Argo status. All four theme/viewport checks passed for the native
+Research Globe icon and single-column Assistant layout. A real, unverified
+research report completed on backend image prefix `10810`; API authorization and
+memory CRUD checks passed. An actual Temporal Schedule triggered a Tick workflow,
+completed real research and delivered its report to the inbox; read/dismiss and
+schedule cleanup passed. Discord REST authentication, guild membership, channel visibility and
+Gateway READY passed; the owner also confirmed receiving a reply on the preceding
+adapter. The community backend is deployed and its fresh gateway is READY;
+community Discord message delivery remains a separate qualification. Earlier
+synthetic checks remain historical baseline evidence. PostgreSQL backup holds
+remain enabled, and the local RGW backup component remains staged and inactive.
 
-## Owner preview
+## Owner interface and capabilities
 
-The Open WebUI sidebar provides owner-only links to
+The Open WebUI sidebar links to
 [Research](https://chat.rcrumana.xyz/agent-platform?pane=research) and
-[Assistant](https://chat.rcrumana.xyz/agent-platform?pane=assistant). Research
-exercises queued admission, ordered corrections, pause/resume, cancellation and
-retrieval of synthetic test reports through the real durable backend. The
-Assistant pane supports memory creation, listing, confirmation and deletion;
-content editing and automatic use of memories in chat remain separate work.
-Schedules and the proactive inbox are unavailable. Discord and the new inference
-proxy are not deployed by the preview application.
+[Assistant](https://chat.rcrumana.xyz/agent-platform?pane=assistant). The responsive
+Research layout keeps the brief, selected run, ordered instructions and report
+in the main column, with run history alongside; narrower screens stack these
+sections. The v7 Assistant update stacks Inbox, Memories and Schedules in a single
+column and gives Research the native Globe navigation icon. It is live with the
+layout checks described above; earlier layouts placed memory controls beside
+schedules and inbox.
+This is a bounded owner workflow, not a complete personal assistant.
 
-The preview manifests pin these published images:
+Research supports submission, SSE updates, corrections, pause/resume,
+cancellation and report retrieval. Reports display `Test only` for fixtures or
+`Unverified` for model output. Memory controls create, list, confirm and delete
+records; unconfirmed memories expire after 30 days. Content editing and implicit
+memory retrieval into chat/research remain separate work.
 
-| Component | Immutable image |
-| --- | --- |
-| Rust application | `harbor.rcrumana.xyz/apps-private/agent-platform@sha256:eee206a6bf889ffe170e90e482fa1a70b82ea494365558ef2c3dc4d92565c477` |
-| Open WebUI overlay | `harbor.rcrumana.xyz/mirror/open-webui/agent-preview@sha256:07a1124d980e96862395ce3e1dcbe5f9705a11ea938d10fea6b7ba9478e7dd1b` |
+The owner-authenticated `/api/agent-platform/v1/capabilities` endpoint controls
+availability. `RESEARCH_MODE=synthetic` identifies fixture responses with no model
+or tools; `unverified` identifies model-generated output. Missing/invalid mode
+returns `unknown`, and the UI disables new research and schedule runs. Scheduling
+requires an explicit operator qualification flag. `discord_enabled` reflects only
+`DISCORD_ENABLED=true` on the API, defaulting to false; it is configured
+availability, not evidence that the Discord gateway is connected.
 
-The Rust image was built with the pinned Nix recipe and locked Cargo dependencies;
-its release check phase passed 28 tests, with four external integration tests
-explicitly ignored. Its source NAR hash is
-`sha256-RdtveEWBIHCiNGaaA/JuptAyb+HndAOrCnoOJyKKTcQ=`. Registry manifest reads with
-the existing cluster pull credential verified its published digest. Image build
-checks are separate from the live API and browser checks. The frontend sends
-stable request keys for memory and run mutations, and its banner explicitly
-identifies the synthetic research fixture.
+Current immutable image selections are recorded in the
+[Rust application kustomization](../cluster/apps/ai/agent-platform/kustomization.yaml)
+and [Open WebUI deployment](../cluster/apps/ai/openwebui/deployment.yaml). Build
+with the pinned Nix recipe and locked Cargo dependencies, and publish a new actual
+digest after source changes. Image publication, configuration flags and Argo
+registration are separate from live behavior qualification.
 
-After the applications and migration/grants hooks are healthy, run the
-[preview smoke script](../scripts/ai/agent-platform/preview-smoke.py) from the
-repository root:
+## Schedules and internal inbox
+
+Owner schedules contain a name, explicitly public brief, recurring interval and
+bounded profile. Intervals range from 15 minutes to 31 days; at most 20 schedules
+are retained as active/paused per owner. Profiles allow fanout 1–4, budget 60–1800
+seconds and 1–2 review cycles, defaulting to 2/600/2. Creation requires
+`public_brief: true`; the UI explains that only the supplied public brief is sent,
+with no implicit private memories, chats or cluster context. Agents must have
+public read tools and no external-write tools. This is a capability/data-flow
+qualification, not an automatic sensitive-text classifier.
+
+The `agent-proactive` process uses the pinned official Temporal Schedule API on
+`PROACTIVE_TASK_QUEUE` (default `agent-proactive`). Each durable tick admits a
+normal research run and the existing transactional outbox. A PostgreSQL row lock,
+occurrence identity and one-active-run fence suppress duplicate retries and
+catchup bursts. Pause/delete fence new admissions immediately, even while a
+Temporal RPC is unresolved. They stop future work and do not cancel an existing
+run; use its run controls for that. Run now starts one explicit occurrence, and
+replaying its request key retrieves the same run.
+
+Completed reports and terminal failures/cancellations are projected into the
+owner's internal inbox. Completed items must reference the exact run report and
+approved digest. The UI opens the run, marks items read and dismisses them.
+Projection is idempotent across replicas. No scheduled email, Discord notification
+or autonomous cluster/account mutation is enabled by this delivery path.
+
+New work fails closed unless the API and proactive process have
+`PROACTIVE_TEST_MODE=true` for fixtures or
+`PROACTIVE_READ_ONLY_QUALIFIED=true` after the public-role/data-flow audit.
+Pause/delete remain available when admission is disabled. The current rollout
+configuration selects real public roles with the qualification flag. One live
+Schedule-to-Tick-to-research/inbox smoke passed as recorded below; prolonged
+recurrence, outages and arbitrary brief quality remain separate qualifications.
+
+## Verification paths
+
+Backend image prefix `10810`, deployed at commit `2453b03`, reached seven
+available Deployments with nine replicas and Healthy/Synced Argo status. The new
+Discord Pod reported Gateway READY. UI v7 (digest prefix `cc2b`) reached 2/2 ready
+replicas and passed all four live theme/viewport checks, including its native
+Globe icon, single column and one visible Assistant section.
+
+Direct real-research run `b9967d92-2a3b-46e8-b35b-56d96d4cc84f` completed all four
+role Agents and published report `53f7356f-0b9f-57b2-aef1-27f9c527d067` in about
+100 seconds. The report has `test_only=false`, and its digest equals the run's
+approved digest. API authorization and memory create/read/confirm/delete passed.
+This establishes execution and exact-artifact publication, not independently
+validated research quality. The reviewer approved the report, but its service
+qualification footer brought the total to about 230 words against a 200-word
+brief; strict overall word-limit compliance is not established. The preceding
+run `43ccf715-05bc-4b04-b711-ac68d19843ca` had two real review cycles and was
+rejected for word count and duplicate references before the follow-up fixes.
+
+A community-Agent A2A probe used the Discord ServiceAccount's audience-bound token
+through the invocation gateway after role commit `7f59a45`. Session
+`01a1de33-10a0-7244-9bdb-719c8ea49879`, task
+`01a1de33-11f2-782f-aa09-77eaa7bf7183`, used Harness
+`platform-discord-community` and called `list_workloads`. Its Jellyfin 1/1-ready
+answer was corroborated against Kubernetes and included the exact service URL,
+Quick Connect guidance and the caveat that ingress/login/playback were not tested.
+This probe establishes the role/tool route, not Discord HTTP delivery or shared
+channel-context behavior. The owner-confirmed reply predates the expanded
+community adapter; member/role-mention delivery remains to be tested.
+
+The earlier synthetic baseline completed run
+`9aa8a88d-5a57-4796-bd55-d6e46f17c4da`, exercised API authorization and memory
+create/read/confirm/delete, and checked the original owner UI and normal chat model
+list. It did not establish real research quality or this iteration's behavior.
+
+The [preview smoke](../scripts/ai/agent-platform/preview-smoke.py) reads the
+capability mode and checks the corresponding report marker: `test_only` for
+synthetic fixtures, or model-generated/unverified for real research. It also
+checks API authorization and memory controls; passing it is not independent
+verification of research quality. The
+[browser smoke](../scripts/ai/agent-platform/ui/smoke-preview.cjs) checks owner
+bridge/navigation behavior using an ephemeral owner token; it does not qualify a
+full interactive Authentik login or non-owner session. The layout scripts under
+`scripts/ai/agent-platform/ui/` exercise the responsive page independently of
+research quality.
+
+After direct real-research qualification, run the
+[proactive smoke](../scripts/ai/agent-platform/proactive-smoke.py):
 
 ```sh
-python3 scripts/ai/agent-platform/preview-smoke.py
+nix-shell scripts/ai/agent-platform/dev/shell.nix --run \
+  'python3 scripts/ai/agent-platform/proactive-smoke.py --timeout 600'
 ```
 
-This is a live preview test: it creates one retained test run/report, exercises
-missing/wrong credentials and owner identity, checks authenticated report retrieval
-and `test_only`, and creates, confirms, reads and deletes a temporary memory. It
-requires Kubernetes access to read the configured bridge Secret and create a
-loopback port-forward; credentials stay in process memory and are not printed.
-The script checks the API's internal bridge boundary. The companion
-[browser smoke script](../scripts/ai/agent-platform/ui/smoke-preview.cjs) exercises
-the deployed Open WebUI bridge, research submission and SSE completion, and memory
-creation/confirmation/deletion. It creates an ephemeral two-minute token for the
-pinned owner in process memory, then closes its isolated browser context; this
-checks the stored owner identity gate but does not test an interactive Authentik
-login. It retains a labeled research run and deletes its temporary memory. Set
-`PLAYWRIGHT_CORE_PATH`, `CHROMIUM_PATH`, and `EXPECTED_IMAGE` as described in the
-script. Ordinary model inference, non-owner browser sessions, and a full OIDC
-redirect/login cycle are separate checks.
+It uses the existing protected bridge-Secret read and loopback port-forward,
+creates one explicitly public Temporal-documentation schedule and verifies
+pause/resume synchronization. The pinned official Temporal CLI uses temporary
+mode-0600 client certificates and hostname-verified mTLS to trigger that exact
+Schedule once; an ambiguous trigger is never repeated. The script checks the
+Schedule action, Tick workflow input and completed result against the admitted
+research run, then pauses future occurrences. It awaits the report/inbox, reads
+and dismisses the inbox item, and deletes the schedule in `finally`, confirming
+both API deletion and exact Temporal Schedule absence. Runs/reports remain as
+evidence; credentials are never printed and temporary files are removed. Unknown
+cleanup is reported explicitly rather than claiming that no schedule remains. The script accepts `synthetic` or `unverified` capability modes
+and makes no independent-quality claim.
 
-The recorded live check used
-`python3 scripts/ai/agent-platform/preview-smoke.py --timeout 180` and completed
-run `9aa8a88d-5a57-4796-bd55-d6e46f17c4da` with a test-only report. API
-authorization and memory creation, reading, confirmation and deletion passed.
-Both preview Argo applications reported Healthy/Synced; all eight Temporal Pods,
-both API replicas, and the research, worker and dispatcher replicas were Ready.
-This verifies the backend preview, including its synthetic role fixture. It does
-not establish real research quality, tool execution, or Open WebUI login/cutover.
+The live smoke passed on image prefix `10810`: Schedule
+`101f9fdf-a06d-43e5-bcb5-0803b6ba6248` triggered exactly once, and completed Tick
+`proactive-tick-101f9fdf-a06d-43e5-bcb5-0803b6ba6248-2026-11-15T08:04:34Z`
+returned research run `da914609-b920-5934-8561-0e44c24d059a`. That run completed
+report `8b86c16c-af25-5a8d-8ae2-89394e1f6193` in about 86 seconds. The report has
+`test_only=false`, its digest matches the run's approved digest, and inbox read
+and dismissal timestamps persisted. Future occurrences were paused while research
+ran. Final cleanup confirmed the database tombstone synchronized at version 5 and
+the exact Temporal Schedule was absent. Neither smoke schedule remains active.
 
-Treat synthetic reports as orchestration fixtures, not answers or verified
-research. The loopback fixture's sessions/tasks are held in memory; restarting it
-can leave earlier preview operations uncertain, with permits retained for explicit
-reconciliation. Use fresh test runs after a fixture restart. Preview records live
-in pg-ai, whose archiving and backup schedules remain held. The local RGW backup
-component and isolated restore examples are staged and inactive; the preview does
-not establish offsite protection or tested production recovery.
+The first helper attempt created Schedule
+`86ab9d8a-a1fe-4a70-88e1-2916950b5f7b` but hit a CLI 1.9.1 option-parsing issue
+before any trigger or run admission. Using `--tls=true` fixed the helper. Its
+database deletion and exact Temporal absence were confirmed before the fresh
+successful attempt. This helper failure was not a research or scheduler backend
+failure.
+
+Preview records are real pg-ai database writes. WAL archiving and backup schedules
+remain held; staged local RGW backups do not provide offsite protection or tested
+production recovery. Keep important inputs/results independently recoverable.
 
 ## Source and contracts
 
@@ -89,7 +185,8 @@ The [Cargo workspace](../apps/agent-platform/Cargo.toml) contains:
 - `agent-core`: deterministic run transitions, bounded profiles, append-only owner
   instructions, and draft/evidence/brief-bound review identity.
 - `agent-api`: owner-authenticated runs, transactionally recorded dispatch requests,
-  idempotent commands, resumable SSE event reads, and memory confirmation/deletion.
+  idempotent commands, resumable SSE events, memory controls, owner schedules,
+  inbox controls and configuration-derived capabilities.
 - `agent-store`: PostgreSQL-backed A2A/inference permits with generation fencing.
   Permits require reconciliation; passing their deadline does not free them.
 - `agent-workflow`: pinned Temporal SDK workflow and outbox dispatcher. See
@@ -98,25 +195,32 @@ The [Cargo workspace](../apps/agent-platform/Cargo.toml) contains:
   reconciliation, durable cancellation intent, and fenced permit release, exposed
   through an authenticated phase service with immutable PostgreSQL artifacts.
 - `agent-discord`: owner/guild/channel-restricted bot with durable event/session
-  records and A2A permits; deployment remains disabled pending credentials.
+  records, per-channel reconciliation, fenced A2A permits and conservative
+  reply-delivery receipts; live Gateway READY and an owner-confirmed reply are
+  established, while the expanded community behavior awaits qualification.
 - `agent-model-proxy`: authenticated class selection, global inference permits,
   detached upstream draining, and conservative quarantine on ambiguous termination.
+- `agent-proactive`: persisted public-brief schedules, official Temporal scheduling,
+  duplicate/overlap fences and internal inbox projection.
+- `agent-invocation`: TLS workload gateway with Kubernetes TokenReview, exact
+  service-account/Agent allowlists and restricted gRPC-Web methods.
 - `agent-kagent`: pinned Kagent wire adapter. Consult its source and tests for
   protocol support and ambiguous-submission handling.
 
 `agent-api migrate` runs embedded migrations using the migration database role.
 The server uses the runtime role, `DATABASE_URL`, `OWNER_SUBJECT`, and a server-only
 `BRIDGE_TOKEN` of at least 32 bytes. `LISTEN_ADDRESS` defaults to loopback. Only the
-verified Open WebUI bridge and owner-authorized Discord research adapter may supply
-the owner header; both must present the internal adapter credential. A header alone
-is never sufficient authorization. Discord first checks the configured numeric
-owner, guild, and channel IDs; Open WebUI checks the stored OIDC subject. Keep the token and database credentials outside Git.
+verified Open WebUI bridge may supply the owner header and must present the internal
+adapter credential. A header alone is never sufficient authorization. Open WebUI
+checks the stored OIDC subject. The community Discord adapter has no research/API
+credential or owner bridge route. Keep tokens and database credentials outside Git.
 
 The API caps its pool at four connections per replica; two replicas reserve
 eight. Temporal reserves 32 across its two database roles. The current preview
-adds one dispatcher and one research service at two connections each, for 12
-connections under `agent_platform_runtime`'s limit of 20. Future services must
-fit both that per-role limit and the overall 60-connection envelope, including
+adds one dispatcher, one research service and one proactive process at two
+connections each, for 14 connections under `agent_platform_runtime`'s limit of 20.
+The one-replica Discord adapter adds two when enabled, bringing the total to 16.
+Future services must fit both that per-role limit and the overall 60-connection envelope, including
 rollouts, migrations and operational sessions.
 
 ## Infrastructure and UI
@@ -155,10 +259,11 @@ artifact retrieval, SSE reconnection, and cancellation with confirmed permit rel
 never the token itself. Successful default runs remove their temporary state;
 failed runs preserve local fixture logs and print their location.
 
-All generated reports are visibly marked `test_only`. Production publication is
-rejected unless the research service explicitly runs in test mode: model-produced
-findings and critic approval do not establish trustworthy source evidence. This
-harness qualifies orchestration and recovery, not research quality.
+This local fixture harness marks its reports `test_only`. Real mode instead
+requires bounded public source-reference records and labels output unverified;
+model-produced findings and critic approval do not establish trustworthy source
+evidence. The fixture harness qualifies orchestration and recovery, not research
+quality.
 
 ## Local validation
 
@@ -181,6 +286,17 @@ permit limits. It neither reads cluster credentials nor calls live inference.
 The ignored admission test is run explicitly by this script. Temporal integration
 tests require a separate ephemeral local server; see the workflow instructions.
 
+The proactive durability suite starts isolated PostgreSQL, checks duplicate/overlap
+admission and pause/delete races, then exercises the actual Temporal Schedule API
+and worker restart when the pinned Temporal CLI is available. It also tests owner
+HTTP lifecycle and inbox controls. Run it with:
+
+```sh
+nix-shell scripts/ai/agent-platform/dev/shell.nix --run 'apps/agent-platform/crates/proactive/tests/run-local.sh'
+```
+
+These local fixtures do not send Discord messages or call live research tools.
+
 [default.nix](../apps/agent-platform/default.nix) builds the application and OCI
 image from the locked Cargo dependencies and pinned Nixpkgs. The published preview
 digest is recorded above; future source changes require a new tested image and
@@ -188,41 +304,41 @@ its actual immutable digest before rollout.
 
 ## Remaining production gates
 
-The preview demonstrates orchestration with synthetic outputs. Production
-promotion still requires the following:
+The new paths are implemented and locally tested; production promotion and live
+acceptance still require:
 
-1. Qualify the real Kagent role Agents, credentials, schema contracts and long-run
-   behavior against the service. Both the local runner and live preview use
-   synthetic agents.
-2. Add production evidence snapshots/RGW storage and semantic/citation validation
-   parity with the existing research harness before enabling real publication.
-   PostgreSQL draft/report receipts and exact-draft reviewer binding already work
-   for local qualification; the source-evidence boundary remains deliberately shut.
-3. Extend fault injection to the exact Temporal-acceptance/outbox-commit crash window,
-   multi-replica races and real serving outages. Preserve the conservative uncertain
-   states; do not infer remote termination from a client timeout.
-4. Deploy/reroute all inference through the shared admission proxy with authenticated
-   interactive/background classification, then validate chat latency under load.
-5. Implement schedules, proactive inbox, memory retrieval/editing, and remaining Rust
-   tool-service replacements. The UI explicitly identifies unavailable features.
-6. Promote qualified immutable images and production identities/credentials, test
-   backup restoration, and qualify owner/non-owner browser sessions before
-   replacing synthetic roles or enabling production features. Preview Argo
-   registration is already authorized. Discord remains disabled and still requires
-   its bot application/token and numeric channel allowlist.
-7. Retain old workflows/sessions through migration and retire experimental code only
-   after recovery and behavior parity tests pass.
+1. Qualify real role invocation, public-tool behavior, long runs and exact report
+   publication. Record direct research, proactive schedule/inbox, Discord and owner
+   browser results for the selected image, not a previous synthetic image.
+2. Add independently captured source evidence, semantic/citation validation and
+   production RGW artifact storage. Public URL shape checks and model-reported
+   references do not prove source support. PostgreSQL immutable receipts bind the
+   exact draft but do not resolve this evidence boundary.
+3. Extend fault injection across Temporal acceptance/outbox commit, multiple
+   replicas, serving outages and Discord reply ambiguity. Preserve uncertain
+   outcomes; timeouts and lease expiry do not prove remote termination.
+4. Route all inference through the shared admission proxy with authenticated
+   interactive/background identity, then qualify chat latency under load. The
+   proxy is implemented but not part of the current application rollout.
+5. Complete explicit memory retrieval/editing and remaining Rust tool-service
+   replacements as separate features. Keep scheduled delivery confined to the
+   owner inbox; no autonomous cluster/account writes are authorized by a schedule.
+6. Test backup restoration, owner/non-owner sessions and a full OIDC login cycle.
+   Retain old workflows/sessions until behavior parity and recovery acceptance
+   pass.
 
-The preview does not enable autonomous cluster/account tool actions or proactive
-delivery. GitOps reconciles its explicitly authorized workloads and credentials;
-requested runs, artifacts and owner-managed memories are real database writes.
+GitOps reconciles explicitly authorized workloads and credentials. Requested runs,
+reports, schedules, inbox items and memories are real database writes. Discord
+replies only to accepted messages in its configured scope; it is not a scheduled outbound delivery
+channel.
 
 ## Temporal infrastructure
 
 
 The Temporal Argo application is registered for the authorized preview. It serves
-the real workflow/dispatcher in the `agent-platform` namespace; only the research
-role endpoint is synthetic. Registration is not evidence that dependencies or
+the real workflow/dispatcher and proactive tick worker in `agent-platform`.
+Research roles are selected through the restricted invocation gateway; the local
+fixture remains a separate testing option. Registration is not evidence that dependencies or
 rollout checks have passed. No Temporal UI or public ingress is enabled. The
 in-cluster frontend is `temporal-frontend.temporal.svc.cluster.local:7233`.
 
@@ -433,13 +549,14 @@ requirements and have not been executed by this change.
 ## Open WebUI overlay
 
 
-The v0.13.0 source overlay is selected for the authorized owner preview. It adds
-owner-only Research and Assistant links, run controls, test-report display and
-memory management. Ordinary chat retains its existing model-serving paths.
-Scheduling and the agent inbox are explicitly unavailable. The backend runs real
-Temporal workflows against synthetic preview role responses; the UI marks their
-reports as test-only. Image selection alone does not establish a healthy rollout
-or successful owner login.
+The v0.13.0 overlay implements the owner Research/Assistant layouts described
+above. It includes live capability banners, run controls, unverified/test report
+labels, memory management, schedules and inbox. Ordinary chat retains its existing
+model-serving paths. The live v7 layout passed four theme/viewport checks with two
+ready replicas, including its single-column Assistant layout and native Research
+Globe icon. Assistant refreshes automatically. The separate live proactive smoke
+above established one schedule/inbox path; layout checks do not establish research
+quality or delivery behavior.
 
 Prepare a fresh build context with `scripts/ai/agent-platform/ui/prepare.sh /tmp/openwebui-agent-build`. The script verifies the official v0.13.0 source archive SHA256, fails if expected integration anchors change, and injects only the bridge, navigation, and page. Build locally with `docker build -t openwebui-agent:local /tmp/openwebui-agent-build` (or a compatible builder). The Dockerfile rebuilds the frontend using the upstream lockfile and uses the repository's pinned v0.13.0 image for the backend. It overwrites the image's `main.py` with the exact source version plus the router registration: audit any other local Open WebUI patches before combining images. The preview image pin is recorded above. Qualify a new build and the owner browser
 flow before promoting later changes.
@@ -485,10 +602,13 @@ The activity service requires `DATABASE_URL`, `KAGENT_URL`, `KAGENT_TOKEN_PATH`,
 optional `KAGENT_CA_PATH`, `KAGENT_AGENT_NAMESPACE`, and four distinct configured
 Agent names: `KAGENT_PLAN_AGENT`, `KAGENT_RESEARCH_AGENT`, `KAGENT_DRAFT_AGENT`,
 `KAGENT_REVIEW_AGENT`. Its database pool is limited to two connections; the planned
-budget reserves room for later executor capacity. The preview configures four
-synthetic role names and `TEST_MODE=true` against the loopback fixture. `LISTEN_ADDRESS` defaults to
-loopback port 8082. `TEST_MODE=true` permits only marked qualification artifacts;
-false/default denies report publication. No real fleet defaults are silently assumed.
+budget reserves room for later executor capacity. The selected rollout configures
+four distinct public-research role Agents through the invocation gateway.
+`LISTEN_ADDRESS` defaults to loopback port 8082. `TEST_MODE=true` marks fixture
+artifacts; real mode requires bounded structured public source references and
+adds an explicit unverified-research disclaimer. It does not independently fetch
+or validate cited content, and reviewer approval is not factual verification.
+No real fleet defaults are silently assumed.
 
 For isolated SDK tests (from the workspace), use the pinned dev shell and set
 `TEMPORAL_CLI` to its `temporal` executable, then run
@@ -511,22 +631,83 @@ separately credentialed internal background gateway route while preserving the p
 interactive model calls also need the interactive route; A2A admission class alone
 does not classify the downstream inference call.
 
-Discord's non-secret [configuration example](../apps/agent-platform/crates/discord/config.env.example)
-contains owner ID `391415540628848661` and guild ID `1571247565851336704` (Ryan's
-Homelab). The bot application/token and numeric allowed channel IDs are still
-required. Configure the privileged Message Content intent for gateway message
-handling. Keep the token in Vault, never in this file or chat. The adapter has no
-automatic uncertain-task reconciler: retained permits must be reconciled before
-retry/release, and their timestamps alone do not establish Kagent termination.
-Discord message ledgers contain private text and need conversation retention and
-access controls before deployment.
+Discord's [deployment configuration](../cluster/apps/ai/agent-platform/discord/config.env)
+selects guild `1571247565851336704` (Ryan's Homelab), channel
+`1571247566530674720`, role `1571426139048513569` and Agent `platform-discord`.
+Any non-bot member in that approved guild/channel may invoke it by mentioning the
+bot or configured role. The role mention is an invocation trigger, not a role
+membership requirement. Other guilds, unlisted channels, bots and webhooks are
+rejected. DMs default to disabled; enabling them requires explicit user and
+one-to-one channel allowlists. The privileged Message Content intent is required.
 
-The earlier full-service capacity proposal totals 60: Temporal 32, API 8,
-dispatcher 4, model proxy 4, Discord 2, research execution 8 and operational
-sessions 2. Its 28 application connections exceed `agent_platform_runtime`'s
-current limit of 20, so that allocation is not qualified for activation. Reduce
-pool/replica allocations or review the database role and cluster connection
-budgets before enabling those additional services. The current preview's API,
-dispatcher and research pools total 12 application connections; the model proxy
-and Discord remain disabled. Preserve both role and cluster limits through
-rolling updates and schema jobs.
+The [community Agent](../cluster/apps/ai/kagent/agent-platform-roles/discord.yaml)
+explains shared service URLs and access/enrollment steps from its maintained guide.
+Its bounded MCP allowlist contains only `cluster_overview`, `list_workloads`,
+`storage_health` and `resource_usage`; current-status answers must use fresh tool
+results. Workload readiness does not establish login, ingress or playback.
+The Agent has no shell, logs, secrets, account-management, research or mutation
+tools. It cannot grant application access, run owner research or modify the
+cluster. Discord membership is not application authorization, and supplied
+author attribution confers no administrative authority.
+
+The adapter receives its bot token, application database role and restricted
+invocation token; it receives no research-service or owner-API credential.
+Migration [0008](../apps/agent-platform/migrations/0008_discord_context.sql) records
+the context revision on each accepted event. `DISCORD_CONTEXT_REVISION=community-v1`
+uses a fresh per-channel session, keeping previous owner-assistant context out of
+new community turns. Existing operations retain their original revision/session
+for reconciliation; changing context does not discard in-flight operations.
+
+The owner has stored the bot token in Vault
+`kv/apps/ai/agent-platform-discord`, property `token`. The ExternalSecret projects
+it into the bot namespace; values must never appear in Git, documentation or
+logs. `DISCORD_ENABLED=true` on the API advertises configured availability only.
+REST bot authentication, guild membership and channel visibility have passed.
+Gateway READY is established on the new community backend; the owner-confirmed
+reply predates that expansion. The live A2A probe above established fresh status
+tool use and the access-guide answer. Community Discord admission, role mentions,
+shared channel context and negative guild/channel cases remain separate live gates.
+
+Accepted events are committed before work, deduplicated by Discord event ID and
+bounded to 64 queued/in-flight events per channel. Leased workers reconcile
+persisted A2A sessions/tasks without blind resend, preserve one active conversation
+turn per channel and release fenced permits only after confirmed termination or
+explicit rejection. Expired worker leases allow observation to resume; they do
+not prove that upstream work stopped. Replies are recorded before sending. A lost
+Discord send acknowledgement becomes `delivery_status=uncertain` and is not
+silently retransmitted, avoiding duplicate replies at the cost of requiring
+operator reconciliation. Conversation records contain private text; qualify
+retention and access controls before expanding use.
+
+## Invocation gateway trust
+
+Clients present projected ServiceAccount tokens for audience `kagent-invocation`
+to the TLS gateway at
+`agent-platform-invocation.agent-platform.svc.cluster.local:8443`. The gateway
+uses Kubernetes TokenReview on every call. It requires an authenticated result
+with the expected audience and a nonempty UID, then requires the verified subject
+to match the JWT subject seen by the controller. `INVOCATION_ROLES` binds the
+research service account to its four exact role Agents and the Discord account
+to its one Agent.
+
+Only the required gRPC-Web session/task methods are forwarded. The gateway
+validates Agent/context/message IDs, bounds bodies, strips caller proxy identity
+headers and metadata, and forwards the verified bearer credential. Unknown RPCs
+and roles are denied. It is a workload identity boundary, not a browser login
+mechanism or a factual-research validator. No automatic mutation retries are
+introduced by the gateway.
+
+The gateway-to-controller hop is private HTTP on port 8083. The community Discord
+adapter has no owner-API route or credential. Namespace NetworkPolicies and the
+controller's trusted-proxy configuration are therefore part of the boundary.
+TLS on the gateway alone does not secure those downstream hops or authorize
+arbitrary controller APIs. Local TLS/TokenReview tests exercise these filters.
+The direct research run and Discord community A2A probe establish positive deployed
+invocation paths; negative-role tests remain a separate live acceptance gate.
+
+Current application pool caps are API 8, dispatcher 2, research 2 and proactive 2;
+Discord adds 2 when enabled, for 16 under the runtime role's limit of 20. The
+invocation gateway uses no PostgreSQL pool, and the model proxy is not enabled.
+Temporal reserves 32 across its two store roles. Keep operational sessions,
+migrations, rollouts and any future replica/pool changes inside both the role
+limits and the overall connection envelope.
