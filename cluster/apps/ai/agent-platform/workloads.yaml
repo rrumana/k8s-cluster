@@ -181,6 +181,10 @@ spec:
           value: platform-research-investigator
         - {name: KAGENT_OPENING_MESSAGE_DEDUP, value: 'true'}
         - {name: KAGENT_SCOPED_RESEARCH_AGENT, value: platform-research-investigator-scoped}
+        - {name: KAGENT_INCREMENTAL_RESEARCH_AGENT, value: platform-research-investigator-incremental}
+        - {name: KAGENT_INCREMENTAL_DRAFT_AGENT, value: platform-research-writer-incremental}
+        - {name: KAGENT_INCREMENTAL_REVIEW_AGENT, value: platform-research-reviewer-incremental}
+        - {name: KAGENT_INCREMENTAL_EDIT_AGENT, value: platform-research-editor-incremental}
         - {name: RETRIEVAL_JWT_ISSUER, value: 'https://idp.ate-system.svc'}
         - {name: RETRIEVAL_JWT_AUDIENCE, value: agent-platform-retrieval}
         - {name: RETRIEVAL_ATESPACE, value: kagent}
