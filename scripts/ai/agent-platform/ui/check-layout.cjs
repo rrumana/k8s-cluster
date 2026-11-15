@@ -1,0 +1,116 @@
+// Local Vite-only visual/layout verification. Agent API calls are intercepted;
+// no live Research/Assistant mutations are made and screenshots stay in memory.
+const { execFileSync } = require('node:child_process');
+const assert = require('node:assert/strict');
+const { chromium } = require(process.env.PLAYWRIGHT_CORE_PATH);
+const { CHROMIUM_PATH, EXPECTED_IMAGE } = process.env;
+if (!CHROMIUM_PATH || !EXPECTED_IMAGE) throw new Error('CHROMIUM_PATH and EXPECTED_IMAGE required');
+const kubectl = (args) => execFileSync('kubectl', args, { encoding: 'utf8', stdio: ['ignore','pipe','pipe'], timeout: 15000 });
+const pods = JSON.parse(kubectl(['-n','ai','get','pods','-l','app=openwebui','-o','json']));
+const pod = pods.items.find((p) => p.status.phase === 'Running' && p.status.containerStatuses?.some(c => c.name === 'openwebui' && c.ready) && p.spec.containers.some(c => c.name === 'openwebui' && c.image === EXPECTED_IMAGE));
+if (!pod) throw new Error('No ready expected Open WebUI pod');
+const py = "from datetime import timedelta; from open_webui.utils.auth import create_token; print(create_token({'id':'419462d1-74ec-4696-ad97-8dfb88c4cb9f'}, timedelta(minutes=2)))";
+const token = kubectl(['-n','ai','exec',pod.metadata.name,'-c','openwebui','--','python','-c',py]).trim().split(/\r?\n/).find(x => /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(x));
+if (!token) throw new Error('Could not create local test token');
+(async () => {
+  const browser = await chromium.launch({ executablePath: CHROMIUM_PATH, headless: true, args: ['--no-sandbox'] });
+  let colors = {};
+  try {
+    for (const theme of ['light', 'dark']) {
+      for (const mobile of [false, true]) {
+        const context = await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 } });
+        const page = await context.newPage();
+        await page.addInitScript(({token, theme}) => { localStorage.token = token; localStorage.theme = theme; localStorage.sidebar = 'true'; }, { token, theme });
+        const requests = [];
+        let mode = 'synthetic', schedulesEnabled = true;
+        let schedules = [];
+        let inbox = [{ id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', run_id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc', title:'Fixture update', status:'completed', test_only:true }];
+        await page.route('**/api/agent-platform-bridge/**', async route => {
+          const request = route.request(), path = new URL(request.url()).pathname, method = request.method();
+          requests.push({path, method, key:request.headers()['idempotency-key'], body:request.postDataJSON()});
+          let body = path.endsWith('/access') ? {allowed:true} : [];
+          if (method === 'GET' && path.endsWith('/capabilities')) {
+            if (mode === 'unavailable') return route.fulfill({ status: 503, body: '' });
+            body = {research_mode:mode,schedules_enabled:schedulesEnabled,discord_enabled:false};
+          }
+          if (method === 'GET' && path.endsWith('/runs')) body = [{id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',state:{status:'completed',revision:1,artifact_id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',request:{brief:'Fixture research'},instructions:['Fixture research']}}];
+          else if (method === 'GET' && path.endsWith('/artifacts/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee')) body = {content:{markdown:'Example report'},test_only:false};
+          else if (method === 'GET' && path.endsWith('/events')) return route.fulfill({status:503,body:''});
+          else if (method === 'GET' && path.endsWith('/schedules')) body = schedules;
+          else if (method === 'GET' && path.endsWith('/inbox')) body = inbox;
+          else if (method === 'POST' && path.endsWith('/schedules')) {
+            body = {id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', ...request.postDataJSON(), state:'active', sync_state:'pending'};
+            schedules = [body];
+          } else if (method === 'POST' && path.endsWith('/read')) { inbox = inbox.map(item => ({...item, read_at:'now'})); return route.fulfill({status:204}); }
+          else if (method === 'POST' && path.endsWith('/dismiss')) { inbox = []; return route.fulfill({status:204}); }
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+        });
+        await page.goto('http://127.0.0.1:5178/agent-platform?pane=research', {waitUntil:'domcontentloaded',timeout:45000});
+        await page.getByRole('heading', {name:'Research', exact:true}).waitFor({timeout:45000});
+        await page.locator('#brief').waitFor({timeout:30000});
+        await page.getByRole('button',{name:'Fixture research completed'}).click();
+        await page.getByRole('region',{name:'Report'}).getByText('Unverified',{exact:true}).waitFor();
+        await page.waitForTimeout(400);
+        assert.equal(await page.evaluate(() => document.documentElement.classList.contains('dark')), theme === 'dark');
+        colors[theme] = await page.evaluate(() => getComputedStyle(document.querySelector('.app > div')).backgroundColor);
+        const shell = page.locator('[data-agent-shell]');
+        let rect = await shell.boundingBox();
+        assert(rect && rect.x >= -1 && rect.x + rect.width <= (mobile ? 391 : 1441));
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, 'horizontal overflow');
+        if (mobile) {
+          await page.locator('#sidebar-toggle-button').click();
+          await page.getByRole('navigation', {name:'Agent platform'}).waitFor({timeout:10000});
+          await page.getByRole('link', {name:'Assistant', exact:true}).click();
+          await page.getByRole('heading', {name:'Assistant',exact:true}).waitFor();
+          await page.waitForTimeout(400);
+          assert.equal(await page.locator('#sidebar-toggle-button').getAttribute('aria-label'), 'Open Sidebar');
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+        } else {
+          const sidebar = page.locator('#sidebar').first();
+          const sr = await sidebar.boundingBox();
+          assert(sr && rect.x >= sr.x + sr.width - 2, 'expanded sidebar covers page');
+          await page.getByRole('button',{name:'Close Sidebar',exact:true}).first().click();
+          await page.waitForTimeout(400);
+          rect = await shell.boundingBox();
+          const collapsed = await page.locator('#sidebar').first().boundingBox();
+          assert(rect && collapsed && rect.x >= collapsed.x + collapsed.width - 2, 'collapsed rail covers page');
+          await page.locator('#sidebar-open-button').click();
+          await page.waitForTimeout(400);
+          rect = await shell.boundingBox();
+          const reopened = await page.locator('#sidebar').first().boundingBox();
+          assert(rect && reopened && rect.x >= reopened.x + reopened.width - 2, 'reopened sidebar covers page');
+          await page.getByRole('link',{name:'Assistant',exact:true}).click();
+          await page.getByRole('heading',{name:'Assistant',exact:true}).waitFor();
+        }
+        await page.locator('#memory').waitFor();
+        const consent = page.getByRole('checkbox');
+        await consent.waitFor();
+        const createSchedule = page.getByRole('button',{name:'Create schedule'});
+        await page.locator('#schedule-name').fill('Fixture schedule');
+        await page.locator('#schedule-brief').fill('A public research question');
+        assert.equal(await createSchedule.isDisabled(), true);
+        await consent.check();
+        await createSchedule.click();
+        await page.getByText('Fixture schedule', {exact:true}).waitFor();
+        const sent = requests.find(item => item.method === 'POST' && item.path.endsWith('/schedules'));
+        assert(sent && sent.key && sent.body.public_brief === true && sent.body.interval_seconds === 86400, 'public schedule request not qualified');
+        mode = 'unverified'; schedulesEnabled = false;
+        await page.getByRole('button',{name:'Mark read'}).click();
+        await page.getByText('research replies are model-generated and unverified', {exact:false}).waitFor();
+        assert.equal(await createSchedule.isDisabled(), true, 'disabled capability did not gate schedule');
+        mode = mobile ? 'unknown' : 'unavailable';
+        await page.getByRole('button',{name:'Dismiss'}).click();
+        await page.getByText('research mode is unavailable', {exact:false}).waitFor();
+        assert.equal(await createSchedule.isDisabled(), true, 'missing capability did not gate schedule');
+        await page.getByText('No updates yet.').waitFor();
+        const actions = requests.filter(item => item.method === 'POST' && (item.path.endsWith('/read') || item.path.endsWith('/dismiss')));
+        assert(actions.length === 2 && actions.every(item => item.key), 'inbox actions lack idempotency');
+        const image = await page.screenshot();
+        assert(image.length > 1000, 'empty screenshot');
+        console.log(`PASS: ${mobile ? 'mobile' : 'desktop'} ${theme}, sidebar navigation and layout`);
+        await context.close();
+      }
+    }
+    assert.notEqual(colors.light, colors.dark, 'light and dark backgrounds are identical');
+  } finally { await browser.close(); }
+})().catch(error => { console.error('Layout test failed:', error.message); process.exitCode = 1; });

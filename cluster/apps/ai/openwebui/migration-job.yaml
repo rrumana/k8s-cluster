@@ -23,7 +23,7 @@ spec:
         homelab.rcrumana.xyz/node-plane: storage
       containers:
         - name: migrate
-          image: harbor.rcrumana.xyz/mirror/open-webui/agent-preview@sha256:07a1124d980e96862395ce3e1dcbe5f9705a11ea938d10fea6b7ba9478e7dd1b
+          image: harbor.rcrumana.xyz/mirror/open-webui/agent-preview@sha256:0fafc74970f16cb99be0ba810c43ea2ea2e645cb47126bb9c60f321708f4201e
           command: [python, -c]
           args:
             - |

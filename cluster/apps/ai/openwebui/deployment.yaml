@@ -45,7 +45,7 @@ spec:
         # Review-locked overlay: an upstream source change fails this init step
         # until the cumulative reply-budget behavior has been requalified.
         - name: turn-budget-overlay
-          image: harbor.rcrumana.xyz/mirror/open-webui/agent-preview@sha256:07a1124d980e96862395ce3e1dcbe5f9705a11ea938d10fea6b7ba9478e7dd1b
+          image: harbor.rcrumana.xyz/mirror/open-webui/agent-preview@sha256:0fafc74970f16cb99be0ba810c43ea2ea2e645cb47126bb9c60f321708f4201e
           command: [python, /budget/patch-middleware.py]
           args:
             - /app/backend/open_webui/utils/middleware.py
@@ -65,7 +65,7 @@ spec:
         # writable replacement from the image before mounting it over the
         # root-owned image directory in the non-root application container.
         - name: static-assets
-          image: harbor.rcrumana.xyz/mirror/open-webui/agent-preview@sha256:07a1124d980e96862395ce3e1dcbe5f9705a11ea938d10fea6b7ba9478e7dd1b
+          image: harbor.rcrumana.xyz/mirror/open-webui/agent-preview@sha256:0fafc74970f16cb99be0ba810c43ea2ea2e645cb47126bb9c60f321708f4201e
           command: [python, -c]
           args:
             - |
@@ -84,7 +84,7 @@ spec:
               drop:
               - ALL
         - name: trust-bundle
-          image: harbor.rcrumana.xyz/mirror/open-webui/agent-preview@sha256:07a1124d980e96862395ce3e1dcbe5f9705a11ea938d10fea6b7ba9478e7dd1b
+          image: harbor.rcrumana.xyz/mirror/open-webui/agent-preview@sha256:0fafc74970f16cb99be0ba810c43ea2ea2e645cb47126bb9c60f321708f4201e
           command: [python, -c]
           args:
             - |
@@ -105,7 +105,7 @@ spec:
               - ALL
       containers:
         - name: openwebui
-          image: harbor.rcrumana.xyz/mirror/open-webui/agent-preview@sha256:07a1124d980e96862395ce3e1dcbe5f9705a11ea938d10fea6b7ba9478e7dd1b
+          image: harbor.rcrumana.xyz/mirror/open-webui/agent-preview@sha256:0fafc74970f16cb99be0ba810c43ea2ea2e645cb47126bb9c60f321708f4201e
           ports:
             - {name: http, containerPort: 8080}
           envFrom:
