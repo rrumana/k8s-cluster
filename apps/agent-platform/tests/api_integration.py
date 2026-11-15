@@ -131,7 +131,7 @@ assert status == 200 and stored_draft['content'] == draft and stored_draft['part
 assert stored_draft['gaps'] == draft['gaps']
 assert request('/artifacts/' + draft_id, token='wrong')[0] == 401
 status, progress = request('/runs/' + run_id + '/progress')
-assert progress['latest_artifact'] == {'id':draft_id,'kind':'draft','partial':True,'gaps':draft['gaps']}, progress
+assert progress['latest_artifact'] == {'id':draft_id,'kind':'draft','partial':True,'gaps':draft['gaps'],'provisional':None,'snapshot_id':None,'snapshot_digest':None}, progress
 assert 'private draft markdown' not in json.dumps(progress)
 assert request('/runs/' + run_id)[1]['state'] == state
 # Later creation of an old-revision draft cannot replace current progress metadata.
@@ -349,3 +349,72 @@ sql(f"UPDATE agent_operations SET instruction_revision=3 WHERE id='22222222-0000
 assert request(timeline_path + '/progress')[1]['current_step']['stage'] == 'plan_correction'
 assert request(timeline_path + '/progress', owner='someone-else')[0] == 401
 print('Persistent Q&A history and planner substages passed: exact answer positions, auth, idempotency, legacy NULL timing, fixed chain and revision exclusion.')
+
+# Incremental evidence is owner-fenced provenance, never a factual-validity score.
+status, incremental = request('/runs', {'kind':'research','brief':'Evidence progress fixture','incremental':True}, 'incremental-evidence-progress')
+assert status == 201
+incremental_id = incremental['id']; evidence_path = '/runs/' + incremental_id + '/evidence'
+status, evidence = request(evidence_path)
+assert status == 200 and evidence['protocol'] == 'incremental_evidence_v1' and evidence['provenance_only'] is True
+assert evidence['counts'] == {'copied_passages':0,'source_urls':0,'checkpoints':0,'claims_with_quote_links':0}
+assert request('/runs/' + timeline_id + '/evidence')[1]['counts'] is None, 'legacy evidence must remain unknown, not fabricated zero'
+assert request(evidence_path, owner='someone-else')[0] == 401
+assert request('/runs/' + foreign_id + '/evidence')[0] == 404
+sql(f"INSERT INTO research_packet_budgets(run_id,revision,cycle,packet_id,search_limit,searches_used,turn_limit,turns_used,token_limit,tokens_reserved) VALUES ('{incremental_id}',1,1,'costs',8,2,10,3,100000,4000)")
+for index in range(2):
+    operation = f'55555555-0000-4000-8000-{index+1:012d}'
+    sql(f"INSERT INTO agent_operations(id,run_id,step_key,session_request_id,message_id,status,agent_namespace,agent_name,request_sha256,instruction_revision) VALUES ('{operation}','{incremental_id}','slice-{index}','evidence-session-{index}','evidence-message-{index}','running','kagent','researcher',decode(repeat('00',32),'hex'),1)")
+    sql(f"INSERT INTO research_packet_operations(operation_id,run_id,revision,cycle,packet_id,slice) VALUES ('{operation}','{incremental_id}',1,1,'costs',{index})")
+    sql(f"INSERT INTO research_passages(operation_id,passage_id,passage) VALUES ('{operation}','same-passage','{{\"source_url\":\"https://example.org/costs\",\"untrusted_source_text\":\"Exact copied source text\"}}')")
+sql(f"INSERT INTO research_checkpoints(id,operation_id,content,digest) VALUES ('55555555-1111-4000-8000-000000000001','55555555-0000-4000-8000-000000000001','{{\"claims\":[{{\"statement\":\"A supported-quote claim is not independently verified\",\"supports\":[{{\"passage_id\":\"same-passage\",\"quote\":\"Exact copied source text\"}}]}}]}}',repeat('a',64))")
+status, evidence = request(evidence_path)
+assert status == 200 and evidence['counts'] == {'copied_passages':2,'source_urls':1,'checkpoints':1,'claims_with_quote_links':1}, evidence
+assert evidence['packets'] == [{'packet_id':'costs','cycle':1,'searches_used':2,'search_limit':8,'turns_used':3,'turn_limit':10,'tokens_reserved':4000,'token_limit':100000,'slices':2,'checkpoints':1}]
+assert 'Exact copied source text' not in json.dumps(evidence) and 'statement' not in json.dumps(evidence), 'summary leaked raw evidence/model text'
+
+plan_request = {'phase':'plan','cycle':1,'incremental':True,'brief':{'revision':1}}
+plan_response = {'tasks':['Cost units'],'work_packets':[{'id':'costs','task':'Cost units','requirement_ids':['unit_cost']}], 'answer_contract':{'requirements':[{'id':'unit_cost','question':'What are the supported unit costs?','priority':'core'}], 'constraints':[], 'unknowns':[{'id':'basement','description':'Basement area is unknown','blocks':[]}]}}
+def evidence_receipt(key, payload, response):
+    body = json.dumps(payload).replace("'", "''")
+    result = json.dumps(response).replace("'", "''")
+    sql(f"INSERT INTO research_phase_receipts(run_id,idempotency_key,request,response) VALUES ('{incremental_id}','{key}','{body}','{result}')")
+evidence_receipt('evidence-plan', plan_request, plan_response)
+for slice_index, slice_state in [(1,'continue'),(0,'complete')]:
+    evidence_receipt('evidence-slice-' + str(slice_index), {'phase':'research','cycle':1,'incremental':True,'slice':slice_index,'task':'Cost units','work':{'id':'costs'},'brief':{'revision':1}}, {'slice_state':slice_state})
+progress = request('/runs/' + incremental_id + '/progress')[1]
+assert progress['counts']['planned'] == 1 and progress['counts']['completed'] == 0
+assert len(progress['tasks']) == 1 and progress['tasks'][0]['status'] == 'continuing' and progress['tasks'][0]['slice'] == 1, progress
+assert progress['evidence']['coverage']['requirements'] == [{'id':'unit_cost','question':'What are the supported unit costs?','priority':'core','planned_packets':1,'checkpoints':1}]
+assert progress['evidence']['coverage']['assessment'] == 'evidence_presence_only'
+assert progress['evidence']['coverage']['unknowns'][0]['description'] == 'Basement area is unknown'
+evidence_receipt('evidence-slice-2', {'phase':'research','cycle':1,'incremental':True,'slice':2,'task':'Cost units','work':{'id':'costs'},'brief':{'revision':1}}, {'slice_state':'blocked','stop_reason':'The source endpoint was unavailable','next_action':'Try an independent source'})
+blocked_task=request('/runs/' + incremental_id + '/progress')[1]['tasks'][0]
+assert blocked_task['status'] == 'blocked' and blocked_task['note_origin'] == 'investigator' and blocked_task['stop_reason'] == 'The source endpoint was unavailable' and blocked_task['next_action'] == 'Try an independent source'
+first_snapshot='66666666-0000-4000-8000-000000000001'
+latest_snapshot='66666666-0000-4000-8000-000000000002'
+provisional_draft='66666666-0000-4000-8000-000000000003'
+snapshot_content=json.dumps({'gaps':[]})
+for snapshot_id, snapshot_digest in [(first_snapshot,'b'),(latest_snapshot,'c')]:
+    sql(f"INSERT INTO research_snapshots(id,run_id,revision,content,digest) VALUES ('{snapshot_id}','{incremental_id}',1,'{snapshot_content}',repeat('{snapshot_digest}',64))")
+sql(f"INSERT INTO research_snapshot_seals(run_id,revision,cycle,snapshot_id) VALUES ('{incremental_id}',1,1,'{latest_snapshot}')")
+content = json.dumps({'markdown':'Provisional working report','snapshot_id':first_snapshot,'snapshot_digest':'b'*64,'partial':True,'gaps':['Unknown area']})
+sql(f"INSERT INTO research_artifacts(id,run_id,revision,kind,content,digest,test_only) VALUES ('{provisional_draft}','{incremental_id}',1,'draft','{content}',repeat('d',64),true)")
+assert request('/artifacts/' + provisional_draft)[1]['provisional'] is True, 'provisional must bind its own snapshot, not latest snapshot'
+assert request('/runs/' + incremental_id + '/artifacts')[1][0]['provisional'] is True
+assert request('/runs/' + incremental_id + '/progress')[1]['latest_artifact']['provisional'] is True
+assert request(evidence_path)[1]['latest_snapshot']['sealed'] is True
+review_issue={'id':'claim-1','kind':'unsupported_claim','severity':'blocking','target':'claim','description':'Missing quote support','repair':'Remove unsupported total','acceptance':'Every retained total has support'}
+evidence_receipt('evidence-review', {'phase':'review','cycle':1,'incremental':True,'draft_id':provisional_draft,'brief':{'revision':1}}, {'approved':False,'review_action':'unresolved','review_issues':[review_issue]})
+review=request(evidence_path)[1]['review']
+assert review['approved'] is False and review['action'] == 'unresolved' and review['issues'] == [review_issue]
+stop_event=json.dumps({'revision':1,'reason':'review_unresolved'})
+sql(f"INSERT INTO run_events(run_id,kind,payload) VALUES ('{incremental_id}','failed','{stop_event}')")
+assert request('/runs/' + incremental_id + '/progress')[1]['stop_reason'] == 'review_unresolved'
+sql(f"INSERT INTO research_snapshot_seals(run_id,revision,cycle,snapshot_id) VALUES ('{incremental_id}',1,1,'{first_snapshot}')")
+sealed_draft=request('/artifacts/' + provisional_draft)[1]
+assert sealed_draft['provisional'] is False and sealed_draft['kind'] == 'draft' and sealed_draft['partial'] is True, 'sealing is not publication or adequacy'
+sql(f"UPDATE runs SET state=jsonb_set(state,'{{status}}','\"running\"') WHERE id='{incremental_id}'")
+assert request('/runs/' + incremental_id + '/commands', {'type':'instruct','text':'New evidence scope'}, 'evidence-new-revision')[0] == 200
+assert request(evidence_path)[1]['counts'] == {'copied_passages':0,'source_urls':0,'checkpoints':0,'claims_with_quote_links':0}, 'older revision evidence leaked into current progress'
+assert request('/runs/' + incremental_id + '/progress')[1]['stop_reason'] is None
+print('Incremental evidence summary passed: durable provenance counts, packet budgets, unknown legacy, owner fencing and revision isolation.')

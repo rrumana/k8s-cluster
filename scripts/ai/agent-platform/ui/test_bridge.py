@@ -81,7 +81,7 @@ def test_forward_only_allowlisted_headers_and_routes(monkeypatch):
             assert calls[-1][2]['headers']['idempotency-key'] == 'stable-fixture-key'
         for method, path in [
             ('GET', '/bridge/schedules'), ('GET', '/bridge/inbox'), ('GET', '/bridge/capabilities'),
-            ('GET', '/bridge/runs/' + resource + '/progress'), ('GET', '/bridge/runs/' + resource + '/clarification'), ('GET', '/bridge/runs/' + resource + '/clarifications'), ('POST', '/bridge/runs/' + resource + '/clarification/' + resource), ('POST', '/bridge/runs/' + resource + '/title'),
+            ('GET', '/bridge/runs/' + resource + '/progress'), ('GET', '/bridge/runs/' + resource + '/evidence'), ('GET', '/bridge/runs/' + resource + '/clarification'), ('GET', '/bridge/runs/' + resource + '/clarifications'), ('POST', '/bridge/runs/' + resource + '/clarification/' + resource), ('POST', '/bridge/runs/' + resource + '/title'),
             ('POST', '/bridge/schedules'), ('POST', '/bridge/schedules/' + resource + '/pause'),
             ('POST', '/bridge/schedules/' + resource + '/resume'), ('POST', '/bridge/schedules/' + resource + '/run'),
             ('DELETE', '/bridge/schedules/' + resource), ('POST', '/bridge/inbox/' + resource + '/read'),

@@ -23,6 +23,7 @@ if (!token) throw new Error('Could not create local test token');
         const page = await context.newPage();
         await page.addInitScript(({token, theme}) => { localStorage.token = token; localStorage.theme = theme; localStorage.sidebar = 'true'; }, { token, theme });
         const requests = [];
+        let incrementalMode = false, incrementalStopped = false;
         let clarificationHistory = [], plannerStage = 'planning', plannerAttempt = 1, stepStarted = null;
         let mode = 'synthetic', schedulesEnabled = true, fixtureTitle = null, titlePosts = 0, titleGenerations = 0, createdRun = null, progressStage = 'finalize';
         await page.route('**/api/v1/tasks/title/completions', route => { titleGenerations++; return route.fulfill({status:200, contentType:'application/json', body:JSON.stringify({choices:[{message:{content:'{\"title\":\"Generated fixture\"}'}}]})}); });
@@ -36,7 +37,7 @@ if (!token) throw new Error('Could not create local test token');
             if (mode === 'unavailable') return route.fulfill({ status: 503, body: '' });
             body = {research_mode:mode,schedules_enabled:schedulesEnabled,discord_enabled:false};
           }
-          if (method === 'GET' && path.endsWith('/runs')) body = [{id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',title:fixtureTitle,state:{status:'completed',revision:1,artifact_id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',request:{brief:'Fixture research'},instructions:['Fixture research']}},{id:'ffffffff-ffff-4fff-8fff-ffffffffffff',title:'Long research',state:{status:'running',revision:1,artifact_id:null,request:{brief:'Long research '.repeat(80)},instructions:['Long research '.repeat(80)]}}, ...(createdRun ? [createdRun] : [])];
+          if (method === 'GET' && path.endsWith('/runs')) body = [{id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',title:fixtureTitle,state:{status:'completed',revision:1,artifact_id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',request:{brief:'Fixture research'},instructions:['Fixture research']}},{id:'ffffffff-ffff-4fff-8fff-ffffffffffff',title:'Long research',state:{status:incrementalStopped?'failed':'running',revision:1,artifact_id:null,request:{brief:'Long research '.repeat(80)},instructions:['Long research '.repeat(80)]}}, ...(createdRun ? [createdRun] : [])];
           else if (method === 'GET' && path.endsWith('/artifacts/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee')) body = {id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',run_id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',kind:'report',revision:1,content:{partial:true,gaps:['A planned comparison was not completed.'],markdown:'# Example report\n\n[Source](https://example.com)\n\n<img src="https://example.invalid/tracker">\n\n```python\nprint(1)\n```'},test_only:false};
           else if (method === 'POST' && path.endsWith('/title')) { titlePosts++; fixtureTitle = request.postDataJSON().title; body = {id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',title:fixtureTitle,state:{status:'completed',revision:1,artifact_id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',request:{brief:'Fixture research'},instructions:['Fixture research']}}; }
           else if (method === 'POST' && path.endsWith('/runs')) {
@@ -54,11 +55,17 @@ if (!token) throw new Error('Could not create local test token');
             body = createdRun;
           }
           else if (method === 'GET' && path.endsWith('/memories/search')) body = [{id:'77777777-7777-4777-8777-777777777777',content:'Private source preference fixture',scope:'private',confirmed:true,provenance:{source:'owner'}}];
-          else if (method === 'GET' && path.endsWith('/artifacts')) body = [{id:'99999999-9999-4999-8999-999999999999',revision:1,kind:'draft',created_at:'2026-01-01T00:01:00Z',partial:true,gaps:['An unfinished task']}];
-          else if (method === 'GET' && path.endsWith('/artifacts/99999999-9999-4999-8999-999999999999')) body = {id:'99999999-9999-4999-8999-999999999999',run_id:'ffffffff-ffff-4fff-8fff-ffffffffffff',kind:'draft',revision:1,content:{markdown:'# Saved partial draft',partial:true,gaps:['An unfinished task']},test_only:false};
+          else if (method === 'GET' && path.endsWith('/artifacts')) body = [{id:'99999999-9999-4999-8999-999999999999',revision:1,provisional:incrementalMode,kind:'draft',created_at:'2026-01-01T00:01:00Z',partial:true,gaps:['An unfinished task']}];
+          else if (method === 'GET' && path.endsWith('/artifacts/99999999-9999-4999-8999-999999999999')) body = {id:'99999999-9999-4999-8999-999999999999',run_id:'ffffffff-ffff-4fff-8fff-ffffffffffff',provisional:incrementalMode,kind:'draft',revision:1,content:{markdown:'# Saved partial draft',partial:true,gaps:['An unfinished task']},test_only:false};
           else if (method === 'GET' && path.endsWith('/progress')) {
             const wrapping = path.includes('ffffffff-ffff-4fff-8fff-ffffffffffff');
             body = {current_step:createdRun && path.includes(createdRun.id) && !createdRun.awaiting_input ? {stage:plannerStage,attempt:plannerAttempt,status:'running',created_at:null,started_at:stepStarted,updated_at:'2026-01-01T00:04:00Z',parent_started_at:'2026-01-01T00:03:00Z'} : null,clock_started:createdRun && path.includes(createdRun.id) ? !createdRun.awaiting_input : true,awaiting_input:createdRun && path.includes(createdRun.id) ? createdRun.awaiting_input : false,run_id:path.split('/')[4],revision:createdRun && path.includes(createdRun.id) ? createdRun.state.revision : 1,status:wrapping?'running':'completed',phase:createdRun && path.includes(createdRun.id) ? createdRun.awaiting_input ? 'clarify' : 'plan' : wrapping?progressStage:'review',counts_by_type:wrapping?{research:{planned:1,active:0,completed:1},edit:{planned:1,active:1,completed:0}}:undefined,wrapping_up:wrapping,max_concurrency:14,cycle:1,started_at:'2026-01-01T00:00:00Z',updated_at:'2026-01-01T00:01:00Z',counts:{planned:2,active:0,completed:2},tasks:wrapping?[{label:'Check sources',status:'completed',type:'research'},{label:'Clarify scope',status:'active',type:'edit'}]:[{label:'Check sources',status:'completed',type:'research'}]};
+            if (incrementalMode && wrapping) {
+              body.tasks = [{label:'Check unit costs',type:'research',status:'blocked',packet_id:'costs',slice:2,stop_reason:'The source endpoint was unavailable',next_action:'Try an independent source'}];
+              body.stop_reason = incrementalStopped ? 'review_unresolved' : null;
+              body.latest_artifact = {id:'99999999-9999-4999-8999-999999999999',kind:'draft',provisional:true};
+              body.evidence = {protocol:'incremental_evidence_v1',provenance_only:true,counts:{copied_passages:5,source_urls:3,checkpoints:2,claims_with_quote_links:4},latest_snapshot:{id:'snapshot',digest:'a'.repeat(64),sealed:false,gaps:['Basement area remains unknown']},coverage:{assessment:'evidence_presence_only',requirements:[{id:'costs',question:'What are the supported unit costs?',priority:'core',planned_packets:1,checkpoints:2}],unknowns:[{id:'area',description:'Basement area remains unknown',blocks:[]}]},review:{action:'unresolved',approved:false,draft_id:'99999999-9999-4999-8999-999999999999',issues:[{id:'claim',kind:'unsupported_claim',severity:'blocking',description:'The total lacks quote support.',acceptance:'Use supported unit costs instead.'}]}};
+            }
           }
           else if (method === 'GET' && path.endsWith('/events')) return route.fulfill({status:503,body:''});
           else if (method === 'GET' && path.endsWith('/schedules')) {
@@ -78,7 +85,8 @@ if (!token) throw new Error('Could not create local test token');
         await page.goto('http://127.0.0.1:5178/agent-platform?pane=research', {waitUntil:'domcontentloaded',timeout:45000});
         await page.getByRole('heading', {name:'Research', exact:true}).waitFor({timeout:45000});
         await page.locator('#brief').waitFor({timeout:30000});
-        assert.equal(await page.getByLabel('Max concurrent investigators', {exact:true}).inputValue(), '14');
+        assert.equal(await page.getByLabel('Max concurrent investigators', {exact:true}).inputValue(), '4');
+        for (const limit of ['2','4','6','14']) assert.equal(await page.getByLabel('Max concurrent investigators',{exact:true}).locator('option[value="'+limit+'"]').count(),1);
         await page.getByRole('button',{name:'Research sessions'}).click();
         await page.getByRole('button',{name:'Fixture research completed'}).click();
         await page.getByText('2 of 2 tasks completed').waitFor();
@@ -112,6 +120,30 @@ if (!token) throw new Error('Could not create local test token');
         await page.getByRole('button',{name:'Research sessions'}).click();
         await page.getByRole('button',{name:'Long research running'}).click();
         await page.getByRole('heading',{name:'Assembling revisions',exact:true}).waitFor();
+        incrementalMode = true; progressStage = 'research';
+        await page.getByRole('button',{name:'Research sessions'}).click();
+        await page.getByRole('button',{name:'Long research running'}).click();
+        const evidence = page.getByRole('region',{name:'Saved evidence',exact:true});
+        await page.getByText('Investigator note: The source endpoint was unavailable',{exact:true}).waitFor();
+        await page.getByText('Suggested next step: Try an independent source',{exact:true}).waitFor();
+        await evidence.getByText('5 copied passages · 3 source URLs · 2 checkpoints · 4 claims with quote links',{exact:true}).waitFor();
+        await evidence.getByText('Coverage questions (1)',{exact:true}).click();
+        await evidence.getByText('What are the supported unit costs?',{exact:true}).waitFor();
+        await evidence.getByText('2 saved checkpoints · 1 planned packets',{exact:true}).waitFor();
+        await evidence.getByText('Basement area remains unknown',{exact:true}).waitFor();
+        await evidence.getByText('Validity review',{exact:true}).click();
+        await evidence.getByText('The latest draft has not been approved for publication.',{exact:true}).waitFor();
+        await evidence.getByText('The total lacks quote support.',{exact:true}).waitFor();
+        await page.getByRole('button',{name:'View provisional draft',exact:true}).click();
+        await page.getByRole('article',{name:'Unpublished draft',exact:true}).getByText('Provisional draft · not approved for publication · Partial',{exact:true}).waitFor();
+        assert.equal(await page.getByRole('region',{name:'Report',exact:true}).count(),0,'provisional draft was promoted to report');
+        incrementalStopped = true;
+        await page.getByRole('button',{name:'Research sessions'}).click();
+        await page.getByRole('button',{name:'Long research failed'}).click();
+        await page.getByText('Review left unresolved issues. Saved drafts were not approved for publication.',{exact:true}).waitFor();
+        incrementalMode = false; incrementalStopped = false; progressStage = 'assemble';
+        await page.getByRole('button',{name:'Research sessions'}).click();
+        await page.getByRole('button',{name:'Long research running'}).click();
         const expandBrief = page.getByRole('button',{name:'Show more'});
         await expandBrief.waitFor();
         await expandBrief.click();
@@ -238,13 +270,14 @@ if (!token) throw new Error('Could not create local test token');
         await page.reload({waitUntil:'domcontentloaded'});
         const concurrency = page.getByLabel('Max concurrent investigators',{exact:true});
         await concurrency.waitFor();
-        assert.equal(await concurrency.inputValue(),'14');
+        assert.equal(await concurrency.inputValue(),'4');
         await page.locator('#brief').fill('A small public fixture brief');
         await page.getByRole('button',{name:'Start research',exact:true}).click();
         await page.waitForTimeout(300);
         const submission = requests.find(item => item.method === 'POST' && item.path.endsWith('/runs'));
         assert(submission && submission.key && submission.body.brief === 'A small public fixture brief');
-        assert.deepEqual(submission.body.profile,{fanout:14,budget_seconds:7200,review_cycles:3});
+        assert.deepEqual(submission.body.profile,{fanout:4,budget_seconds:7200,review_cycles:3});
+        assert.equal(submission.body.incremental,true);
         await page.getByRole('heading',{name:'A few details before research',exact:true}).waitFor();
         const questions = page.getByRole('region',{name:'Research questions',exact:true});
         await questions.getByText('Which floor area should stay constant?',{exact:true}).waitFor();

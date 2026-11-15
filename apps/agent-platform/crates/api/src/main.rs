@@ -1,5 +1,6 @@
 mod artifacts;
 mod clarification;
+mod evidence;
 mod memory;
 mod proactive;
 mod progress;
@@ -314,6 +315,9 @@ async fn ready(State(app): State<App>) -> Result<StatusCode> {
     sqlx::query("SELECT id FROM research_artifacts LIMIT 0")
         .execute(&app.db)
         .await?;
+    sqlx::query("SELECT id FROM research_snapshots LIMIT 0")
+        .execute(&app.db)
+        .await?;
     sqlx::query("SELECT created_at,started_at FROM agent_operations LIMIT 0")
         .execute(&app.db)
         .await?;
@@ -389,6 +393,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .route("/runs", post(create).get(list))
         .route("/runs/{id}", get(read))
         .route("/runs/{id}/progress", get(progress::read))
+        .route("/runs/{id}/evidence", get(evidence::read))
         .route("/runs/{id}/clarification", get(clarification::pending))
         .route("/runs/{id}/clarifications", get(clarification::history))
         .route(
