@@ -1462,7 +1462,17 @@ impl Service {
         operation: OperationRequest,
         task: &a2a::Task,
     ) -> Result<PhaseResponse> {
-        let value = match task_json(task) {
+        let mut normalized_plan_envelope = false;
+        let parsed = if request.incremental && request.phase == Phase::Plan {
+            task_text(task).and_then(|text| {
+                let (value, normalized) = parse_incremental_plan_envelope(&text)?;
+                normalized_plan_envelope = normalized;
+                Ok(value)
+            })
+        } else {
+            task_json(task)
+        };
+        let value = match parsed {
             Err(_) if request.incremental && request.phase == Phase::Research => {
                 let op = self
                     .executor
@@ -1902,6 +1912,11 @@ impl Service {
                 }
             }
             _ => return Err(invalid()),
+        }
+        if normalized_plan_envelope {
+            response
+                .normalizations
+                .push("redundant_closing_brace".into());
         }
         Ok(response)
     }
@@ -3234,6 +3249,115 @@ fn task_json(task: &a2a::Task) -> Result<Value> {
     parse_agent_json(&task_text(task)?)
 }
 
+// serde_json normally accepts duplicate object keys (last value wins). The
+// repair path must not guess which of two conflicting values was intended.
+struct UniqueJson(Value);
+impl<'de> serde::Deserialize<'de> for UniqueJson {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = UniqueJson;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("JSON without duplicate object keys")
+            }
+            fn visit_bool<E: serde::de::Error>(
+                self,
+                v: bool,
+            ) -> std::result::Result<Self::Value, E> {
+                Ok(UniqueJson(json!(v)))
+            }
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> std::result::Result<Self::Value, E> {
+                Ok(UniqueJson(json!(v)))
+            }
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> std::result::Result<Self::Value, E> {
+                Ok(UniqueJson(json!(v)))
+            }
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> std::result::Result<Self::Value, E> {
+                serde_json::Number::from_f64(v)
+                    .map(|n| UniqueJson(Value::Number(n)))
+                    .ok_or_else(|| E::custom("invalid number"))
+            }
+            fn visit_str<E: serde::de::Error>(
+                self,
+                v: &str,
+            ) -> std::result::Result<Self::Value, E> {
+                Ok(UniqueJson(json!(v)))
+            }
+            fn visit_string<E: serde::de::Error>(
+                self,
+                v: String,
+            ) -> std::result::Result<Self::Value, E> {
+                Ok(UniqueJson(json!(v)))
+            }
+            fn visit_none<E: serde::de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(UniqueJson(Value::Null))
+            }
+            fn visit_unit<E: serde::de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(UniqueJson(Value::Null))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                let mut out = Vec::new();
+                while let Some(v) = seq.next_element::<UniqueJson>()? {
+                    out.push(v.0)
+                }
+                Ok(UniqueJson(Value::Array(out)))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                let mut out = serde_json::Map::new();
+                while let Some((key, value)) = map.next_entry::<String, UniqueJson>()? {
+                    if out.insert(key, value.0).is_some() {
+                        return Err(serde::de::Error::custom("duplicate key"));
+                    }
+                }
+                Ok(UniqueJson(Value::Object(out)))
+            }
+        }
+        d.deserialize_any(Visitor)
+    }
+}
+
+/// For the incremental planner only, accept one redundant closing delimiter
+/// after one otherwise complete JSON object. Never remove prose, a second JSON
+/// value, or an incomplete object; all other parsing remains byte-for-byte
+/// on the existing path.
+fn parse_incremental_plan_envelope(text: &str) -> Result<(Value, bool)> {
+    let trimmed = text.trim();
+    if !trimmed.starts_with('{')
+        && !trimmed.starts_with("```json\n")
+        && !trimmed.starts_with("```json\r\n")
+    {
+        return Err(ServiceError(
+            StatusCode::BAD_GATEWAY,
+            "phase artifact must be a JSON object",
+        ));
+    }
+    match parse_agent_json(text) {
+        Ok(value) if value.is_object() => Ok((value, false)),
+        Ok(_) => Err(ServiceError(
+            StatusCode::BAD_GATEWAY,
+            "phase artifact must be a JSON object",
+        )),
+        Err(original) => {
+            let Some(candidate) = trimmed.strip_suffix('}') else {
+                return Err(original);
+            };
+            let Ok(UniqueJson(value)) = serde_json::from_str::<UniqueJson>(candidate) else {
+                return Err(original);
+            };
+            if !value.is_object() {
+                return Err(original);
+            }
+            Ok((value, true))
+        }
+    }
+}
+
 fn repair_sources_preserved(original: &[Value], repaired: &[Value], extended: bool) -> bool {
     (!extended || original == repaired)
         && repaired.iter().all(|source| {
@@ -3984,6 +4108,133 @@ mod tests {
         assert!(task_json(&task).is_err());
         task.artifacts[1].parts[0] = text("{\"finding\":\"plain\"}");
         assert_eq!(task_json(&task).unwrap()["finding"], "plain");
+    }
+    #[test]
+    fn incremental_plan_envelope_repairs_only_one_extra_closing_brace() {
+        let (value, normalized) =
+            parse_incremental_plan_envelope("  {\"x\":{\"quoted\":\"} {\"}}  } \n").unwrap();
+        assert!(normalized);
+        assert_eq!(value["x"]["quoted"], "} {");
+        assert!(!parse_incremental_plan_envelope("{\"ok\":true}").unwrap().1);
+        assert!(
+            !parse_incremental_plan_envelope("```json\n{\"ok\":true}\n```")
+                .unwrap()
+                .1
+        );
+        for malformed in [
+            "{} }}",
+            "{} } trailing prose",
+            "{}{}",
+            "{} {} }",
+            "prefix {} }",
+            "[1]}",
+            "{\"x\":{\"a\":1}",
+            "{\"a\":1,\"a\":2}}",
+            "{\"a\":{\"x\":1,\"x\":2}}}",
+            "```json\n{}\n``` }",
+            "prefix ```json\n{\"limitations\":[]}\n```",
+        ] {
+            assert!(
+                parse_incremental_plan_envelope(malformed).is_err(),
+                "accepted malformed envelope"
+            );
+        }
+        assert!(parse_agent_json("{} }").is_err());
+    }
+    #[test]
+    #[ignore = "requires the explicitly configured private planner fixture"]
+    fn incremental_plan_private_artifact_envelope_is_losslessly_recovered() {
+        let path = std::env::var("PRIVATE_PLANNER_FIXTURE").expect("fixture path required");
+        let wrapper: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let texts = wrapper["texts"].as_array().unwrap();
+        assert_eq!(texts.len(), 1);
+        let text = texts[0].as_str().unwrap();
+        assert!(parse_agent_json(text).is_err());
+        let (value, normalized) = parse_incremental_plan_envelope(text).unwrap();
+        assert!(normalized);
+        assert!(value.is_object());
+        assert_eq!(value["work_packets"].as_array().unwrap().len(), 5);
+    }
+    #[tokio::test]
+    #[ignore = "requires explicitly configured private planner fixtures"]
+    async fn incremental_plan_private_artifact_preserves_normalization_metadata() {
+        let raw: Value = serde_json::from_slice(
+            &std::fs::read(std::env::var("PRIVATE_PLANNER_FIXTURE").unwrap()).unwrap(),
+        )
+        .unwrap();
+        let validation: Value = serde_json::from_slice(
+            &std::fs::read(std::env::var("INCREMENTAL_PLAN_FIXTURE").unwrap()).unwrap(),
+        )
+        .unwrap();
+        let req: PhaseRequest = serde_json::from_value(validation["request"].clone()).unwrap();
+        let agent = |name: &str| session::ResourceReference {
+            namespace: "agents".into(),
+            name: name.into(),
+        };
+        let db = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgresql://127.0.0.1/test")
+            .unwrap();
+        let client = agent_kagent::Client::new(agent_kagent::Config {
+            endpoint: "http://127.0.0.1:1".into(),
+            token_path: "/unused".into(),
+            ca_cert_path: None,
+            request_timeout: Duration::from_secs(1),
+        })
+        .unwrap();
+        let service = Service::new(
+            db.clone(),
+            Executor::new(db, client),
+            Roles {
+                plan: agent("plan"),
+                research: agent("research"),
+                draft: agent("draft"),
+                review: agent("review"),
+            },
+            &"x".repeat(32),
+            true,
+        )
+        .unwrap();
+        let run = Run::new(NewRun {
+            kind: RunKind::Research,
+            brief: req.brief.instructions[0].clone(),
+            profile: Profile::default(),
+            noninteractive: false,
+            incremental: true,
+        })
+        .unwrap();
+        let task = a2a::Task {
+            artifacts: vec![a2a::Artifact {
+                parts: vec![a2a::Part {
+                    content: Some(a2a::part::Content::Text(
+                        raw["texts"][0].as_str().unwrap().into(),
+                    )),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let op = OperationRequest {
+            run_id: Uuid::parse_str(&req.run_id).unwrap(),
+            step_key: "fixture".into(),
+            agent: agent("plan"),
+            message: String::new(),
+        };
+        let response = service
+            .interpret(op.run_id, &run, &req, None, op, &task)
+            .await
+            .unwrap();
+        assert_eq!(response.work_packets.len(), 5);
+        assert!(
+            response
+                .normalizations
+                .contains(&"packet_label_from_id".into())
+        );
+        assert!(
+            response
+                .normalizations
+                .contains(&"redundant_closing_brace".into())
+        );
     }
     #[test]
     fn real_findings_require_bounded_public_source_urls_and_honest_labels() {
