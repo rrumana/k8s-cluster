@@ -23,7 +23,7 @@ if (!token) throw new Error('Could not create local test token');
         const page = await context.newPage();
         await page.addInitScript(({token, theme}) => { localStorage.token = token; localStorage.theme = theme; localStorage.sidebar = 'true'; }, { token, theme });
         const requests = [];
-        let incrementalMode = false, incrementalStopped = false, semanticCoverage = null, reportedUsage = null;
+        let incrementalMode = false, incrementalStopped = false, semanticCoverage = null, reportedUsage = null, stopCode = 'review_unresolved';
         let clarificationHistory = [], plannerStage = 'planning', plannerAttempt = 1, stepStarted = null;
         let mode = 'synthetic', schedulesEnabled = true, fixtureTitle = null, titlePosts = 0, titleGenerations = 0, createdRun = null, progressStage = 'finalize';
         await page.route('**/api/v1/tasks/title/completions', route => { titleGenerations++; return route.fulfill({status:200, contentType:'application/json', body:JSON.stringify({choices:[{message:{content:'{\"title\":\"Generated fixture\"}'}}]})}); });
@@ -62,7 +62,7 @@ if (!token) throw new Error('Could not create local test token');
             body = {current_step:createdRun && path.includes(createdRun.id) && !createdRun.awaiting_input ? {stage:plannerStage,attempt:plannerAttempt,status:'running',created_at:null,started_at:stepStarted,updated_at:'2026-01-01T00:04:00Z',parent_started_at:'2026-01-01T00:03:00Z'} : null,clock_started:createdRun && path.includes(createdRun.id) ? !createdRun.awaiting_input : true,awaiting_input:createdRun && path.includes(createdRun.id) ? createdRun.awaiting_input : false,run_id:path.split('/')[4],revision:createdRun && path.includes(createdRun.id) ? createdRun.state.revision : 1,status:wrapping?'running':'completed',phase:createdRun && path.includes(createdRun.id) ? createdRun.awaiting_input ? 'clarify' : 'plan' : wrapping?progressStage:'review',counts_by_type:wrapping?{research:{planned:1,active:0,completed:1},edit:{planned:1,active:1,completed:0}}:undefined,wrapping_up:wrapping,max_concurrency:14,cycle:1,started_at:'2026-01-01T00:00:00Z',updated_at:'2026-01-01T00:01:00Z',counts:{planned:2,active:0,completed:2},tasks:wrapping?[{label:'Check sources',status:'completed',type:'research'},{label:'Clarify scope',status:'active',type:'edit'}]:[{label:'Check sources',status:'completed',type:'research'}]};
             if (incrementalMode && wrapping) {
               body.tasks = [{label:'Check unit costs',type:'research',status:'blocked',packet_id:'costs',slice:2,stop_reason:'The source endpoint was unavailable',next_action:'Try an independent source'}];
-              body.stop_reason = incrementalStopped ? 'review_unresolved' : null;
+              body.stop_reason = incrementalStopped ? stopCode : null;
               body.latest_artifact = {id:'99999999-9999-4999-8999-999999999999',kind:'draft',provisional:true};
               body.evidence = {usage:reportedUsage ?? {settled_turns:0,provider_reported:null,budget_charge_tokens:4000,turns_reserved:3,searches_used:2},protocol:'incremental_evidence_v1',provenance_only:true,counts:{copied_passages:5,source_urls:3,checkpoints:2,claims_with_quote_links:4},latest_snapshot:{id:'snapshot',digest:'a'.repeat(64),sealed:false,gaps:['Basement area remains unknown']},coverage:{assessment:'evidence_presence_only',requirements:[{id:'costs',question:'What are the supported unit costs?',priority:'core',planned_packets:1,checkpoints:2}],unknowns:[{id:'area',description:'Basement area remains unknown',blocks:[]}]},review:{coverage:semanticCoverage,action:semanticCoverage?'accept':'unresolved',approved:semanticCoverage!==null,draft_id:'99999999-9999-4999-8999-999999999999',issues:semanticCoverage?[]:[{id:'claim',kind:'unsupported_claim',severity:'blocking',description:'The total lacks quote support.',acceptance:'Use supported unit costs instead.'}]}};
             }
@@ -154,6 +154,15 @@ if (!token) throw new Error('Could not create local test token');
         await page.getByRole('button',{name:'Research sessions'}).click();
         await page.getByRole('button',{name:'Long research failed'}).click();
         await page.getByText('Review left unresolved issues. Saved drafts were not approved for publication.',{exact:true}).waitFor();
+        stopCode = 'coverage_budget_exhausted';
+        await page.getByRole('button',{name:'Research sessions'}).click();
+        await page.getByRole('button',{name:'Long research failed'}).click();
+        await page.getByText('Remaining coverage work did not fit the available investigation budget.',{exact:true}).waitFor();
+        stopCode = 'fallback_after_failure';
+        await page.getByRole('button',{name:'Research sessions'}).click();
+        await page.getByRole('button',{name:'Long research failed'}).click();
+        await page.getByText('An approved partial report was kept after later work failed.',{exact:true}).waitFor();
+
         incrementalMode = false; incrementalStopped = false; progressStage = 'assemble';
         await page.getByRole('button',{name:'Research sessions'}).click();
         await page.getByRole('button',{name:'Long research running'}).click();
