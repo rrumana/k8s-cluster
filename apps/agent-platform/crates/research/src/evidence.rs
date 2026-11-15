@@ -2,6 +2,43 @@
 //! The copy proves what was returned, not that its claims are true.
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
+
+/// Compare lexical claim + exact provenance, independent of model-chosen IDs
+/// and support ordering. This deliberately does not claim semantic deduplication.
+pub(crate) fn has_new_claim(current: &[Value], prior: &[Value]) -> Option<bool> {
+    fn signatures(checkpoints: &[Value]) -> Option<HashSet<String>> {
+        let mut output = HashSet::new();
+        for checkpoint in checkpoints {
+            for claim in checkpoint.get("claims")?.as_array()? {
+                let statement = claim
+                    .get("statement")?
+                    .as_str()?
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .to_lowercase();
+                let mut supports = Vec::new();
+                for support in claim.get("supports")?.as_array()? {
+                    supports.push((
+                        support.get("passage_id")?.as_str()?.to_owned(),
+                        support.get("quote")?.as_str()?.to_owned(),
+                    ));
+                }
+                supports.sort();
+                supports.dedup();
+                output.insert(serde_json::to_string(&(statement, supports)).ok()?);
+            }
+        }
+        Some(output)
+    }
+    let old = signatures(prior)?;
+    Some(
+        signatures(current)?
+            .iter()
+            .any(|claim| !old.contains(claim)),
+    )
+}
 
 /// Normalize the paper tool's coverage structure into the same immutable
 /// passage contract as read_document, without fetching or changing its text.
@@ -101,5 +138,17 @@ mod tests {
         assert_eq!(passage["untrusted_source_text"], "éa");
         assert!(passage["passage_id"].as_str().unwrap().starts_with("pass_"));
         assert_eq!(passage["start"], 1);
+    }
+    #[test]
+    fn changed_checkpoint_and_claim_ids_do_not_manufacture_new_evidence() {
+        let first = json!({"claims":[{"id":"old","statement":"  Solar  cost ","supports":[{"passage_id":"p1","quote":"source"}]}]});
+        let same = json!({"claims":[{"id":"new","statement":"solar cost","supports":[{"passage_id":"p1","quote":"source"}]}]});
+        assert_eq!(
+            has_new_claim(std::slice::from_ref(&same), std::slice::from_ref(&first)),
+            Some(false)
+        );
+        let mut material = same;
+        material["claims"][0]["statement"] = json!("storage cost");
+        assert_eq!(has_new_claim(&[material], &[first]), Some(true));
     }
 }

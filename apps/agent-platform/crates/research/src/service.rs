@@ -1538,9 +1538,21 @@ impl Service {
                     if state == SliceState::Continue && checkpoint.is_none() {
                         return Err(invalid());
                     }
+                    let mut no_new_evidence = false;
+                    if state == SliceState::Continue && !Self::continuation_has_new_claim(&self.db, op).await? {
+                        state = SliceState::NoProgress;
+                        no_new_evidence = true;
+                    }
                     response.slice_state = Some(state);
                     response.checkpoint = checkpoint.map(|id| format!("checkpoint:{id}"));
-                    response.stop_reason = Some(blocked.unwrap_or(reason).to_owned());
+                    response.stop_reason = Some(
+                        if no_new_evidence {
+                            "no_new_evidence"
+                        } else {
+                            blocked.unwrap_or(reason)
+                        }
+                        .to_owned(),
+                    );
                     response.next_action = (state == SliceState::Continue
                         && !next.trim().is_empty())
                     .then(|| next.to_owned());
@@ -1827,6 +1839,21 @@ impl Service {
             _ => return Err(invalid()),
         }
         Ok(response)
+    }
+    async fn continuation_has_new_claim(db: &PgPool, op: Uuid) -> Result<bool> {
+        let rows=sqlx::query("SELECT c.content,p.operation_id FROM research_packet_operations current_op JOIN research_packet_operations p ON (p.run_id,p.revision,p.cycle,p.packet_id)=(current_op.run_id,current_op.revision,current_op.cycle,current_op.packet_id) AND p.slice<=current_op.slice JOIN research_checkpoints c ON c.operation_id=p.operation_id WHERE current_op.operation_id=$1 ORDER BY p.slice,c.created_at,c.id")
+            .bind(op).fetch_all(db).await?;
+        let mut current = Vec::new();
+        let mut prior = Vec::new();
+        for row in rows {
+            let content: Value = row.get("content");
+            if row.get::<Uuid, _>("operation_id") == op {
+                current.push(content)
+            } else {
+                prior.push(content)
+            }
+        }
+        crate::evidence::has_new_claim(&current, &prior).ok_or_else(conflict)
     }
     /// Bind every source-bearing finding to a completed, immutable research
     /// response for this exact run and ordered brief, not a caller-supplied string.
@@ -3686,6 +3713,26 @@ mod tests {
             .unwrap();
         sqlx::query("INSERT INTO research_checkpoints(id,operation_id,content) VALUES($1,$2,$3)").bind(checkpoint).bind(operation).bind(json!({"claims":[{"id":"a","statement":"Evidence claim","supports":[{"passage_id":"pass_1","quote":"quoted"}]}]})).execute(&db).await.unwrap();
         sqlx::query("INSERT INTO research_passages VALUES($1,'pass_1',$2)").bind(operation).bind(json!({"source_url":"https://example.org/source","untrusted_source_text":"quoted text"})).execute(&db).await.unwrap();
+        let renewed = Uuid::new_v4();
+        sqlx::query("INSERT INTO research_packet_operations VALUES($1,$2,$3,1,'packet',1)")
+            .bind(renewed)
+            .bind(run)
+            .bind(req.brief.revision as i64)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO research_checkpoints(id,operation_id,content) VALUES($1,$2,$3)").bind(Uuid::new_v4()).bind(renewed).bind(json!({"claims":[{"id":"changed","statement":"  EVIDENCE  CLAIM  ","supports":[{"passage_id":"pass_1","quote":"quoted"}]}]})).execute(&db).await.unwrap();
+        assert!(
+            !Service::continuation_has_new_claim(&db, renewed)
+                .await
+                .unwrap()
+        );
+        sqlx::query("INSERT INTO research_checkpoints(id,operation_id,content) VALUES($1,$2,$3)").bind(Uuid::new_v4()).bind(renewed).bind(json!({"claims":[{"id":"changed-again","statement":"New material finding","supports":[{"passage_id":"pass_1","quote":"quoted"}]}]})).execute(&db).await.unwrap();
+        assert!(
+            Service::continuation_has_new_claim(&db, renewed)
+                .await
+                .unwrap()
+        );
         let mut tx = db.begin().await.unwrap();
         let resolved = Service::resolve_findings(&mut tx, run, &req).await.unwrap();
         assert!(resolved[0].contains("Evidence claim"));
