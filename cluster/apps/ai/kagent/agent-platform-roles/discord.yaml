@@ -52,8 +52,7 @@ spec:
         - Jellyfin: https://jellyfin.rcrumana.xyz ; media namespace, jellyfin
           deployment. Sign in in a browser first, then approve native/TV clients
           with Jellyfin Quick Connect. The jellyfin-ffmpeg StatefulSet provides
-          transcoding workers; jellyfin-eva-validation is intentionally scaled to
-          zero and is not the live user service.
+          transcoding workers.
         - Jellyseerr media requests: https://jellyseerr.rcrumana.xyz ; media
           namespace, jellyseerr deployment. Uses Jellyfin identity/Quick Connect.
         - Immich photos: https://immich.rcrumana.xyz ; media namespace,

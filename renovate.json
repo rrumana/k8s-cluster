@@ -17,7 +17,6 @@
   "ignorePaths": [
     "snapshots/**",
     "cluster/platform/base/data/data-operators/postgres-operator/cnpg-*.yaml",
-    "cluster/platform/base/data/data-definitions/valkey/queue/storage-migration-copy-job.yaml",
     "cluster/platform/registry/harbor/vendor/**",
     "cluster/apps/ai/kagent/vendor/**"
   ],
@@ -956,20 +955,6 @@
       ]
     },
     {
-      "description": "Resolve mirrored Vault chart upstream",
-      "matchDatasources": [
-        "helm"
-      ],
-      "matchPackageNames": [
-        "vault",
-        "harbor.rcrumana.xyz/thirdparty-charts/vault"
-      ],
-      "overridePackageName": "vault",
-      "registryUrls": [
-        "https://helm.releases.hashicorp.com"
-      ]
-    },
-    {
       "description": "Resolve mirrored VolSync chart upstream",
       "matchDatasources": [
         "helm"
@@ -1192,7 +1177,6 @@
         "cluster/apps/identity/**",
         "cluster/platform/base/security/**",
         "cluster/platform/gitops/argocd/apps/authentik-app.yaml",
-        "cluster/platform/gitops/argocd/apps/vault-app.yaml",
         "cluster/platform/gitops/argocd/apps/vault-app-replicated-app.yaml",
         "cluster/platform/gitops/argocd/apps/cert-manager*.yaml",
         "cluster/platform/gitops/argocd/apps/external-secrets*.yaml"
@@ -1217,15 +1201,6 @@
       ],
       "groupName": "Vault server updates",
       "groupSlug": "vault-server",
-      "dependencyDashboardApproval": true
-    },
-    {
-      "description": "Gate the legacy Vault chart independently from the live Vault StatefulSet",
-      "matchFileNames": [
-        "cluster/platform/gitops/argocd/apps/vault-app.yaml"
-      ],
-      "groupName": "Legacy Vault chart updates",
-      "groupSlug": "legacy-vault-chart",
       "dependencyDashboardApproval": true
     },
     {

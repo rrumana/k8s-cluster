@@ -24,16 +24,6 @@ metadata:
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: ingress
----
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: networking
----
-apiVersion: v1
-kind: Namespace
-metadata:
   name: monitoring
   annotations:
     linkerd.io/inject: disabled

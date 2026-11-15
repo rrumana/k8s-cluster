@@ -229,17 +229,17 @@ providers. Their default recursive `/config` watchers otherwise include the
 shared metadata mount and pin thousands of CephFS directory capabilities even
 while idle, causing `MDS_CLIENT_RECALL`. Polling retains configuration reloads;
 Jellyfin's separate native media-library watchers remain enabled. Preserve this
-setting in the production and isolated validation servers. Verify watcher counts,
-client capability release and MDS health when changing these mounts or upgrading
-the runtime; increasing MDS cache memory does not release watched inodes.
+setting in the production server and any isolated qualification environment.
+Verify watcher counts, client capability release and MDS health when changing
+these mounts or upgrading the runtime; increasing MDS cache memory does not
+release watched inodes.
 
-Qualification helpers live under [scripts/media/eva](../scripts/media/eva).
-The private `jellyfin-eva-validation` Deployment is scaled to zero; it uses a
-disposable database and has no ingress. Do not enable it alongside the live
-server against the same shared cache: its cleanup tasks and capacity accounting
-would conflict. Future isolated qualification needs separate storage/workers or
-an explicit maintenance cutover. Generated samples, reports and credentials
-belong outside Git; remove disposable media after validation.
+Transport and migration regression tests live under
+[scripts/media/eva](../scripts/media/eva). Live qualification needs disposable
+storage and separate workers, or an explicit maintenance cutover. A second
+Jellyfin server must not share the production cache: its cleanup tasks and
+capacity accounting would conflict. Generated samples, reports and credentials
+belong outside Git; remove disposable media after qualification.
 
 ## Immich photo processing
 

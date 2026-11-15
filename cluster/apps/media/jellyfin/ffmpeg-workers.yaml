@@ -120,6 +120,5 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels: {k8s:io.kubernetes.pod.namespace: media, k8s:app: jellyfin}
-        - matchLabels: {k8s:io.kubernetes.pod.namespace: media, k8s:app: jellyfin-eva-validation}
       toPorts:
         - ports: [{port: "2222", protocol: TCP}]

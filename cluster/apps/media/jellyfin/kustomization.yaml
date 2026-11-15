@@ -24,7 +24,6 @@ resources:
   - worker-storage.yaml
   - render-device-plugin.yaml
   - ffmpeg-workers.yaml
-  - validation.yaml
   - pvc.yaml
   - externalsecret.yaml
   - deployment.yaml

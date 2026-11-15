@@ -25,7 +25,7 @@ flowchart LR
 
 [Monitoring values](../cluster/platform/observability/monitoring/values.yaml)
 define Grafana's verified OpenSearch connection;
-[the pipeline](../cluster/platform/observability/search/data-prepper-pipeline-secret.yaml)
+[the pipeline](../cluster/platform/observability/search/shared/data-prepper-pipeline-secret.yaml)
 defines log ingestion, and
 [Alertmanager configuration](../cluster/platform/observability/monitoring/alertmanager-externalsecret.yaml)
 defines SMTP routing. Audit filtering happens in Fluent Bit: centrally retain
