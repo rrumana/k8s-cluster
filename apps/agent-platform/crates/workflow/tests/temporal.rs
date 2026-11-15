@@ -25,6 +25,7 @@ fn scoped_fixture(request: &PhaseRequest, mut response: PhaseResponse) -> PhaseR
                     depends_on: vec![],
                     effort: Effort::Quick,
                     stop_when: "One relevant source".into(),
+                    requirement_ids: vec![],
                 })
                 .collect();
         }
@@ -72,6 +73,7 @@ async fn signals_survive_worker_restart() -> Result<(), Box<dyn std::error::Erro
                     ResearchWorkflow::run,
                     NewRun {
                         noninteractive: false,
+                        incremental: false,
                         kind: RunKind::Research,
                         brief: "first".into(),
                         profile: Profile::default(),
@@ -186,6 +188,7 @@ impl RevisionActivities {
         self.0.lock().unwrap().push(request.clone());
         let mut response = PhaseResponse::default();
         match request.phase {
+            Phase::Snapshot => panic!("legacy fixture received incremental snapshot"),
             Phase::Clarify => (),
             Phase::Plan => response.tasks = vec!["look up".into()],
             Phase::Research => {
@@ -245,6 +248,7 @@ async fn correction_during_research_discards_stale_work() -> Result<(), Box<dyn 
                     ResearchWorkflow::run,
                     NewRun {
                         noninteractive: false,
+                        incremental: false,
                         kind: RunKind::Research,
                         brief: "initial".into(),
                         profile: Profile::default(),
@@ -317,6 +321,7 @@ impl InvalidOutputActivities {
         );
         self.0.lock().unwrap().push(step);
         let result = match request.phase {
+            Phase::Snapshot => panic!("legacy fixture received incremental snapshot"),
             Phase::Clarify => Ok(PhaseResponse::default()),
             Phase::Plan => Ok(PhaseResponse {
                 tasks: vec!["bad".into(), "slow".into()],
@@ -400,6 +405,7 @@ async fn invalid_output_becomes_an_explicit_partial_gap() -> Result<(), Box<dyn 
                     ResearchWorkflow::run,
                     NewRun {
                         noninteractive: false,
+                        incremental: false,
                         kind: RunKind::Research,
                         brief: "test".into(),
                         profile: Profile::default(),
@@ -472,6 +478,7 @@ impl AdaptiveActivities {
             .push(format!("{mode}:{:?}:{task}:start", req.phase));
         let mut out = PhaseResponse::default();
         match req.phase {
+            Phase::Snapshot => panic!("legacy fixture received incremental snapshot"),
             Phase::Clarify => (),
             Phase::Plan => {
                 if mode == "review-followup" && req.draft_id.is_some() {
@@ -591,6 +598,7 @@ async fn adaptive_rolling_soft_partial_hard_and_owner_cancel()
             let worker_task = tokio::task::spawn_local(async move { worker.run().await });
             let start = |mode: &str| NewRun {
                 noninteractive: false,
+                incremental: false,
                 kind: RunKind::Research,
                 brief: mode.into(),
                 profile: Profile {
@@ -783,6 +791,7 @@ impl RefinementActivities {
         self.0.lock().unwrap().push(req.clone());
         let mut out = PhaseResponse::default();
         match req.phase {
+            Phase::Snapshot => panic!("legacy fixture received incremental snapshot"),
             Phase::Clarify => (),
             Phase::Plan if req.draft_id.is_none() => out.tasks = vec!["initial".into()],
             Phase::Plan => {
@@ -882,6 +891,7 @@ async fn review_refines_existing_draft_and_conflicts_preserve_all_proposals()
             for mode in ["assemble", "conflict", "edit-conflict"] {
                 let run = NewRun {
                     noninteractive: false,
+                    incremental: false,
                     kind: RunKind::Research,
                     brief: mode.into(),
                     profile: Profile {
@@ -1017,6 +1027,7 @@ impl LargeFeedbackActivities {
         self.0.lock().unwrap().push(request.clone());
         let mut response = PhaseResponse::default();
         match request.phase {
+            Phase::Snapshot => panic!("legacy fixture received incremental snapshot"),
             Phase::Clarify => (),
             Phase::Plan if request.cycle == 1 => response.tasks = vec!["initial task".into()],
             Phase::Plan => (),
@@ -1061,6 +1072,7 @@ async fn oversized_accumulated_feedback_fails_with_compact_confirmed_cleanup()
             let worker_task = tokio::task::spawn_local(async move { worker.run().await });
             let run = NewRun {
                 noninteractive: false,
+                incremental: false,
                 kind: RunKind::Research,
                 brief: "bounded feedback".into(),
                 profile: Profile {
@@ -1133,6 +1145,7 @@ impl ScopedActivities {
             );
         }
         match request.phase {
+            Phase::Snapshot => panic!("legacy fixture received incremental snapshot"),
             Phase::Clarify
                 if request.brief.revision == 1
                     && request.brief.instructions[0] != "over budget"
@@ -1159,6 +1172,7 @@ impl ScopedActivities {
                     depends_on: deps.into_iter().map(str::to_owned).collect(),
                     effort: Effort::Quick,
                     stop_when: "Enough public sources".into(),
+                    requirement_ids: vec![],
                 };
                 response.work_packets = if request.brief.instructions[0] == "budget revision" {
                     vec![packet("a", vec![])]
@@ -1248,6 +1262,7 @@ async fn scoped_clarification_and_dependencies_gate_execution()
                         brief: "compare".into(),
                         profile: Profile::default(),
                         noninteractive: false,
+                        incremental: false,
                     },
                     WorkflowStartOptions::new(&queue, format!("scoped-{}", uuid::Uuid::new_v4()))
                         .build(),
@@ -1310,6 +1325,7 @@ async fn scoped_clarification_and_dependencies_gate_execution()
                         brief: "compare".into(),
                         profile: Profile::default(),
                         noninteractive: true,
+                        incremental: false,
                     },
                     WorkflowStartOptions::new(&queue, scheduled_id.clone()).build(),
                 )
@@ -1336,6 +1352,7 @@ async fn scoped_clarification_and_dependencies_gate_execution()
                         brief: "over budget".into(),
                         profile: Profile::default(),
                         noninteractive: false,
+                        incremental: false,
                     },
                     WorkflowStartOptions::new(&queue, oversized_id.clone()).build(),
                 )
@@ -1366,6 +1383,7 @@ async fn scoped_clarification_and_dependencies_gate_execution()
                         brief: "budget revision".into(),
                         profile: Profile::default(),
                         noninteractive: false,
+                        incremental: false,
                     },
                     WorkflowStartOptions::new(&queue, budget_id.clone()).build(),
                 )
@@ -1415,6 +1433,7 @@ async fn scoped_clarification_and_dependencies_gate_execution()
                         brief: "audit question".into(),
                         profile: Profile::default(),
                         noninteractive: false,
+                        incremental: false,
                     },
                     WorkflowStartOptions::new(&queue, audit_id.clone()).build(),
                 )
@@ -1467,6 +1486,7 @@ async fn scoped_clarification_and_dependencies_gate_execution()
                         brief: "audit question".into(),
                         profile: Profile::default(),
                         noninteractive: true,
+                        incremental: false,
                     },
                     WorkflowStartOptions::new(&queue, scheduled_audit_id.clone()).build(),
                 )
@@ -1483,6 +1503,531 @@ async fn scoped_clarification_and_dependencies_gate_execution()
                     .unwrap()
                     .iter()
                     .any(|r| r.run_id == scheduled_audit_id && r.phase == Phase::Research)
+            );
+            shutdown();
+            task.await??;
+            env.shutdown().await?;
+            Ok(())
+        })
+        .await
+}
+
+#[derive(Clone, Default)]
+struct IncrementalActivities(
+    std::sync::Arc<std::sync::Mutex<Vec<PhaseRequest>>>,
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+);
+#[activities]
+impl IncrementalActivities {
+    #[activity(name = "ResearchActivities::call")]
+    async fn call(
+        self: std::sync::Arc<Self>,
+        _ctx: ActivityContext,
+        request: PhaseRequest,
+    ) -> Result<PhaseResponse, ActivityError> {
+        use agent_core::protocol::{
+            AnswerContract, Effort, Requirement, ReviewAction, SliceState, WorkPacket,
+        };
+        self.0.lock().unwrap().push(request.clone());
+        let mut out = PhaseResponse::default();
+        match request.phase {
+            Phase::Clarify if request.brief.instructions[0] == "planning-timeout" => {
+                use std::sync::atomic::Ordering;
+                self.2.store(true, Ordering::SeqCst);
+                while !self.1.load(Ordering::SeqCst) {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                self.2.store(false, Ordering::SeqCst);
+                return Err(std::io::Error::other("confirmed remote cancellation").into());
+            }
+            Phase::Clarify => out.searches_used = Some(0),
+            Phase::Plan => {
+                out.answer_contract = Some(AnswerContract {
+                    requirements: vec![Requirement {
+                        id: "r1".into(),
+                        question: "What is the answer?".into(),
+                        priority: "core".into(),
+                    }],
+                    constraints: vec![],
+                    unknowns: vec![],
+                });
+                out.work_packets = vec![WorkPacket {
+                    id: "p1".into(),
+                    task: "first".into(),
+                    scope: "sources".into(),
+                    exclusions: vec![],
+                    depends_on: vec![],
+                    effort: Effort::Quick,
+                    stop_when: "enough".into(),
+                    requirement_ids: vec!["r1".into()],
+                }];
+            }
+            Phase::Research if request.slice == 0 => {
+                out.slice_state = Some(SliceState::Continue);
+                out.checkpoint = Some("checkpoint:one".into());
+                out.next_action = Some("check comparison".into());
+            }
+            Phase::Research => {
+                if request.brief.instructions[0] == "cancel" {
+                    use std::sync::atomic::Ordering;
+                    self.2.store(true, Ordering::SeqCst);
+                    while !self.1.load(Ordering::SeqCst) {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                    self.2.store(false, Ordering::SeqCst);
+                    return Err(std::io::Error::other("confirmed remote cancellation").into());
+                }
+                if request.brief.instructions[0] == "fallback" {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+                assert_eq!(request.slice, 1);
+                assert_eq!(request.checkpoint.as_deref(), Some("checkpoint:one"));
+                if request.brief.instructions[0] != "fallback" {
+                    assert!(
+                        request
+                            .feedback
+                            .iter()
+                            .any(|f| f == "check a missing comparison")
+                    );
+                }
+                out.slice_state = Some(SliceState::Complete);
+                out.finding = Some("finding:one".into());
+            }
+            Phase::Snapshot => {
+                out.snapshot_id = Some("provisional".into());
+                out.snapshot_digest = Some("a".repeat(64));
+                out.findings = vec!["finding:partial".into()];
+                if request.brief.instructions[0] == "fallback" {
+                    out.gaps = vec!["Research remains in progress".into()];
+                }
+            }
+            Phase::Finalize if request.fallback => {
+                assert!(request.partial);
+                out.approved = true;
+                out.snapshot_id = request.snapshot_id.clone();
+                out.snapshot_digest = request.snapshot_digest.clone();
+                out.findings = request.findings.clone();
+                out.gaps = request.gaps.clone();
+            }
+            Phase::Finalize => {
+                out.approved = true;
+                out.searches_used = Some(2);
+                out.snapshot_id = Some("sealed".into());
+                out.snapshot_digest = Some("b".repeat(64));
+                out.findings = vec!["finding:one".into()];
+            }
+            Phase::Draft => {
+                out.draft_id = Some(format!("draft-{}", request.snapshot_id.as_deref().unwrap()));
+                out.draft_digest = Some("c".repeat(64));
+            }
+            Phase::Review
+                if request.snapshot_id.as_deref() == Some("provisional")
+                    && request.brief.instructions[0] == "fallback" =>
+            {
+                out.review_action = Some(ReviewAction::Accept);
+                out.approved = true;
+                out.approved_digest = Some("c".repeat(64));
+            }
+            Phase::Review if request.snapshot_id.as_deref() == Some("provisional") => {
+                out.review_action = Some(ReviewAction::Investigate);
+                out.feedback = vec!["check a missing comparison".into()];
+            }
+            Phase::Review => {
+                assert_eq!(request.snapshot_id.as_deref(), Some("sealed"));
+                out.review_action = Some(ReviewAction::Accept);
+                out.approved = true;
+                out.approved_digest = Some("c".repeat(64));
+            }
+            Phase::Publish => {
+                assert_eq!(
+                    request.snapshot_id.as_deref(),
+                    Some(if request.brief.instructions[0] == "fallback" {
+                        "provisional"
+                    } else {
+                        "sealed"
+                    })
+                );
+                out.artifact_id = Some("report".into());
+                out.approved_digest = Some("c".repeat(64));
+            }
+            Phase::Cancel => {
+                use std::sync::atomic::Ordering;
+                self.1.store(true, Ordering::SeqCst);
+                while self.2.load(Ordering::SeqCst) {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                out.approved = true;
+            }
+            _ => return Err(std::io::Error::other("unexpected incremental phase").into()),
+        }
+        Ok(out)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI; run with TEMPORAL_CLI set"]
+async fn incremental_slice_checkpoint_and_sealed_review() -> Result<(), Box<dyn std::error::Error>>
+{
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let env = WorkflowEnvironment::start_local(
+                LocalWorkflowEnvironmentOptions::builder()
+                    .server_executable(EphemeralExe::ExistingPath(std::env::var("TEMPORAL_CLI")?))
+                    .startup_timeout(Duration::from_secs(30))
+                    .build(),
+            )
+            .await?;
+            let client = env.client().clone();
+            let runtime = Runtime::from_current_tokio(Default::default())?;
+            let queue = format!("incremental-{}", uuid::Uuid::new_v4());
+            let activities = IncrementalActivities::default();
+            let records = activities.0.clone();
+            let options = WorkerOptions::new(&queue)
+                .register_workflow::<ResearchWorkflow>()?
+                .register_activities(activities)
+                .build();
+            let mut worker = Worker::new(&runtime, client.clone(), options)?;
+            let shutdown = worker.shutdown_handle();
+            let task = tokio::task::spawn_local(async move { worker.run().await });
+            let handle = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    NewRun {
+                        kind: RunKind::Research,
+                        brief: "test".into(),
+                        profile: Profile::default(),
+                        noninteractive: false,
+                        incremental: true,
+                    },
+                    WorkflowStartOptions::new(&queue, format!("test-{}", uuid::Uuid::new_v4()))
+                        .build(),
+                )
+                .await?;
+            let result = tokio::time::timeout(
+                Duration::from_secs(30),
+                handle.get_result(Default::default()),
+            )
+            .await??;
+            assert_eq!(result.status, "completed");
+            let requests = records.lock().unwrap().clone();
+            let phase_order: Vec<_> = requests.iter().map(|r| r.phase).collect();
+            assert_eq!(
+                phase_order,
+                vec![
+                    Phase::Clarify,
+                    Phase::Plan,
+                    Phase::Research,
+                    Phase::Snapshot,
+                    Phase::Draft,
+                    Phase::Review,
+                    Phase::Research,
+                    Phase::Finalize,
+                    Phase::Draft,
+                    Phase::Review,
+                    Phase::Publish
+                ]
+            );
+            shutdown();
+            task.await??;
+            env.shutdown().await?;
+            Ok(())
+        })
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI; run with TEMPORAL_CLI set"]
+async fn incremental_fallback_seals_only_previously_reviewed_partial_snapshot()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let env = WorkflowEnvironment::start_local(
+                LocalWorkflowEnvironmentOptions::builder()
+                    .server_executable(EphemeralExe::ExistingPath(std::env::var("TEMPORAL_CLI")?))
+                    .startup_timeout(Duration::from_secs(30))
+                    .build(),
+            )
+            .await?;
+            let client = env.client().clone();
+            let runtime = Runtime::from_current_tokio(Default::default())?;
+            let queue = format!("fallback-{}", uuid::Uuid::new_v4());
+            let activities = IncrementalActivities::default();
+            let records = activities.0.clone();
+            let options = WorkerOptions::new(&queue)
+                .register_workflow::<ResearchWorkflow>()?
+                .register_activities(activities)
+                .build();
+            let mut worker = Worker::new(&runtime, client.clone(), options)?;
+            let shutdown = worker.shutdown_handle();
+            let task = tokio::task::spawn_local(async move { worker.run().await });
+            let handle = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    NewRun {
+                        kind: RunKind::Research,
+                        brief: "fallback".into(),
+                        profile: Profile {
+                            budget_seconds: 60,
+                            fanout: 1,
+                            review_cycles: 1,
+                        },
+                        noninteractive: false,
+                        incremental: true,
+                    },
+                    WorkflowStartOptions::new(&queue, format!("test-{}", uuid::Uuid::new_v4()))
+                        .build(),
+                )
+                .await?;
+            let result = tokio::time::timeout(
+                Duration::from_secs(20),
+                handle.get_result(Default::default()),
+            )
+            .await??;
+            assert_eq!(result.status, "completed");
+            assert!(result.partial);
+            assert_eq!(result.gaps, vec!["Research remains in progress"]);
+            let requests = records.lock().unwrap().clone();
+            assert!(requests.iter().any(|r| r.phase == Phase::Finalize
+                && r.fallback
+                && r.snapshot_id.as_deref() == Some("provisional")));
+            assert!(
+                requests.iter().any(|r| r.phase == Phase::Publish
+                    && r.snapshot_id.as_deref() == Some("provisional"))
+            );
+            shutdown();
+            task.await??;
+            env.shutdown().await?;
+            Ok(())
+        })
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI; run with TEMPORAL_CLI set"]
+async fn incremental_owner_cancel_waits_for_remote_terminal()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            use std::sync::atomic::Ordering;
+            let env = WorkflowEnvironment::start_local(
+                LocalWorkflowEnvironmentOptions::builder()
+                    .server_executable(EphemeralExe::ExistingPath(std::env::var("TEMPORAL_CLI")?))
+                    .startup_timeout(Duration::from_secs(30))
+                    .build(),
+            )
+            .await?;
+            let client = env.client().clone();
+            let runtime = Runtime::from_current_tokio(Default::default())?;
+            let queue = format!("cancel-incremental-{}", uuid::Uuid::new_v4());
+            let activities = IncrementalActivities::default();
+            let records = activities.0.clone();
+            let remote_active = activities.2.clone();
+            let options = WorkerOptions::new(&queue)
+                .register_workflow::<ResearchWorkflow>()?
+                .register_activities(activities)
+                .build();
+            let mut worker = Worker::new(&runtime, client.clone(), options)?;
+            let shutdown = worker.shutdown_handle();
+            let task = tokio::task::spawn_local(async move { worker.run().await });
+            let handle = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    NewRun {
+                        kind: RunKind::Research,
+                        brief: "cancel".into(),
+                        profile: Profile::default(),
+                        noninteractive: false,
+                        incremental: true,
+                    },
+                    WorkflowStartOptions::new(&queue, format!("test-{}", uuid::Uuid::new_v4()))
+                        .build(),
+                )
+                .await?;
+            tokio::time::timeout(Duration::from_secs(20), async {
+                while !remote_active.load(Ordering::SeqCst) {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await?;
+            handle
+                .signal(
+                    ResearchWorkflow::cancel,
+                    (),
+                    WorkflowSignalOptions::default(),
+                )
+                .await?;
+            let result = tokio::time::timeout(
+                Duration::from_secs(20),
+                handle.get_result(Default::default()),
+            )
+            .await??;
+            assert_eq!(result.status, "cancelled");
+            assert!(!remote_active.load(Ordering::SeqCst));
+            let requests = records.lock().unwrap().clone();
+            assert!(requests.iter().any(|r| r.phase == Phase::Cancel));
+            assert!(!requests.iter().any(|r| r.phase == Phase::Publish));
+            shutdown();
+            task.await??;
+            env.shutdown().await?;
+            Ok(())
+        })
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI; run with TEMPORAL_CLI set"]
+async fn incremental_paused_run_replays_after_worker_restart()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let env = WorkflowEnvironment::start_local(
+                LocalWorkflowEnvironmentOptions::builder()
+                    .server_executable(EphemeralExe::ExistingPath(std::env::var("TEMPORAL_CLI")?))
+                    .startup_timeout(Duration::from_secs(30))
+                    .build(),
+            )
+            .await?;
+            let client = env.client().clone();
+            let runtime = Runtime::from_current_tokio(Default::default())?;
+            let queue = format!("restart-incremental-{}", uuid::Uuid::new_v4());
+            let activities = IncrementalActivities::default();
+            let records = activities.0.clone();
+            let handle = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    NewRun {
+                        kind: RunKind::Research,
+                        brief: "restart".into(),
+                        profile: Profile::default(),
+                        noninteractive: false,
+                        incremental: true,
+                    },
+                    WorkflowStartOptions::new(&queue, format!("test-{}", uuid::Uuid::new_v4()))
+                        .build(),
+                )
+                .await?;
+            handle
+                .signal(
+                    ResearchWorkflow::pause,
+                    (),
+                    WorkflowSignalOptions::default(),
+                )
+                .await?;
+            let options = || {
+                WorkerOptions::new(&queue)
+                    .register_workflow::<ResearchWorkflow>()
+                    .unwrap()
+                    .register_activities(activities.clone())
+                    .build()
+            };
+            let mut worker = Worker::new(&runtime, client.clone(), options())?;
+            let shutdown = worker.shutdown_handle();
+            let task = tokio::task::spawn_local(async move { worker.run().await });
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let (_, paused, _) = handle
+                .query(
+                    ResearchWorkflow::status,
+                    (),
+                    WorkflowQueryOptions::default(),
+                )
+                .await?;
+            assert!(paused);
+            assert!(
+                !records
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r.phase == Phase::Clarify)
+            );
+            shutdown();
+            task.await??;
+            let mut worker = Worker::new(&runtime, client.clone(), options())?;
+            let shutdown = worker.shutdown_handle();
+            let task = tokio::task::spawn_local(async move { worker.run().await });
+            handle
+                .signal(
+                    ResearchWorkflow::resume,
+                    (),
+                    WorkflowSignalOptions::default(),
+                )
+                .await?;
+            let result = tokio::time::timeout(
+                Duration::from_secs(20),
+                handle.get_result(Default::default()),
+            )
+            .await??;
+            assert_eq!(result.status, "completed");
+            assert_eq!(
+                records
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|r| r.phase == Phase::Clarify)
+                    .count(),
+                1
+            );
+            shutdown();
+            task.await??;
+            env.shutdown().await?;
+            Ok(())
+        })
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI and 120 seconds for the planning deadline"]
+async fn incremental_planning_timeout_confirms_cleanup() -> Result<(), Box<dyn std::error::Error>> {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            use std::sync::atomic::Ordering;
+            let env = WorkflowEnvironment::start_local(
+                LocalWorkflowEnvironmentOptions::builder()
+                    .server_executable(EphemeralExe::ExistingPath(std::env::var("TEMPORAL_CLI")?))
+                    .startup_timeout(Duration::from_secs(30))
+                    .build(),
+            )
+            .await?;
+            let client = env.client().clone();
+            let runtime = Runtime::from_current_tokio(Default::default())?;
+            let queue = format!("planning-timeout-{}", uuid::Uuid::new_v4());
+            let activities = IncrementalActivities::default();
+            let records = activities.0.clone();
+            let remote_active = activities.2.clone();
+            let options = WorkerOptions::new(&queue)
+                .register_workflow::<ResearchWorkflow>()?
+                .register_activities(activities)
+                .build();
+            let mut worker = Worker::new(&runtime, client.clone(), options)?;
+            let shutdown = worker.shutdown_handle();
+            let task = tokio::task::spawn_local(async move { worker.run().await });
+            let handle = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    NewRun {
+                        kind: RunKind::Research,
+                        brief: "planning-timeout".into(),
+                        profile: Profile::default(),
+                        noninteractive: false,
+                        incremental: true,
+                    },
+                    WorkflowStartOptions::new(&queue, format!("test-{}", uuid::Uuid::new_v4()))
+                        .build(),
+                )
+                .await?;
+            let result = tokio::time::timeout(
+                Duration::from_secs(150),
+                handle.get_result(Default::default()),
+            )
+            .await??;
+            assert_eq!(result.status, "planning_budget_exhausted");
+            assert!(!remote_active.load(Ordering::SeqCst));
+            let requests = records.lock().unwrap().clone();
+            assert!(requests.iter().any(|r| r.phase == Phase::Cancel));
+            assert!(
+                !requests
+                    .iter()
+                    .any(|r| r.phase == Phase::Plan || r.phase == Phase::Publish)
             );
             shutdown();
             task.await??;

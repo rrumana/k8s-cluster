@@ -258,6 +258,95 @@ def scope_lifecycle_cases(stack):
     print('PASS: owner cancellation terminates the held auditor before releasing its permit; no investigator or duplicate audit', flush=True)
 
 
+def incremental_case(stack):
+    status, body = request(stack, '/runs', 'POST', {
+        'kind':'research', 'brief':'E2E_INCREMENTAL: explain the narrow fixture question.',
+        'profile':{'fanout':2,'budget_seconds':300,'review_cycles':2}, 'incremental':True,
+    }, key=str(uuid.uuid4()))
+    assert status == 201, (status, body)
+    run_id = body['id']
+    final = wait_for('incremental publication', lambda: (s if (s := run_state(stack, run_id))['status'] in ('completed','failed') else None), seconds=180)
+    assert final['status'] == 'completed', final
+    assert final.get('artifact_id'), final
+    assert db_value(stack, f"SELECT count(*) FROM research_snapshot_seals WHERE run_id='{run_id}'") == '1'
+    assert db_value(stack, f"SELECT count(*) FROM agent_operations WHERE run_id='{run_id}' AND status NOT IN ('completed','cancelled','failed')") == '0'
+
+    status, body = request(stack, '/runs', 'POST', {
+        'kind':'research', 'brief':'E2E_TYPED_REVIEW: resolve a missing fixture comparison.',
+        'profile':{'fanout':1,'budget_seconds':300,'review_cycles':2}, 'incremental':True,
+    }, key=str(uuid.uuid4()))
+    assert status == 201, (status, body)
+    review_run = str(uuid.UUID(body['id']))
+    final = wait_for('typed review convergence', lambda: (s if (s := run_state(stack, review_run))['status'] in ('completed','failed') else None), seconds=180)
+    assert final['status'] == 'completed', final
+    assert db_value(stack, f"SELECT count(*) FROM research_phase_receipts WHERE run_id='{review_run}' AND request->>'phase'='review' AND response->>'review_action'='investigate'") == '1'
+    assert db_value(stack, f"SELECT count(*) FROM research_phase_receipts WHERE run_id='{review_run}' AND request->>'phase'='review' AND response->>'review_action'='accept'") == '1'
+    assert db_value(stack, f"SELECT count(*) FROM research_phase_receipts WHERE run_id='{review_run}' AND request->>'phase'='plan' AND request->>'cycle'='2' AND request->>'review_action'='investigate'") == '1'
+    events = [e for e in control(stack)['events'] if e['run_id'] == run_id]
+    assert any(e['phase'] == 'research' and e['agent'] == 'fixture-incremental-research' for e in events), events
+    assert not any(e['phase'] == 'plan_audit' for e in events), events
+
+    # The actor JWT is signed only with the private key of this isolated stack.
+    # Unlike DB-seeded fixtures, this sends the passage and checkpoint through the
+    # real authenticated MCP gateway before allowing the first slice to finish.
+    status, body = request(stack, '/runs', 'POST', {
+        'kind':'research', 'brief':'E2E_CHECKPOINT_DAG: compare the fixture evidence.',
+        'profile':{'fanout':2,'budget_seconds':300,'review_cycles':2}, 'incremental':True,
+    }, key=str(uuid.uuid4()))
+    assert status == 201, (status, body)
+    run_id = str(uuid.UUID(body['id']))
+    def capture_checkpoint(slice_no):
+        session = wait_for('held incremental session', lambda: db_value(stack, f"SELECT o.session_id FROM agent_operations o JOIN research_packet_operations p ON p.operation_id=o.id WHERE p.run_id='{run_id}' AND p.packet_id='base' AND p.slice={slice_no} AND o.session_id IS NOT NULL AND o.status IN ('submitted','running')") or None)
+        wait_for('held checkpoint task', lambda: control(stack).get('held_checkpoint', 0) > 0)
+        session = str(uuid.UUID(session))
+        import base64
+        def b64(data): return base64.urlsafe_b64encode(data).rstrip(b'=').decode()
+        now = int(time.time())
+        header = b64(json.dumps({'alg':'RS256','kid':'local-fixture','typ':'JWT'},separators=(',',':')).encode())
+        claims = {'iss':stack.env['RETRIEVAL_JWT_ISSUER'],'aud':stack.env['RETRIEVAL_JWT_AUDIENCE'],'sub':f'actor/local-fixture/session-{session}','iat':now,'nbf':now-1,'exp':now+600,'actor.ate.dev':{'atespace':'local-fixture','actorName':f'session-{session}','actorUID':'fixture-actor-'+session}}
+        signing = (header+'.'+b64(json.dumps(claims,separators=(',',':')).encode())).encode()
+        signature = subprocess.run(['openssl','dgst','-sha256','-sign',str(stack.work/'oidc.key')],input=signing,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True).stdout
+        token = signing.decode()+'.'+b64(signature)
+        def mcp(payload, mcp_session=None):
+            headers = {'Authorization':'Bearer '+token,'Content-Type':'application/json'}
+            if mcp_session: headers['Mcp-Session-Id'] = mcp_session
+            req = urllib.request.Request(f'http://127.0.0.1:{stack.ports["research"]}/mcp', data=json.dumps(payload).encode(), headers=headers, method='POST')
+            with urllib.request.urlopen(req, timeout=15) as result:
+                return json.loads(result.read()), result.headers.get('mcp-session-id')
+        _, mcp_session = mcp({'jsonrpc':'2.0','id':1,'method':'initialize','params':{}})
+        assert mcp_session
+        result, _ = mcp({'jsonrpc':'2.0','id':2,'method':'tools/call','params':{'name':'read_document','arguments':{'document_id':'fixture'}}}, mcp_session)
+        assert result['result']['isError'] is False, result
+        checkpoint_id = str(uuid.uuid4())
+        result, _ = mcp({'jsonrpc':'2.0','id':3,'method':'tools/call','params':{'name':'research_checkpoint','arguments':{'checkpoint_id':checkpoint_id,'claims':[{'id':'c1','statement':'Fixture fact','supports':[{'passage_id':'pass_1','quote':'Fixture fact'}]}]}}}, mcp_session)
+        assert result['result']['isError'] is False, result
+        assert db_value(stack, f"SELECT count(*) FROM research_checkpoints WHERE id='{checkpoint_id}'") == '1'
+        control(stack, '/control/checkpoint-release', 'POST')
+        return checkpoint_id
+    checkpoint_id = capture_checkpoint(0)
+    second_checkpoint_id = capture_checkpoint(1)
+    final = wait_for('checkpoint incremental publication', lambda: (s if (s := run_state(stack, run_id))['status'] in ('completed','failed') else None), seconds=180)
+    assert final['status'] == 'completed', final
+    assert db_value(stack, f"SELECT count(*) FROM research_snapshots WHERE run_id='{run_id}' AND content->'checkpoints' ? '{checkpoint_id}' AND content->'checkpoints' ? '{second_checkpoint_id}'") != '0'
+    events = [e for e in control(stack)['events'] if e['run_id'] == run_id]
+    assert any(e['phase']=='research' and e['packet_id']=='dependent' for e in events), events
+    assert sum(e['phase']=='review' for e in events) >= 2, events
+
+    status, body = request(stack, '/runs', 'POST', {
+        'kind':'research', 'brief':'E2E_FALLBACK: retain a partial fixture answer.',
+        'profile':{'fanout':1,'budget_seconds':60,'review_cycles':1}, 'incremental':True,
+    }, key=str(uuid.uuid4()))
+    assert status == 201, (status, body)
+    run_id = str(uuid.UUID(body['id']))
+    checkpoint_id = capture_checkpoint(0)
+    final = wait_for('approved partial fallback', lambda: (s if (s := run_state(stack, run_id))['status'] in ('completed','failed') else None), seconds=90)
+    assert final['status'] == 'completed', final
+    status, artifact = request(stack, '/artifacts/' + final['artifact_id'])
+    assert status == 200 and artifact['partial'] is True and artifact['gaps'], (status, artifact)
+    assert db_value(stack, f"SELECT count(*) FROM research_snapshot_seals s JOIN research_artifacts a ON a.run_id=s.run_id AND a.kind='report' AND a.content->>'snapshot_id'=s.snapshot_id::text WHERE s.run_id='{run_id}'") == '1'
+    assert db_value(stack, f"SELECT count(*) FROM agent_operations WHERE run_id='{run_id}' AND status NOT IN ('completed','cancelled','failed')") == '0'
+
+
 def run(stack):
     scoped_cases(stack)
     # An offline dispatcher must leave the request durable and queued.

@@ -139,6 +139,7 @@ pub async fn admit(
     input.validate()?;
     let new_run = NewRun {
         noninteractive: true,
+        incremental: false,
         kind: RunKind::Research,
         profile: input.profile,
         brief: format!(

@@ -13,6 +13,7 @@ pub enum Phase {
     Clarify,
     Plan,
     Research,
+    Snapshot,
     Draft,
     Edit,
     Assemble,
@@ -55,6 +56,106 @@ pub struct PhaseRequest {
     pub work: Option<WorkPacket>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search_budget_remaining: Option<u16>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub incremental: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fallback: bool,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub slice: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_contract: Option<AnswerContract>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub review_issues: Vec<ReviewIssue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_action: Option<ReviewAction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_action: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AnswerContract {
+    pub requirements: Vec<Requirement>,
+    pub constraints: Vec<Constraint>,
+    pub unknowns: Vec<Unknown>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Requirement {
+    pub id: String,
+    pub question: String,
+    pub priority: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Constraint {
+    pub text: String,
+    pub source_instruction: u64,
+    pub quote: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Unknown {
+    pub id: String,
+    pub description: String,
+    pub blocks: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewIssue {
+    pub id: String,
+    pub kind: ReviewIssueKind,
+    pub severity: ReviewSeverity,
+    pub target: String,
+    pub description: String,
+    pub repair: String,
+    pub acceptance: String,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewIssueKind {
+    UnsupportedClaim,
+    ScopeViolation,
+    DoubleCount,
+    MissingCoreAnswer,
+    CitationMismatch,
+    OptionalImprovement,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewSeverity {
+    Blocking,
+    Advisory,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SliceState {
+    Complete,
+    Continue,
+    NoProgress,
+    Blocked,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewAction {
+    Accept,
+    Investigate,
+    Edit,
+    Unresolved,
 }
 
 /// A bounded evidence-gathering job. Dependencies are packet IDs in this plan;
@@ -69,6 +170,8 @@ pub struct WorkPacket {
     pub depends_on: Vec<String>,
     pub effort: Effort,
     pub stop_when: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requirement_ids: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -120,6 +223,24 @@ pub struct PhaseResponse {
     /// Cumulative searches charged to this run across all revisions and cycles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub searches_used: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slice_state: Option<SliceState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_action: Option<ReviewAction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_contract: Option<AnswerContract>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub review_issues: Vec<ReviewIssue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_action: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ResearchResult {
@@ -137,6 +258,10 @@ pub struct ResearchResult {
 
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+fn is_zero(value: &u16) -> bool {
+    *value == 0
 }
 
 #[cfg(test)]

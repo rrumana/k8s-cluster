@@ -303,6 +303,8 @@ async fn project_result(
         | "clarification_timeout"
         | "timed_out"
         | "review_limit"
+        | "review_unresolved"
+        | "planning_budget_exhausted"
             if run.status == Status::Cancelling =>
         {
             run.apply(Command::ConfirmCancelled)?;
@@ -310,6 +312,8 @@ async fn project_result(
         }
         "timed_out"
         | "review_limit"
+        | "review_unresolved"
+        | "planning_budget_exhausted"
         | "invalid_agent_output"
         | "invalid_activity_response"
         | "evidence_context_limit"
@@ -348,6 +352,10 @@ async fn project_result(
                     "clarification_required"
                 } else if result.status == "clarification_timeout" {
                     "clarification_timeout"
+                } else if result.status == "review_unresolved" {
+                    "review_unresolved"
+                } else if result.status == "planning_budget_exhausted" {
+                    "planning_budget_exhausted"
                 } else {
                     "review_limit"
                 },
@@ -428,6 +436,7 @@ mod tests {
             let id = Uuid::new_v4();
             let mut run = Run::new(NewRun {
                 noninteractive: false,
+                incremental: false,
                 kind: RunKind::Research,
                 brief: "projection fixture".into(),
                 profile: Profile::default(),

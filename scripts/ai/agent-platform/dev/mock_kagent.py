@@ -9,6 +9,7 @@ import hashlib
 import json
 import struct
 import threading
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -100,7 +101,7 @@ class Fixture:
             if path.endswith('/CreateSession'):
                 request_id = text(one(req, 3))
                 ref = one(req, 5)
-                sid = 'session-' + request_id
+                sid = str(uuid.uuid5(uuid.NAMESPACE_OID, request_id))
                 self.sessions[sid] = ref
                 # Session.agent.ref must exactly match the requested resource.
                 session = field(1, sid) + field(14, sid) + field(15, field(1, ref))
@@ -144,6 +145,29 @@ class Fixture:
                         if 'E2E_BOUNDS_RETRY' in payload and not prompt.get('validation_feedback'):
                             packets[0]['task'] = 'x' * 513
                         answer = dict(answer, work_packets=packets)
+                        if prompt.get('prompt_version', 0) >= 6:
+                            if 'E2E_CHECKPOINT_DAG' in payload:
+                                packets = [
+                                    {'id':'base','task':'Gather base evidence','scope':'Evidence for base','exclusions':['Dependent comparison'],'depends_on':[],'effort':'quick','stop_when':'Source captured'},
+                                    {'id':'dependent','task':'Assess dependent evidence','scope':'Compare against base','exclusions':['Duplicating base'],'depends_on':['base'],'effort':'quick','stop_when':'Comparison captured'},
+                                ]
+                                answer['work_packets'] = packets
+                            elif 'E2E_FALLBACK' in payload:
+                                packets = [{'id':'base','task':'Gather base evidence','scope':'Evidence for base','exclusions':['Unfinished comparison'],'depends_on':[],'effort':'quick','stop_when':'Source captured'}]
+                                answer['work_packets'] = packets
+                            answer['answer_contract'] = {'requirements':[{'id':'core_question','question':'What does the fixture evidence show?','priority':'core'}], 'constraints':[], 'unknowns':[]}
+                            answer.update({'questions': [], 'edit_tasks': [], 'rewrite_required': False})
+                            if 'E2E_TYPED_REVIEW' in payload and prompt.get('cycle', 1) > 1:
+                                answer['rewrite_required'] = True
+                            for packet in packets: packet['requirement_ids'] = ['core_question']
+                if prompt.get('prompt_version', 0) >= 6 and prompt.get('phase') == 'research':
+                    answer = {'slice_state':'complete','finding':'Fixture finding with a traceable source.','stop_reason':'The narrow fixture question is answered.','next_action':''}
+                    if any(marker in payload for marker in ('E2E_CHECKPOINT_DAG','E2E_FALLBACK')) and prompt.get('work_packet',{}).get('id') == 'base' and prompt.get('slice') == 0:
+                        answer = {'slice_state':'continue','finding':'','stop_reason':'One sourced claim was saved.','next_action':'Check the remaining comparison.'}
+                if prompt.get('prompt_version', 0) >= 6 and prompt.get('phase') == 'review':
+                    answer.update({'review_action':'accept','review_issues':[]})
+                    if 'E2E_TYPED_REVIEW' in payload and prompt.get('cycle', 1) == 1:
+                        answer.update({'approved':False,'feedback':['Investigate the missing fixture comparison.'],'review_action':'investigate','review_issues':[{'id':'missing-comparison','kind':'missing_core_answer','severity':'blocking','target':'core_question','description':'The comparison lacks evidence.','repair':'Investigate the comparison.','acceptance':'The comparison has a source.'}]})
                 if prompt.get('prompt_version', 0) >= 4 and prompt.get('phase') == 'plan' and not is_plan_reviewer and ('E2E_PLANNER_FAIL' in payload or ('E2E_PLANNER_RETRY' in payload and not prompt.get('validation_feedback'))):
                     answer = None  # Confirmed completed task with zero artifacts.
                 run_id = prompt.get('run_id')
@@ -163,7 +187,7 @@ class Fixture:
                 # Structured fixture metadata only: never store prompt/thought text.
                 self.events.append({'run_id':run_id, 'phase':'plan_audit' if is_plan_reviewer else prompt.get('phase'), 'revision':recursive(prompt.get('brief', {}),'revision'), 'agent':agent, 'packet_id':work.get('id'), 'depends_on':work.get('depends_on', []), 'prerequisite_findings':len(prompt.get('findings', [])), 'owner_clarifications':len(prompt.get('owner_clarifications', [])), 'search_limit':prompt.get('search_limit'), 'planner_retry':bool(prompt.get('validation_feedback')), 'has_artifact':answer is not None, 'scope_feedback_received':SCOPE_FEEDBACK in json.dumps(prompt.get('validation_feedback', {})), 'audit_approved':answer.get('approved') if is_plan_reviewer else None, 'audit_questions':len(answer.get('questions', [])) if is_plan_reviewer else 0, 'prompt_version':prompt.get('prompt_version')})
                 task_id = 'task-' + msgid
-                self.tasks[task_id] = {'session': sid, 'answer': answer, 'held': 'cancel' if 'E2E_CANCEL' in payload and prompt.get('phase') != 'clarify' else ('review' if 'E2E_HOLD' in payload and 'review' in agent and not is_plan_reviewer else ''), 'agent': agent, 'cancelled': False, 'message_id': msgid}
+                self.tasks[task_id] = {'session': sid, 'answer': answer, 'held': 'checkpoint' if prompt.get('phase') == 'research' and any(marker in payload for marker in ('E2E_CHECKPOINT_DAG','E2E_FALLBACK')) and prompt.get('work_packet',{}).get('id') == 'base' else ('cancel' if 'E2E_CANCEL' in payload and prompt.get('phase') != 'clarify' else ('review' if 'E2E_HOLD' in payload and 'review' in agent and not is_plan_reviewer else '')), 'agent': agent, 'cancelled': False, 'message_id': msgid}
                 if is_plan_reviewer and ('E2E_AUDIT_AMBIGUOUS' in payload or 'E2E_AUDIT_HOLD' in payload):
                     self.tasks[task_id]['held'] = 'audit'
                 if is_plan_reviewer and 'E2E_AUDIT_AMBIGUOUS' in payload and msgid not in self.dropped_audits:
@@ -182,7 +206,7 @@ class Fixture:
 
     def task(self, task_id):
         t = self.tasks[task_id]
-        state = 5 if t['cancelled'] else (2 if t['held'] in ('cancel', 'audit') or (t['held'] == 'review' and not self.release) else 3)
+        state = 5 if t['cancelled'] else (2 if t['held'] in ('cancel', 'audit', 'checkpoint') or (t['held'] == 'review' and not self.release) else 3)
         status = field(1, state)
         artifact = field(4, field(1, 'fixture-result') + field(4, field(1, json.dumps(t['answer'])))) if t['answer'] is not None else b''
         message = field(1, t['message_id']) + field(2, t['session'])
@@ -197,10 +221,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/healthz': self.send(200, b'ok', 'text/plain'); return
         if self.path == '/control':
-            with fixture.lock: data = json.dumps({'calls': fixture.calls, 'events':fixture.events, 'lost_audit_replies':len(fixture.dropped_audits), 'tasks': len(fixture.tasks), 'held_review': sum(t['held'] == 'review' for t in fixture.tasks.values()), 'held_cancel': sum(t['held'] == 'cancel' for t in fixture.tasks.values()), 'cancelled': sum(t['cancelled'] for t in fixture.tasks.values())}).encode()
+            with fixture.lock: data = json.dumps({'calls': fixture.calls, 'events':fixture.events, 'lost_audit_replies':len(fixture.dropped_audits), 'tasks': len(fixture.tasks), 'held_review': sum(t['held'] == 'review' for t in fixture.tasks.values()), 'held_checkpoint': sum(t['held'] == 'checkpoint' for t in fixture.tasks.values()), 'held_cancel': sum(t['held'] == 'cancel' for t in fixture.tasks.values()), 'cancelled': sum(t['cancelled'] for t in fixture.tasks.values())}).encode()
             self.send(200, data, 'application/json'); return
         self.send(404, b'', 'text/plain')
     def do_POST(self):
+        if self.path == '/mcp':
+            request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            passage = {'passage_id':'pass_1','document_id':'doc_1','source_url':'https://example.org/fixture','content_sha256':'a'*64,'start':0,'end':12,'total_chars':12,'untrusted_source_text':'Fixture fact'}
+            body = {'jsonrpc':'2.0','id':request.get('id'),'result':{'isError':False,'content':[{'type':'text','text':json.dumps(passage)}]}}
+            self.send(200, json.dumps(body).encode(), 'application/json'); return
+        if self.path == '/control/checkpoint-release':
+            with fixture.lock:
+                for task in fixture.tasks.values():
+                    if task['held'] == 'checkpoint': task['held'] = ''
+            self.send(204, b'', 'text/plain'); return
         if self.path == '/control/audit-release':
             with fixture.lock:
                 for task in fixture.tasks.values():

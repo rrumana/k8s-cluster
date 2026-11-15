@@ -73,10 +73,15 @@ class Stack:
             'KAGENT_PLAN_REVIEW_AGENT': 'fixture-plan-review',
             'KAGENT_RESEARCH_AGENT': 'fixture-research',
             'KAGENT_SCOPED_RESEARCH_AGENT': 'fixture-scoped-research',
+            'KAGENT_INCREMENTAL_RESEARCH_AGENT': 'fixture-incremental-research',
+            'KAGENT_INCREMENTAL_DRAFT_AGENT': 'fixture-incremental-draft',
+            'KAGENT_INCREMENTAL_REVIEW_AGENT': 'fixture-incremental-review',
+            'KAGENT_INCREMENTAL_EDIT_AGENT': 'fixture-incremental-edit',
             'RETRIEVAL_JWT_ISSUER': f'https://127.0.0.1:{self.ports["oidc"]}',
             'RETRIEVAL_JWT_AUDIENCE': 'local-public-retrieval',
             'RETRIEVAL_CA_PATH': str(self.work / 'ca.crt'),
             'RETRIEVAL_ATESPACE': 'local-fixture',
+            'RETRIEVAL_TEST_UPSTREAM_URL': f'http://127.0.0.1:{self.ports["kagent"]}/mcp',
             'KAGENT_DRAFT_AGENT': 'fixture-draft',
             'KAGENT_REVIEW_AGENT': 'fixture-review',
             'TEST_MODE': 'true',
@@ -180,7 +185,7 @@ class Stack:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--case', choices=['all','planner-retry','scope-audit','scope-lifecycle'], default='all', help='Run the full suite or only bounded planner recovery')
+    parser.add_argument('--case', choices=['all','planner-retry','scope-audit','scope-lifecycle','incremental'], default='all', help='Run the full suite or a focused case')
     parser.add_argument('--keep', action='store_true', help='keep the isolated stack running after tests until Ctrl-C')
     args = parser.parse_args()
     stack = Stack(); success = False
@@ -195,6 +200,7 @@ def main():
             if args.case == 'planner-retry': module.planner_retry_cases(stack)
             elif args.case == 'scope-audit': module.scope_audit_cases(stack)
             elif args.case == 'scope-lifecycle': module.scope_lifecycle_cases(stack)
+            elif args.case == 'incremental': module.incremental_case(stack)
             else: module.run(stack)
         finally:
             signal.alarm(0)

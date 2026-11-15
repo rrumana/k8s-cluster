@@ -32,7 +32,7 @@ class Upstream(BaseHTTPRequestHandler):
     def do_POST(self):
         global active, max_active
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        received.append((self.path, self.headers["Authorization"], body, self.headers.get("X-Kagent-Thinking-Budget")))
+        received.append((self.path, self.headers["Authorization"], body, self.headers.get("X-Kagent-Thinking-Budget"), self.headers.get("X-Kagent-Work-Class")))
         with active_lock:
             active += 1
             max_active = max(max_active, active)
@@ -199,6 +199,86 @@ class Tests(unittest.TestCase):
             for _ in range(proxy.MAX_INFLIGHT):
                 proxy.release_model()
 
+    def test_research_cap_does_not_block_control_behind_waiting_research(self):
+        global upstream_gate
+        previous = proxy.MAX_RESEARCH
+        proxy.MAX_RESEARCH = 1
+        upstream_gate = threading.Event()
+        count = len(received)
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+                first = pool.submit(self.request, headers={'X-Kagent-Work-Class': 'research'})
+                deadline = time.monotonic() + 3
+                while len(received) < count + 1 and time.monotonic() < deadline: time.sleep(.01)
+                self.assertEqual(len(received), count + 1)
+                second = pool.submit(self.request, headers={'X-Kagent-Work-Class': 'research'})
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    with proxy.QUEUE_LOCK:
+                        if proxy.QUEUE: break
+                    time.sleep(.01)
+                control = pool.submit(self.request)
+                deadline = time.monotonic() + 3
+                while len(received) < count + 2 and time.monotonic() < deadline: time.sleep(.01)
+                self.assertEqual(len(received), count + 2)
+                self.assertIsNone(received[-1][4])
+                self.assertIsNone(received[-2][4])
+                self.assertFalse(second.done())
+                upstream_gate.set()
+                self.assertEqual([first.result()[0], second.result()[0], control.result()[0]], [200, 200, 200])
+            self.assertEqual(proxy.RESEARCH_ACTIVE, 0)
+        finally:
+            upstream_gate.set()
+            upstream_gate = None
+            proxy.MAX_RESEARCH = previous
+
+    def test_work_class_is_authenticated_strict_and_not_duplicated(self):
+        count = len(received)
+        self.assertEqual(self.request(key='invalid', headers={'X-Kagent-Work-Class': 'bad'})[0], 401)
+        for value in ('control', '', 'Research', 'research, research'):
+            self.assertEqual(self.request(headers={'X-Kagent-Work-Class': value})[0], 400)
+        conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
+        body = json.dumps({'model': proxy.MODEL, 'messages': []})
+        conn.putrequest('POST', '/v1/chat/completions')
+        conn.putheader('Authorization', 'Bearer synthetic-agent-key')
+        conn.putheader('Content-Length', str(len(body)))
+        conn.putheader('X-Kagent-Work-Class', 'research')
+        conn.putheader('X-Kagent-Work-Class', 'research')
+        conn.endheaders(body.encode())
+        response = conn.getresponse()
+        self.assertEqual(response.status, 400)
+        response.read(); conn.close()
+        self.assertEqual(len(received), count)
+
+    def test_full_research_queue_still_admits_two_control_requests(self):
+        global upstream_gate
+        upstream_gate = threading.Event()
+        count = len(received)
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=30) as pool:
+                active_research = [pool.submit(self.request, headers={'X-Kagent-Work-Class': 'research'}) for _ in range(14)]
+                deadline = time.monotonic() + 3
+                while len(received) < count + 14 and time.monotonic() < deadline: time.sleep(.01)
+                self.assertEqual(len(received), count + 14)
+                queued_research = [pool.submit(self.request, headers={'X-Kagent-Work-Class': 'research'}) for _ in range(14)]
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    with proxy.QUEUE_LOCK:
+                        if len(proxy.QUEUE) == 14: break
+                    time.sleep(.01)
+                with proxy.QUEUE_LOCK: self.assertEqual(len(proxy.QUEUE), 14)
+                control = [pool.submit(self.request) for _ in range(2)]
+                deadline = time.monotonic() + 3
+                while len(received) < count + 16 and time.monotonic() < deadline: time.sleep(.01)
+                self.assertEqual(len(received), count + 16)
+                self.assertTrue(all(not f.done() for f in queued_research))
+                upstream_gate.set()
+                self.assertTrue(all(f.result()[0] == 200 for f in active_research + queued_research + control))
+            self.assertEqual(proxy.RESEARCH_ACTIVE, 0)
+        finally:
+            upstream_gate.set()
+            upstream_gate = None
+
     def test_nineteen_requests_queue_without_exceeding_sixteen_upstream(self):
         global upstream_gate, max_active
         upstream_gate = threading.Event()
@@ -250,13 +330,16 @@ class Tests(unittest.TestCase):
     def test_stream_and_cancellation(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
         conn.request("POST", "/v1/chat/completions", json.dumps({"model": proxy.MODEL, "messages": [], "stream": True}),
-                     {"Authorization": "Bearer synthetic-agent-key", "Content-Type": "application/json"})
+                     {"Authorization": "Bearer synthetic-agent-key", "Content-Type": "application/json", "X-Kagent-Work-Class": "research"})
         res = conn.getresponse()
         self.assertEqual(res.status, 200)
         self.assertEqual(res.read1(100), b'data: {"fixture":true}\n\n')
         res.close()
         conn.close()
         self.assertTrue(cancelled.wait(3), "downstream cancellation did not close upstream")
+        deadline = time.monotonic() + 3
+        while proxy.RESEARCH_ACTIVE and time.monotonic() < deadline: time.sleep(.01)
+        self.assertEqual(proxy.RESEARCH_ACTIVE, 0)
 
 
 if __name__ == "__main__":

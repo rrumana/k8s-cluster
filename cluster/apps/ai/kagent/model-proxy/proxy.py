@@ -19,6 +19,8 @@ CLIENT_KEY = os.environ["AGENT_API_KEY"]
 MASTER_KEY = os.environ["GATEWAY_MASTER_KEY"]
 MAX_INFLIGHT = 16
 MODEL_SLOTS = threading.BoundedSemaphore(MAX_INFLIGHT)
+MAX_RESEARCH = 14
+RESEARCH_ACTIVE = 0
 MAX_WAITERS = 14
 MAX_QUEUE_WAIT_SECONDS = 300
 MAX_UPSTREAM_SECONDS = 3600
@@ -29,20 +31,28 @@ DEFAULT_OUTPUT = 65536
 MAX_OUTPUT = 131072
 
 
-def admit_model(connection, server):
+def admit_model(connection, server, work_class='control'):
     """FIFO bounded admission; disconnected queued callers never dispatch."""
+    global RESEARCH_ACTIVE
     poller = select.poll()
     poller.register(connection.fileno(), select.POLLHUP | select.POLLERR | getattr(select, 'POLLRDHUP', 0))
     with QUEUE_LOCK:
         if server.draining.is_set():
             return 'draining'
-        if not QUEUE and MODEL_SLOTS.acquire(blocking=False):
+        eligible = lambda kind: kind != 'research' or RESEARCH_ACTIVE < MAX_RESEARCH
+        if not QUEUE and eligible(work_class) and MODEL_SLOTS.acquire(blocking=False):
+            if work_class == 'research': RESEARCH_ACTIVE += 1
             server.active[connection] = None
             return 'admitted'
         if len(QUEUE) >= MAX_WAITERS:
+            # A full queue of ineligible research must not strand reserved control slots.
+            if work_class == 'control' and not any(eligible(kind) for _, kind in QUEUE) and MODEL_SLOTS.acquire(blocking=False):
+                server.active[connection] = None
+                return 'admitted'
             return 'full'
         ticket = object()
-        QUEUE.append(ticket)
+        entry = (ticket, work_class)
+        QUEUE.append(entry)
         deadline = time.monotonic() + MAX_QUEUE_WAIT_SECONDS
         try:
             while True:
@@ -50,8 +60,10 @@ def admit_model(connection, server):
                     return 'draining'
                 if poller.poll(0):
                     return 'disconnected'
-                if QUEUE[0] is ticket and MODEL_SLOTS.acquire(blocking=False):
-                    QUEUE.popleft()
+                first = next((item for item in QUEUE if eligible(item[1])), None)
+                if first is entry and MODEL_SLOTS.acquire(blocking=False):
+                    QUEUE.remove(entry)
+                    if work_class == 'research': RESEARCH_ACTIVE += 1
                     server.active[connection] = None
                     QUEUE_LOCK.notify_all()
                     return 'admitted'
@@ -60,13 +72,15 @@ def admit_model(connection, server):
                     return 'timeout'
                 QUEUE_LOCK.wait(min(remaining, 0.25))
         finally:
-            if ticket in QUEUE:
-                QUEUE.remove(ticket)
+            if entry in QUEUE:
+                QUEUE.remove(entry)
                 QUEUE_LOCK.notify_all()
 
 
-def release_model(server=None, connection=None):
+def release_model(server=None, connection=None, work_class='control'):
+    global RESEARCH_ACTIVE
     with QUEUE_LOCK:
+        if work_class == 'research': RESEARCH_ACTIVE -= 1
         MODEL_SLOTS.release()
         if server is not None:
             server.active.pop(connection, None)
@@ -220,7 +234,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(401, {"error": "unauthorized"})
         if self.path != "/v1/chat/completions":
             return self.reply(404, {"error": "unknown endpoint"})
-        admission = admit_model(self.connection, self.server)
+        values = self.headers.get_all("X-Kagent-Work-Class", [])
+        if len(values) > 1 or (values and values[0] != 'research'):
+            return self.reply(400, {"error": "invalid work class"})
+        work_class = values[0] if values else 'control'
+        admission = admit_model(self.connection, self.server, work_class)
         if admission == 'disconnected':
             return
         if admission != 'admitted':
@@ -230,7 +248,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.forward()
         finally:
-            release_model(self.server, self.connection)
+            release_model(self.server, self.connection, work_class)
 
     def forward(self):
         try:

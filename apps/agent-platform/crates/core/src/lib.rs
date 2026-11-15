@@ -50,6 +50,8 @@ pub struct NewRun {
     pub profile: Profile,
     #[serde(default, skip_serializing_if = "not_enabled")]
     pub noninteractive: bool,
+    #[serde(default, skip_serializing_if = "not_enabled")]
+    pub incremental: bool,
 }
 fn not_enabled(value: &bool) -> bool {
     !*value
@@ -197,6 +199,7 @@ mod tests {
     fn run() -> Run {
         Run::new(NewRun {
             noninteractive: false,
+            incremental: false,
             kind: RunKind::Research,
             brief: "Compare sources".into(),
             profile: Profile::default(),
