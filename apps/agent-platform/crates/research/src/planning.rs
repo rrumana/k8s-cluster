@@ -597,6 +597,8 @@ pub(super) fn prompt_v6(mut value: Value, request: &PhaseRequest) -> Value {
     value["prompt_version"] = json!(6);
     value["incremental"] = json!(true);
     value["answer_contract"] = json!(request.answer_contract);
+    value["review_issues"] = json!(request.review_issues);
+    value["review_action"] = json!(request.review_action);
     let contract = json!({"requirements":[{"id":"core_question","question":"Question the final answer must resolve","priority":"core|supporting"}],"constraints":[{"text":"Explicit owner constraint","source_instruction":1,"quote":"exact substring of that 1-based brief instruction"}],"unknowns":[{"id":"unknown_dimension","description":"Unspecified variable; do not invent a value","blocks":["core_question"]}]});
     match request.phase {
         Phase::Clarify => {
@@ -615,6 +617,9 @@ pub(super) fn prompt_v6(mut value: Value, request: &PhaseRequest) -> Value {
             );
             value["instruction"] = json!(
                 "Build the smallest useful executable research plan. Return a compact answer_contract with stable requirement IDs, core/supporting priorities, owner constraints citing exact substrings of the 1-based brief instructions, and explicit unknown variables. Never invent owner dimensions, assumptions or preferences. Preserve an existing answer_contract and all already-answered choices. Map each packet to requirement_ids. Start with two to four complementary evidence workstreams; six is a ceiling, not a target. Give each cost component exactly one owner and separate gross package costs from incremental upgrades. Unit pricing can be researched before final quantities; use dependencies only when evidence gathering truly requires a prerequisite, not when final synthesis does. The writer owns global totals and comparisons. Prefer quick/standard allocations with evidence-based renewals; deep requires a concrete broad gap. In follow-ups use retained findings and exact review issues; request scoped edits when evidence exists. Preserve unaffected candidate_plan packets if supplied. Unknown choices remain variables with blocks indicating which conclusions depend on them; continue unaffected evidence gathering. Ask a question only if no useful core research can proceed, and then return no work or edits. Return JSON only, with brief scope and stopping criteria rather than restating the entire request."
+            );
+            value["repair_routing"] = json!(
+                "Use review_issues as the bounded repair list and keep its acceptance conditions. When review_action is edit, return no work_packets: assign focused edit_tasks using existing evidence, or rewrite_required only when a coherent rewrite is needed. Investigate allows targeted evidence packets and edits; it does not authorize repeating unaffected work."
             );
         }
         Phase::Research => {
@@ -675,6 +680,11 @@ pub(super) fn parse_incremental_plan(
     .map_err(|_| malformed())?;
     validate_contract(&contract, request)?;
     response.work_packets = packets(value, request)?;
+    if request.review_action == Some(agent_core::protocol::ReviewAction::Edit)
+        && !response.work_packets.is_empty()
+    {
+        return Err(malformed());
+    }
     if response.work_packets.len() > 6 {
         return Err(malformed());
     }
@@ -704,6 +714,12 @@ pub(super) fn parse_incremental_plan(
         .get("rewrite_required")
         .and_then(Value::as_bool)
         .ok_or_else(malformed)?;
+    if request.review_action == Some(agent_core::protocol::ReviewAction::Edit)
+        && response.edit_tasks.is_empty()
+        && !response.rewrite_required
+    {
+        return Err(malformed());
+    }
     if response.tasks.len() + response.edit_tasks.len() > request.max_tasks.unwrap_or(56) as usize
         || response
             .edit_tasks
@@ -906,6 +922,36 @@ mod tests {
         let grouped = json!({"questions":["a","b","c","d","e","f"]});
         assert!(questions(&grouped).is_err());
         assert_eq!(questions_limited(&grouped, 8).unwrap().len(), 6);
+    }
+    #[test]
+    fn typed_edit_review_reaches_models_and_cannot_restart_investigators() {
+        use agent_core::protocol::{ReviewAction, ReviewIssue, ReviewIssueKind, ReviewSeverity};
+        let (mut req, mut value) = incremental_plan_fixture();
+        req.answer_contract = parse_incremental_plan(&value, &req)
+            .unwrap()
+            .answer_contract;
+        req.draft_id = Some(Uuid::new_v4().to_string());
+        req.review_action = Some(ReviewAction::Edit);
+        req.review_issues = vec![ReviewIssue {
+            id: "price_basis".into(),
+            kind: ReviewIssueKind::DoubleCount,
+            severity: ReviewSeverity::Blocking,
+            target: "cost".into(),
+            description: "The package already includes the inverter".into(),
+            repair: "Remove the duplicated inverter row using retained evidence".into(),
+            acceptance: "One inverter charge in the package total".into(),
+        }];
+        let prompt = prompt_v6(
+            prompt_v5(prompt_v4(&req, None, 4, "2026-11-15", false, &[], &[]).unwrap()),
+            &req,
+        );
+        assert_eq!(prompt["review_issues"], json!(req.review_issues));
+        assert_eq!(prompt["review_action"], "edit");
+        assert!(parse_incremental_plan(&value, &req).is_err());
+        value["work_packets"] = json!([]);
+        assert!(parse_incremental_plan(&value, &req).is_err());
+        value["edit_tasks"] = json!(["Remove duplicate inverter charge"]);
+        assert!(parse_incremental_plan(&value, &req).is_ok());
     }
     #[test]
     fn dependencies_duplicates_and_allocations_are_checked() {
