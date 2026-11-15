@@ -6,6 +6,7 @@ cache directory, with mode-0600 files. --snapshot performs GETs only. Numerical
 report statistics describe output shape, not factual or construction quality.
 """
 import argparse
+from collections import Counter
 import fcntl
 import hashlib
 import importlib.util
@@ -44,6 +45,15 @@ def private_write(path, value):
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
+
+
+def load_prepared(path, budget=None):
+    value = json.loads(Path(path).read_text())
+    if value['request_sha256'] != digest(value['request']):
+        raise RuntimeError('saved benchmark request hash mismatch')
+    if budget is not None and budget != value['request']['profile']['budget_seconds']:
+        raise RuntimeError('budget differs from the saved immutable benchmark request')
+    return value
 
 
 def prepare(baseline, budget=7200):
@@ -125,24 +135,131 @@ def snapshot(client, run_id):
 
 
 def evaluate_evidence(value):
-    passages = {(row['operation_id'], row['passage_id']):row['passage'] for row in value['passages']}
-    links = 0
-    missing = 0
-    invalid_quotes = 0
-    claims = 0
+    operations = {row['operation_id']:row for row in value.get('packet_operations', [])}
+    passages = value['passages']
+    by_id = {}
+    for row in passages:
+        by_id.setdefault(row['passage_id'], []).append(row)
+    links = missing = invalid_quotes = claims = prior_slice_links = 0
+    offset_failures = metadata_unavailable = hash_format_failures = 0
+    for row in passages:
+        passage = row['passage']
+        if not all(key in passage for key in ('start','end','total_chars','content_sha256')):
+            metadata_unavailable += 1
+            continue
+        start,end,total = (passage[key] for key in ('start','end','total_chars'))
+        if not all(type(n) is int for n in (start,end,total)) or not 0 <= start <= end <= total or end-start != len(passage.get('untrusted_source_text','')):
+            offset_failures += 1
+        if not re.fullmatch(r'[0-9a-fA-F]{64}',str(passage['content_sha256'])):
+            hash_format_failures += 1
     for checkpoint in value['checkpoints']:
+        current = operations.get(checkpoint['operation_id'])
         for claim in checkpoint['content'].get('claims', []):
             claims += 1
             for support in claim.get('supports', []):
                 links += 1
-                passage = passages.get((checkpoint['operation_id'], support['passage_id']))
-                if passage is None:
+                candidates = []
+                for row in by_id.get(support['passage_id'], []):
+                    source = operations.get(row['operation_id'])
+                    same_operation = row['operation_id'] == checkpoint['operation_id']
+                    prior_in_packet = current and source and all(source[key] == current[key] for key in ('run_id','revision','cycle','packet_id')) and source['slice'] <= current['slice']
+                    if same_operation or prior_in_packet:
+                        candidates.append(row)
+                matches = [row for row in candidates if support.get('quote') and support['quote'] in row['passage'].get('untrusted_source_text', '')]
+                if not candidates:
                     missing += 1
-                elif not support.get('quote') or support['quote'] not in passage.get('untrusted_source_text', ''):
+                elif not matches:
                     invalid_quotes += 1
-    return {'copied_passage_records':len(passages), 'distinct_source_urls':len({row.get('source_url') for row in passages.values() if row.get('source_url')}),
-            'checkpoints':len(value['checkpoints']), 'claims':claims,'quote_links_checked':links,'missing_passage_links':missing,'quote_substring_failures':invalid_quotes,
-            'snapshots':len(value['snapshots']), 'provenance_only':True,'claim_truth_or_entailment':'not independently evaluated','coverage_adequacy':'requires human review'}
+                elif all(row['operation_id'] != checkpoint['operation_id'] for row in matches):
+                    prior_slice_links += 1
+    return {'copied_passage_records':len(passages), 'distinct_source_urls':len({row['passage'].get('source_url') for row in passages if row['passage'].get('source_url')}),
+            'checkpoints':len(value['checkpoints']), 'claims':claims,'quote_links_checked':links,'missing_passage_links':missing,'quote_substring_failures':invalid_quotes,'prior_slice_quote_links':prior_slice_links,
+            'snapshots':len(value['snapshots']),'passage_offset_failures':offset_failures,'passage_metadata_unavailable':metadata_unavailable,'document_hash_format_failures':hash_format_failures,'document_hash_qualification':'Upstream full-document digest retained; excerpt bytes alone cannot independently reproduce it.','recorded_tool_outcomes':dict(sorted(Counter(row['tool']+':'+row['outcome'] for row in value.get('tool_outcomes',[])).items())), 'provenance_only':True,'claim_truth_or_entailment':'not independently evaluated','coverage_adequacy':'requires human review'}
+
+
+def evaluate_arithmetic(checkpoints):
+    issues = []
+    rows_checked = 0
+    unknown_quantities = 0
+    component_owners = {}
+    for checkpoint in checkpoints:
+        content = checkpoint['content']
+        estimates = content.get('estimates', [])
+        calculation = content.get('cost_calculation')
+        if not estimates:
+            continue
+        identifier = checkpoint['id']
+        if not isinstance(calculation, dict) or calculation.get('currency') != 'USD':
+            issues.append({'checkpoint_id':identifier,'kind':'missing_or_non_usd_calculation'})
+            continue
+        outputs = {row['id']:row for row in calculation.get('estimates', [])}
+        groups = {}
+        owned = set()
+        claim_ids = {claim.get('id') for claim in content.get('claims', [])}
+        if len(outputs) != len(estimates) or set(outputs) != {row['id'] for row in estimates}:
+            issues.append({'checkpoint_id':identifier,'kind':'estimate_identity_mismatch'})
+        for row in estimates:
+            rows_checked += 1
+            key = (row.get('scenario'),row.get('basis'))
+            ownership = (row.get('scenario'), ' '.join(row.get('component','').lower().split()))
+            component_owners.setdefault(ownership, set()).add(identifier)
+            if ownership in owned:
+                issues.append({'checkpoint_id':identifier,'kind':'duplicate_component_ownership'})
+            owned.add(ownership)
+            low, high, quantity = row.get('low_cents'),row.get('high_cents'),row.get('quantity')
+            if key[0] not in ('baseline','upgrade') or key[1] not in ('gross','incremental') or not all(type(n) is int for n in (low, high)) or low < 0 or high < low or high > 100_000_000_000 or (quantity is not None and (type(quantity) is not int or not 1 <= quantity <= 1_000_000)):
+                issues.append({'checkpoint_id':identifier,'kind':'invalid_numeric_basis_or_bounds'})
+                continue
+            if not row.get('claim_ids') or not set(row['claim_ids']) <= claim_ids:
+                issues.append({'checkpoint_id':identifier,'kind':'missing_cost_claim_reference'})
+            total_low = None if quantity is None else low * quantity
+            total_high = None if quantity is None else high * quantity
+            unknown_quantities += quantity is None
+            actual = outputs.get(row['id'], {})
+            if any(actual.get(field) != row.get(field) for field in ('component','scenario','basis','unit','low_cents','high_cents','quantity','claim_ids')) or actual.get('total_low_cents') != total_low or actual.get('total_high_cents') != total_high:
+                issues.append({'checkpoint_id':identifier,'estimate_id':row['id'],'kind':'row_arithmetic_or_basis_mismatch'})
+            group = groups.setdefault(key,[0,0,True])
+            if quantity is None:
+                group[2] = False
+            else:
+                group[0] += total_low
+                group[1] += total_high
+        subtotals = {(row['scenario'],row['basis']):row for row in calculation.get('subtotals', [])}
+        if set(subtotals) != set(groups):
+            issues.append({'checkpoint_id':identifier,'kind':'subtotal_groups_mismatch'})
+        for key,(low,high,known) in groups.items():
+            actual = subtotals.get(key, {})
+            if actual.get('known_quantity_subtotal_low_cents') != low or actual.get('known_quantity_subtotal_high_cents') != high or actual.get('all_quantities_known') is not known:
+                issues.append({'checkpoint_id':identifier,'scenario':key[0],'basis':key[1],'kind':'subtotal_arithmetic_mismatch'})
+    return {'rows_checked':rows_checked,'unknown_quantity_rows':unknown_quantities,'issues':issues,
+            'cross_checkpoint_component_overlap_candidates':sum(len(owners)>1 for owners in component_owners.values()),
+            'scope':'Exact arithmetic and declared references only. Source prices, units, comparability and cross-checkpoint ownership still require human review.'}
+
+
+def quality_review(prepared, observed, evidence):
+    state = observed['run']['state']
+    report = next((artifact for artifact in observed['artifacts'] if artifact['id'] == state.get('artifact_id') and artifact['kind'] == 'report'), None)
+    bound = None
+    if report:
+        content = report['content']
+        snapshot = next((row for row in evidence['snapshots'] if row['id'] == content.get('snapshot_id') and row['digest'] == content.get('snapshot_digest')), None)
+        bound = bool(report.get('digest') == state.get('approved_digest') and snapshot
+            and snapshot['run_id'] == observed['run']['id'] and snapshot['revision'] == report['revision'] == state['revision']
+            and any(seal['snapshot_id'] == snapshot['id'] and seal['run_id'] == snapshot['run_id'] and seal['revision'] == snapshot['revision'] for seal in evidence.get('seals', []))
+            and any(review['approved'] and review['draft_digest'] == report['digest'] for review in evidence.get('reviews', [])))
+    rubric = [
+        ('owner_scope','Compare every owner choice/constraint with the exact original request and all recorded answers. Unknown choices must remain variables, not invented ranges.'),
+        ('coverage','Map each answer-contract requirement to report sections and saved support. Missing evidence and inadequate answers are distinct; counts do not establish completeness.'),
+        ('source_support','Inspect each central factual/numeric claim: quoted passage must actually support its meaning, unit, region and date; URL/hash/offset provenance alone is insufficient.'),
+        ('arithmetic','Reconcile every reported total with supported quantities and same-basis cost rows. Preserve unknown quantities, separate gross/incremental costs and explain exclusions; endpoints are not statistical confidence intervals.'),
+        ('contradictions','Resolve conflicting sources, incompatible dates/units and duplicated cost ownership across packets. Do not add overlapping baseline and upgrade allowances or average away incompatible scopes.'),
+        ('uncertainty','Identify unavailable sources, unsupported assumptions and unresolved reviewer issues. A model-approved partial report must still disclose its actual gaps.'),
+        ('delivery','Check first saved evidence/provisional report timing, publication identity and typed stop reason; confirmed cleanup may extend beyond the research deadline.'),
+    ]
+    return {'schema_version':1,'request_identity_matches':state.get('request') == prepared['request'],
+            'publication_identity_bound':bound,'provenance':evaluate_evidence(evidence),'arithmetic':evaluate_arithmetic(evidence['checkpoints']),
+            'manual_review':[{'dimension':name,'status':'not_evaluated','check':check,'notes':[]} for name,check in rubric],
+            'verdict':'NOT_ASSESSED','qualification':'No automatic factual-quality or cost-accuracy score. Complete the evidence-based manual review before judging the housing estimate.'}
 
 
 def capture_evidence(run_id):
@@ -153,6 +270,8 @@ def capture_evidence(run_id):
       'run_id',r.id,'run_state',r.state,'run_created_at',r.created_at,'research_started_at',(SELECT min(created_at) FROM run_events WHERE run_id=r.id AND kind='research_started'),
       'operations',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',o.id,'status',o.status,'agent_name',o.agent_name,'instruction_revision',o.instruction_revision,'created_at',o.created_at,'started_at',o.started_at,'updated_at',o.updated_at)),'[]'::jsonb) FROM agent_operations o WHERE o.run_id=r.id),
       'reviews',(SELECT coalesce(jsonb_agg(to_jsonb(v)),'[]'::jsonb) FROM research_reviews v JOIN research_artifacts a ON a.id=v.draft_id WHERE a.run_id=r.id),
+      'tool_outcomes',(SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]'::jsonb) FROM research_tool_outcomes t JOIN research_packet_operations o ON o.operation_id=t.operation_id WHERE o.run_id=r.id),
+      'packet_operations',(SELECT coalesce(jsonb_agg(to_jsonb(o)),'[]'::jsonb) FROM research_packet_operations o WHERE o.run_id=r.id),
       'passages',(SELECT coalesce(jsonb_agg(to_jsonb(p)),'[]'::jsonb) FROM research_passages p JOIN research_packet_operations o ON o.operation_id=p.operation_id WHERE o.run_id=r.id),
       'checkpoints',(SELECT coalesce(jsonb_agg(to_jsonb(c)),'[]'::jsonb) FROM research_checkpoints c JOIN research_packet_operations o ON o.operation_id=c.operation_id WHERE o.run_id=r.id),
       'snapshots',(SELECT coalesce(jsonb_agg(to_jsonb(s)),'[]'::jsonb) FROM research_snapshots s WHERE s.run_id=r.id),
@@ -213,26 +332,37 @@ class LiveClient:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cache', type=Path, default=DEFAULT_CACHE)
-    parser.add_argument('--budget', type=int, default=7200)
+    parser.add_argument('--budget', type=int, help='300..7200 seconds; defaults to7200 when preparing a new request')
     action = parser.add_mutually_exclusive_group()
     action.add_argument('--execute', action='store_true', help='Create exactly one owner-visible benchmark after explicit rollout GO')
+    action.add_argument('--evaluate', action='store_true', help='Offline provenance/arithmetic checks and explicit manual rubric from saved private snapshots')
     action.add_argument('--capture-evidence', action='store_true', help='Read-only private PostgreSQL provenance capture for the saved benchmark UUID')
     action.add_argument('--snapshot', action='store_true', help='GET-only snapshot of the saved benchmark identity')
     parser.add_argument('--wait', type=int, default=0, help='Observe saved run for at most this many seconds; no automatic cancellation')
     args = parser.parse_args()
-    if not 300 <= args.budget <= 7200 or not 0 <= args.wait <= 10800:
+    if (args.budget is not None and not 300 <= args.budget <= 7200) or not 0 <= args.wait <= 10800:
         parser.error('budget must be 300..7200; wait must be 0..10800')
     args.cache.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(args.cache, 0o700)
-    baseline = json.loads((args.cache / 'baseline-private.json').read_text())
-    prepared = prepare(baseline, args.budget)
-    prepared_path = args.cache / 'request-private.json'
-    if prepared_path.exists() and json.loads(prepared_path.read_text()) != prepared:
-        if (args.cache / 'submission-private.json').exists():
-            raise RuntimeError('prepared input changed after submission identity was saved')
-    private_write(prepared_path, prepared)
-    comparison = {'schema_version': 1, 'legacy_runs': [{'id': run['id'], 'status': run['state']['status'], 'profile': run['state']['request']['profile'], 'artifact_shape': [artifact_shape(artifact) for artifact in run['artifacts']], 'evidence_metrics': 'not captured by legacy protocol'} for run in baseline['runs']], 'evaluation_dimensions': ['Explicitly unknown basement area and bath count remain variables', 'Baseline and upgrades share one nonduplicated scope', 'Dollars per unit and conditional comparisons when totals are not justified', 'Claims link to copied source passages and exact quote/hash support', 'Coverage, source availability and claim validity remain separate', 'Provisional report available before final deadline', 'Typed stop reason and durable evidence surviving timeout/restart'], 'quality_caveat': 'Rubric requires independent human review; no automatic quality score or unsupported truth claim.'}
-    private_write(args.cache / 'comparison-private.json', comparison)
+    if args.snapshot or args.capture_evidence or args.evaluate:
+        # Read-only observation always uses the admitted immutable input, even if
+        # an operator later refreshes the source baseline or changes CLI defaults.
+        prepared = load_prepared(args.cache / 'request-private.json', args.budget)
+    else:
+        baseline = json.loads((args.cache / 'baseline-private.json').read_text())
+        prepared = prepare(baseline, args.budget or 7200)
+        prepared_path = args.cache / 'request-private.json'
+        if prepared_path.exists() and json.loads(prepared_path.read_text()) != prepared:
+            if (args.cache / 'submission-private.json').exists():
+                raise RuntimeError('prepared input changed after submission identity was saved')
+        private_write(prepared_path, prepared)
+        comparison = {'schema_version': 1, 'legacy_runs': [{'id': run['id'], 'status': run['state']['status'], 'profile': run['state']['request']['profile'], 'artifact_shape': [artifact_shape(artifact) for artifact in run['artifacts']], 'evidence_metrics': 'not captured by legacy protocol'} for run in baseline['runs']], 'evaluation_dimensions': ['Explicitly unknown basement area and bath count remain variables', 'Baseline and upgrades share one nonduplicated scope', 'Dollars per unit and conditional comparisons when totals are not justified', 'Claims link to copied source passages and exact quote/hash support', 'Coverage, source availability and claim validity remain separate', 'Provisional report available before final deadline', 'Typed stop reason and durable evidence surviving timeout/restart'], 'quality_caveat': 'Rubric requires independent human review; no automatic quality score or unsupported truth claim.'}
+        private_write(args.cache / 'comparison-private.json', comparison)
+    if args.evaluate:
+        review = quality_review(prepared, json.loads((args.cache / 'latest-snapshot-private.json').read_text()), json.loads((args.cache / 'evidence-private.json').read_text()))
+        private_write(args.cache / 'evaluation-private.json', review)
+        print(json.dumps({'verdict':review['verdict'],'request_identity_matches':review['request_identity_matches'],'publication_identity_bound':review['publication_identity_bound'],'quote_link_failures':review['provenance']['missing_passage_links'] + review['provenance']['quote_substring_failures'],'arithmetic_issues':len(review['arithmetic']['issues']),'manual_dimensions_pending':len(review['manual_review'])}))
+        return
     if args.capture_evidence:
         state = json.loads((args.cache / 'submission-private.json').read_text())
         if not state.get('run_id'):

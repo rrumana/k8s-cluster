@@ -132,6 +132,72 @@ class Tests(unittest.TestCase):
         self.assertTrue(result['provenance_only'])
         self.assertEqual(result['claim_truth_or_entailment'], 'not independently evaluated')
 
+    def test_prior_slice_quote_scope_rejects_other_packets_and_future_slices(self):
+        operations = [{'operation_id':op,'run_id':'run','revision':1,'cycle':1,'packet_id':packet,'slice':index} for op,packet,index in [('prior','a',0),('current','a',1),('future','a',2),('other','b',0)]]
+        passages = [{'operation_id':op,'passage_id':op,'passage':{'untrusted_source_text':'Exact quote'}} for op in ('prior','future','other')]
+        value = {'packet_operations':operations,'passages':passages,'snapshots':[], 'checkpoints':[{'operation_id':'current','content':{'claims':[{'supports':[]}]}}]}
+        # Quotes from another packet or a later slice are unavailable to this checkpoint.
+        value['checkpoints'][0]['content']['claims'][0]['supports'] = [{'passage_id':op,'quote':quote} for op,quote in [('prior','Exact quote'),('future','Exact quote'),('other','Exact quote'),('prior','invented')]]
+        result = benchmark.evaluate_evidence(value)
+        self.assertEqual(result['prior_slice_quote_links'], 1)
+        self.assertEqual(result['missing_passage_links'], 2)
+        self.assertEqual(result['quote_substring_failures'], 1)
+
+    def test_independent_cost_arithmetic_preserves_unknowns_and_separate_bases(self):
+        rows = [{'id':'base','component':'base','scenario':'baseline','basis':'gross','unit':'unit','low_cents':101,'high_cents':203,'quantity':3,'claim_ids':['claim']},
+                {'id':'unknown','component':'unknown','scenario':'upgrade','basis':'incremental','unit':'unit','low_cents':50,'high_cents':80,'quantity':None,'claim_ids':['claim']}]
+        calculation = {'currency':'USD','estimates':[{**rows[0],'total_low_cents':303,'total_high_cents':609},{**rows[1],'total_low_cents':None,'total_high_cents':None}],
+                       'subtotals':[{'scenario':'baseline','basis':'gross','known_quantity_subtotal_low_cents':303,'known_quantity_subtotal_high_cents':609,'all_quantities_known':True},{'scenario':'upgrade','basis':'incremental','known_quantity_subtotal_low_cents':0,'known_quantity_subtotal_high_cents':0,'all_quantities_known':False}]}
+        checkpoint = {'id':'checkpoint','content':{'claims':[{'id':'claim'}],'estimates':rows,'cost_calculation':calculation}}
+        result = benchmark.evaluate_arithmetic([checkpoint])
+        self.assertEqual(result['rows_checked'],2)
+        self.assertEqual(result['unknown_quantity_rows'],1)
+        self.assertEqual(result['issues'],[])
+        calculation['estimates'][1]['total_low_cents'] = 0
+        calculation['subtotals'][0]['known_quantity_subtotal_high_cents'] = 610
+        result = benchmark.evaluate_arithmetic([checkpoint])
+        self.assertEqual({issue['kind'] for issue in result['issues']},{'row_arithmetic_or_basis_mismatch','subtotal_arithmetic_mismatch'})
+
+    def test_publication_binding_and_quality_rubric_do_not_invent_validation(self):
+        prepared = benchmark.prepare(fixture())
+        observed = {'run':{'id':'run','state':{'request':prepared['request'],'revision':1,'artifact_id':'report','approved_digest':'approved'}},
+                    'artifacts':[{'id':'report','kind':'report','revision':1,'digest':'approved','content':{'snapshot_id':'snapshot','snapshot_digest':'snapshot-digest'}}]}
+        evidence = {'passages':[],'checkpoints':[],'snapshots':[{'id':'snapshot','run_id':'run','revision':1,'digest':'snapshot-digest'}],
+                    'seals':[{'snapshot_id':'snapshot','run_id':'run','revision':1}], 'reviews':[{'approved':True,'draft_digest':'approved'}]}
+        result = benchmark.quality_review(prepared,observed,evidence)
+        self.assertTrue(result['request_identity_matches'])
+        self.assertTrue(result['publication_identity_bound'])
+        self.assertEqual(result['verdict'],'NOT_ASSESSED')
+        self.assertTrue(all(row['status']=='not_evaluated' for row in result['manual_review']))
+        evidence['seals'][0]['revision'] = 2
+        self.assertFalse(benchmark.quality_review(prepared,observed,evidence)['publication_identity_bound'])
+
+    def test_read_only_observation_uses_immutable_saved_input(self):
+        prepared = benchmark.prepare(fixture(),budget=600)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'request-private.json'
+            benchmark.private_write(path,prepared)
+            self.assertEqual(benchmark.load_prepared(path),prepared)
+            self.assertEqual(benchmark.load_prepared(path,budget=600),prepared)
+            with self.assertRaises(RuntimeError):
+                benchmark.load_prepared(path,budget=7200)
+            altered = json.loads(path.read_text())
+            altered['request']['brief'] = 'Altered after admission'
+            benchmark.private_write(path,altered)
+            with self.assertRaises(RuntimeError):
+                benchmark.load_prepared(path)
+
+    def test_passage_offsets_use_characters_not_bytes_and_do_not_claim_full_hash(self):
+        passage={'source_url':'https://example.org','untrusted_source_text':'éa','start':2,'end':4,'total_chars':10,'content_sha256':'a'*64}
+        value={'passages':[{'operation_id':'op','passage_id':'p','passage':passage}],'checkpoints':[],'snapshots':[], 'tool_outcomes':[{'tool':'search_web','outcome':'empty'},{'tool':'read_document','outcome':'error'}]}
+        result=benchmark.evaluate_evidence(value)
+        self.assertEqual(result['passage_offset_failures'],0)
+        self.assertEqual(result['document_hash_format_failures'],0)
+        self.assertIn('cannot independently reproduce',result['document_hash_qualification'])
+        self.assertEqual(result['recorded_tool_outcomes'],{'read_document:error':1,'search_web:empty':1})
+        passage['end']=5
+        self.assertEqual(benchmark.evaluate_evidence(value)['passage_offset_failures'],1)
+
 
 if __name__ == '__main__':
     unittest.main()

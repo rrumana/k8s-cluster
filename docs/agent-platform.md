@@ -37,82 +37,81 @@ Planning progress distinguishes plan generation, scope review, correction and
 rechecking. Step elapsed time uses the first dispatch timestamp when available;
 older operations show an unknown start rather than treating a poll as activity.
 
-The Temporal pipeline uses distinct planner, researcher, writer, editor and reviewer
-[Agents](../cluster/apps/ai/kagent/agent-platform-roles/roles.yaml). Only the
-researcher has public-search/read tools. Review binds the exact draft digest and
-brief, but reports are **model-generated and unverified**: source URL checks and
-model review do not independently establish factual accuracy or citation support.
+The Temporal pipeline uses distinct planner, researcher, writer, editor, plan-review
+and report-review [Agents](../cluster/apps/ai/kagent/agent-platform-roles/roles.yaml).
+Only investigators receive public-search/read tools. Reports remain **model-generated
+and unverified**. A saved passage proves what was returned; an exact quote, checked
+arithmetic or model review does not independently establish a claim's truth.
 Fixture mode is labeled `Test only`; unknown capability mode disables new work.
-Before planning, missing material owner choices appear as questions in the same
-composer. Answering continues the existing run; the research clock starts after
-this initial clarification. The planner must preserve supplied dimensions and
-comparison scope instead of inventing estimates.
 
-A separate tool-free plan reviewer checks owner constraints, coverage, cost
-ownership and dependencies before investigators launch. Rejected plans get one
-correction attempt; a second rejection stops the run. Newly discovered owner choices
-return to the same composer. These later questions do not reset or pause the clock.
-Structural bounds are enforced separately; model approval is not a factual guarantee.
-This scope reviewer uses high reasoning with an 8192-token total ceiling and a
-configured 4096-token thinking budget, separate from the report writer/reviewer.
+The versioned incremental flow is selected by API `incremental: true`. Its manual
+UI defaults to four concurrent investigators, adjustable up to fourteen within
+sixteen shared A2A permits. Existing histories and scheduled public monitors retain
+their original contract. Initial clarification precedes the research clock;
+answered questions remain part of the ordered brief. Unanswered choices can remain
+explicit variables when useful unit costs or conditional comparisons are possible.
+Later clarification does not pause or reset an already-started clock.
 
-The planner chooses research and editing work from the brief, retained findings,
-current draft and review feedback. Each round permits up to 56 combined jobs;
-the default concurrency ceiling is fourteen within sixteen shared A2A permits.
-Each evidence packet specifies its scope, exclusions, prerequisites and stopping
-criterion. Dependent jobs receive accepted prerequisite findings; failed prerequisites
-leave explicit gaps. Slots are reused as jobs finish. Follow-up rounds may require
-no new research.
+The planner defines answer requirements, quoted owner constraints and explicit
+unknowns, then assigns small evidence packets with scopes, exclusions, dependencies
+and stopping criteria. A separate tool-free reviewer checks that plan before any
+investigator launches. One correction is allowed; repeated rejection stops work,
+and material owner questions return to the composer. Follow-up work can mix
+investigators with editors, or use existing evidence without new research.
 
-Query allowances are 8/24/48 for quick/standard/deep packets, independent of source
-count. The run ceiling is `clamp(budget_seconds / 12, 16, 512)` queries; the initial
-plan can allocate up to three quarters, leaving room for review follow-up. Unused
-allowance is reclaimed after a job terminates. A Rust MCP gateway authenticates the
-Substrate actor, binds it to its operation and enforces the allowance in PostgreSQL.
-Charged queries survive retries, reconnections and revisions. Exhaustion stops
-searching while reading known sources remains available. These ceilings are
-initial tunable safeguards, not recommended targets.
-The first report is one coherent writer generation; later editors propose exact
-changes to its body. Conflicting edits trigger one coherent revision with all
-proposals retained. Up to three reviews are allowed; publication requires approval
-of the exact assembled or rewritten draft.
+Investigators run bounded renewable slices against a shared packet budget. The
+retrieval gateway copies source passage bytes, URL/hash and offsets before returning
+them. Checkpoints preserve claims with exact supporting quotes; later slices can
+reuse earlier passages from the same packet. A timeout or ambiguous cancellation
+never creates evidence or frees a permit. Snapshot manifests bind ordered finding
+and checkpoint references plus gaps to an immutable ID/digest.
 
-Accepted findings and their reported sources are immutable PostgreSQL records;
-Temporal carries references. New runs have no eight-source quota; legacy runs retain
-their original limit. The service preserves
-returned references and caveats, bounds finding text to 128 KiB and rejects evidence
-that exceeds the inference transport budget explicitly, without silently dropping
-sources. Serialized workflow activity requests are limited to 1 MiB; excess feedback
-fails explicitly and still permits remote cleanup. Planner, writer, reviewer and
-editor use high reasoning with a 131,072-token
-generation ceiling; investigators use 65,536. These limits include reasoning tokens
-and apply per model call, not to the whole research run.
+| Boundary | Incremental limit |
+| --- | --- |
+| Planning | Clarify 120s; Plan 180s; 300s cumulative active planning/audit, excluding owner waiting |
+| Work allocation | At most six initial packets; 56 combined research/edit jobs per round |
+| Renewal | At most three slices per packet; 600s dispatch limit and eight reserved model turns per slice |
+| Packet/run model budget | 24 turns / 1M reserved tokens per packet; 256 turns / 8M per run across revisions |
+| Retrieval | 8/24/48 searches per quick/standard/deep packet; 48 external tool admissions per slice |
+| Overall execution | Up to two hours; at most three report-review cycles |
 
-For a two-hour run, new investigation stops at 100 minutes, leaving 20 minutes for
-synthesis and review. Shorter runs reserve up to half their budget. Completed
-findings are retained while unfinished investigations are stopped. Reports with
-unfinished work explicitly list their gaps and are marked partial; they still need
-review approval. At the hard deadline, remaining work is cancelled and the run fails
-if no report was published. Unpublished drafts remain inspectable. Confirming remote
-termination can extend cleanup beyond the budget. Pausing does not stop the clock.
-Already-started workflows retain their original orchestration version during upgrades.
+Reservations conservatively charge input plus output bounds and are not refunded.
+The run search ceiling is `clamp(budget_seconds / 12, 16, 512)`; initial allocation
+uses at most three quarters, retaining room for follow-up. Reads and retries also
+have bounds; reaching a search ceiling does not establish adequate coverage.
+See the [workflow](../apps/agent-platform/crates/workflow/src/lib.rs) and
+[gateway](../apps/agent-platform/crates/research/src/retrieval.rs) for enforced limits.
 
-Completed findings tolerate bounded formatting differences while preserving
-qualifications. Eligible invalid findings get one durable reformat attempt through
-a separate Agent without research tools; it cannot add sources or facts.
-Unusable investigator output becomes an explicit coverage gap; without any accepted
-findings, the run fails. Invalid editor proposals fall back to the writer. Transient
-transport/provider errors retain bounded backoff within the run budget.
+Evidence snapshots support early provisional drafts while investigation continues.
+The UI separates saved-evidence counts, coverage questions and typed validity-review
+issues; checkpoint presence is not a completion percentage. Provisional drafts are
+explicitly unpublished. Review binds an exact draft and snapshot; finalization must
+confirm remote quiescence and seal that same snapshot before publication. A sealed
+snapshot alone does not approve a draft.
+
+For two-hour runs, new investigation stops at 100 minutes, reserving 20 minutes for
+synthesis/review; shorter runs reserve half their budget. An already-approved partial
+draft may serve as a fallback, with explicit gaps and confirmed cleanup; newer
+checkpoints remain saved. Without approval, drafts stay inspectable and unpublished.
+The hard deadline stops work, but confirming remote termination can extend cleanup
+beyond it. Pausing does not stop the clock. Typed stop reasons distinguish planning
+limits, invalid output, unavailable evidence and unresolved review.
+
+Cost checkpoints can retain explicit USD rows with source-claim links, units,
+geography/date, assumptions and inclusions/exclusions. The
+[calculator](../apps/agent-platform/crates/research/src/quantitative.rs) uses integer
+cents, keeps gross/incremental scenarios separate and leaves unknown quantities
+null. It checks declared arithmetic/ownership, not whether prices are current,
+comparable or complete; range endpoints are not confidence intervals.
 
 ```mermaid
 flowchart LR
-    clarify["Clarify missing owner choices"] --> plan["Plan remaining work"] --> audit["Check scope and ownership"]
-    audit -->|"Approved"| research["Investigate missing evidence"] --> draft["Write or edit current draft"] --> review["Review exact draft"]
-    audit -->|"Existing evidence is sufficient"| draft
-    audit -->|"Missing owner choice"| clarify
-    audit -->|"One correction attempt"| plan
-    review -->|"Approved"| publish["Publish / inbox"]
-    review -->|"Targeted feedback; cycles remain"| plan
+    clarify["Clarify / retain unknowns"] --> plan["Plan + scope review"]
+    plan --> slices["Bounded evidence slices"]
+    slices --> checkpoints["Durable passages + checkpoints"]
+    checkpoints --> snapshot["Immutable snapshot"] --> draft["Provisional draft + exact review"]
+    draft -->|"Targeted gaps; budget remains"| plan
+    draft -->|"Approved exact draft"| seal["Confirm quiescence + seal"] --> publish["Publish / inbox"]
 ```
 
 Open [Assistant](https://chat.rcrumana.xyz/agent-platform?pane=assistant) for Inbox,
@@ -238,7 +237,11 @@ Permit expiry does not free capacity; confirmed completion or explicit rejection
 Use the [local runner](../scripts/ai/agent-platform/dev/run.sh) for isolated mocks,
 [preview smoke](../scripts/ai/agent-platform/preview-smoke.py) for owner API/research,
 and [proactive smoke](../scripts/ai/agent-platform/proactive-smoke.py) for one actual
-Schedule/Tick/research/inbox path with confirmed cleanup.
+Schedule/Tick/research/inbox path with confirmed cleanup. The
+[housing benchmark](../scripts/ai/agent-platform/housing-benchmark.py) prepares private
+inputs by default; explicit execution follows coordinated release qualification.
+Its read-only capture and offline evaluation check provenance/arithmetic separately
+from the manual scope, coverage, contradiction and factual-support rubric.
 
 pg-ai archiving and scheduled backups remain held. The [local-backup component](../cluster/platform/base/data/data-definitions/postgres/pg-ai/local-backup/)
 is inactive; activate only with real scoped RGW credentials, successful base/WAL
@@ -250,39 +253,17 @@ and [Storage and backups](storage-backups.md).
 
 ## Temporary work notes — not operational documentation
 
-- Qualification on 2026-11-15: a live fourteen-query burst completed without queue
-  rejection; a later thirty-minute sample recorded about 450 searches, no queue
-  rejections/timeouts and 1.3 seconds mean queue wait. A complete scoped research
-  run used one Quick packet and one search, then published a non-partial report.
-  Manual source review supported its main comparison but found two missing
-  qualifications. This establishes the execution path, with research quality still
-  needing broader evaluation.
-- Qualify sustained search throughput and research quality across several briefs;
-  the 14-query burst is a short sample, not a provider quota. Free engines have no
-  availability guarantee. IPv6 remains separate work; no IP rotation is planned.
-- IPv6 assessment: Eva LAN configuration disables router advertisements and search
-  Pods currently have IPv4-only routing/policy. A dedicated IPv6 egress gateway is
-  a narrower next step than cluster-wide dual stack; either needs explicit routes,
-  public-destination validation and the existing provider pacing/backoff policy.
-- Measure planner latency and scope-review quality with the construction benchmark.
-  Short tasks and large plans need separate acceptance cases; a valid packet count
-  or budget alone does not establish a useful decomposition.
-- Next Assistant increment: reuse native Open WebUI conversations with owner-scoped
-  tools for confirmed memory search, own runs/inbox and a research-brief proposal.
-  Show selected context before handing it to public research. Keep current inbox,
-  memory and schedule controls in the existing pane.
-- Account integration: a separate owner-only OAuth broker, authorization code with
-  PKCE, incremental read scopes and Vault Transit-encrypted refresh tokens. Models
-  and Temporal receive connection IDs, never tokens. Refresh/disconnect use durable
-  version fences; external actions require approval of the exact proposed action.
-  See [OAuth security BCP](https://www.rfc-editor.org/rfc/rfc9700.html),
-  [provider guidance](https://developers.google.com/identity/protocols/oauth2/resources/best-practices)
-  and [Vault Transit](https://developer.hashicorp.com/vault/docs/secrets/transit).
-- Consolidate reproducible UI publishing through the repository packaging script;
-  verify source/bridge hashes and retain rollback provenance. Physically purge
-  expired unconfirmed memories only after defining retention for idempotency records.
-- Retain versioned Temporal branches and prompt formats while histories need replay.
-  The Rust inference proxy is tested but is not on the live model route; migrate
-  traffic explicitly before retiring the Python proxy or related fixtures.
-- Production report object storage, independent citation validation, strict report
-  word limits and broader Discord acceptance checks remain future work.
+- Incremental execution requires a coordinated API/service, workflow and bounded
+  runtime release. Complete service integration before deployment; live benchmark
+  qualification follows its operator go-ahead. Local tests do not establish quality
+  or throughput.
+- Free search engines have no availability guarantee. IPv6 remains separate work:
+  Eva router advertisements are disabled and search Pods use IPv4. Qualify a stable
+  restricted egress path before considering dual stack; no IP rotation is planned.
+- The next Assistant increment is an owner-scoped conversational tool loop.
+  Account connections need a separate OAuth broker, PKCE, incremental read scopes,
+  encrypted refresh tokens and exact approval for external actions; none is connected.
+- Retain versioned workflow/prompt compatibility and legacy fixtures while histories
+  need replay. Define idempotency retention before purging expired memories.
+- Production report object storage, independent claim/citation validation and strict
+  report word-limit qualification remain incomplete. Same-cluster backups are not offsite.
