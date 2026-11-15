@@ -24,6 +24,6 @@ for attempt in $(seq 1 50); do
   sleep 0.1
 done
 python3 tests/api_integration.py
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT CASE WHEN count(*)=1 THEN 'one dispatch per create: passed' ELSE 'FAILED' END FROM outbox WHERE operation='start'"
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT CASE WHEN count(*)=count(DISTINCT run_id) AND count(*)>0 THEN 'one dispatch per create: passed' ELSE 'FAILED' END FROM outbox WHERE operation='start'"
 
 TEST_DATABASE_URL="$DATABASE_URL" cargo test -p agent-store --test admission -- --ignored

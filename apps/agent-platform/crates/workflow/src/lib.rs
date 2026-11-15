@@ -31,6 +31,11 @@ pub struct ResearchWorkflow {
     base_draft_id: Option<String>,
     base_digest: Option<String>,
     base_proposals: Vec<String>,
+    scoped: bool,
+    search_cap: u16,
+    searches_used: u16,
+    clarified_revision: Option<u64>,
+    noninteractive: bool,
 }
 
 #[workflow_methods]
@@ -60,6 +65,40 @@ impl ResearchWorkflow {
             Cancelled,
         }
         let adaptive = ctx.patched("adaptive-partial-research-v1");
+        let scoped = adaptive && ctx.patched("clarified-scoped-research-v1");
+        if scoped {
+            ctx.state_mut(|s| {
+                s.scoped = true;
+                s.noninteractive = input.noninteractive;
+                s.search_cap = (input.profile.budget_seconds / 12).clamp(16, 512) as u16;
+            });
+            let preflight = clarification_preflight(ctx, &run_id, input.noninteractive).fuse();
+            futures::pin_mut!(preflight);
+            let preflight_result = temporalio_sdk::workflows::select! {
+                result = preflight => Some(result),
+                cancelled = ctx.wait_condition(|s| s.cancelled) => { cancelled?; None },
+            };
+            match preflight_result {
+                Some(Ok(true)) => (),
+                Some(Ok(false)) => return Ok(result(ctx, "clarification_required", None, None)),
+                other => {
+                    ctx.execute_activity(
+                        ResearchActivities::call,
+                        cleanup_request(&run_id),
+                        activity_options(),
+                    )
+                    .await?;
+                    return match other {
+                        None => Ok(result(ctx, "cancelled", None, None)),
+                        Some(Err(error)) if terminal_failure_status(&error).is_some() => Ok(
+                            result(ctx, terminal_failure_status(&error).unwrap(), None, None),
+                        ),
+                        Some(Err(error)) => Err(error),
+                        Some(Ok(_)) => unreachable!(),
+                    };
+                }
+            }
+        }
         let outcome = {
             let work = async {
                 if adaptive {
@@ -172,6 +211,9 @@ fn request(
         max_tasks: None,
         evidence_refs: false,
         wrapping_up: false,
+        scoped_planning: false,
+        work: None,
+        search_budget_remaining: None,
         proposals: Vec::new(),
         base_digest: None,
     })
@@ -338,6 +380,15 @@ fn request_v2(
     value.max_tasks = (phase == Phase::Plan).then_some(MAX_PLANNED_TASKS as u8);
     ctx.state(|s| {
         value.partial = s.partial;
+        if s.scoped {
+            value.scoped_planning = true;
+            let remaining = s.search_cap.saturating_sub(s.searches_used);
+            value.search_budget_remaining = Some(if phase == Phase::Plan && s.cycles == 0 {
+                remaining.min((s.search_cap * 3 / 4).saturating_sub(s.searches_used))
+            } else {
+                remaining
+            });
+        }
         value.wrapping_up = s.soft_due;
         value.gaps = s.gaps.clone();
         if matches!(phase, Phase::Review | Phase::Publish) {
@@ -404,8 +455,63 @@ fn cleanup_request(run_id: &str) -> PhaseRequest {
         max_tasks: None,
         evidence_refs: false,
         wrapping_up: false,
+        scoped_planning: false,
+        work: None,
+        search_budget_remaining: None,
         proposals: Vec::new(),
         base_digest: None,
+    }
+}
+
+async fn clarification_preflight(
+    ctx: &WorkflowContext<ResearchWorkflow>,
+    run_id: &str,
+    noninteractive: bool,
+) -> WorkflowResult<bool> {
+    loop {
+        ctx.wait_condition(|s| !s.paused || s.cancelled).await?;
+        if ctx.state(|s| s.cancelled) {
+            futures::future::pending::<()>().await;
+        }
+        let revision = ctx.state(|s| s.brief.as_ref().unwrap().revision);
+        let clarify = ctx
+            .execute_activity(
+                ResearchActivities::call,
+                request_v2(ctx, run_id, Phase::Clarify, None, None)?,
+                activity_options(),
+            )
+            .fuse();
+        futures::pin_mut!(clarify);
+        let response = temporalio_sdk::workflows::select! {
+            changed = ctx.wait_condition(|s| s.brief.as_ref().is_some_and(|b| b.revision != revision)) => { changed?; None },
+            response = clarify => Some(response?),
+            _ = ctx.timer(Duration::from_secs(1200)) => return Err(terminal_workflow_error("CLARIFICATION_TIMEOUT", "clarification did not complete within its activity budget")),
+        };
+        let Some(response) = response else { continue };
+        let Some(used) = response.searches_used else {
+            return Err(terminal_workflow_error(
+                "INVALID_ACTIVITY_RESPONSE",
+                "clarification omitted search accounting",
+            ));
+        };
+        if ctx.state(|s| used < s.searches_used || used > s.search_cap) {
+            return Err(terminal_workflow_error(
+                "INVALID_ACTIVITY_RESPONSE",
+                "invalid cumulative search accounting",
+            ));
+        }
+        ctx.state_mut(|s| s.searches_used = used);
+        if response.questions.is_empty() {
+            ctx.state_mut(|s| s.clarified_revision = Some(revision));
+            return Ok(true);
+        }
+        if noninteractive {
+            return Ok(false);
+        }
+        ctx.wait_condition(|s| {
+            s.cancelled || s.brief.as_ref().is_some_and(|b| b.revision != revision)
+        })
+        .await?;
     }
 }
 
@@ -436,6 +542,16 @@ async fn run_research_v2(
             });
             active_revision = Some(revision);
         }
+        if ctx.state(|s| s.scoped && s.clarified_revision != Some(revision)) {
+            if !clarification_preflight(ctx, run_id, ctx.state(|s| s.noninteractive)).await? {
+                return Ok(result(ctx, "clarification_required", None, None));
+            }
+            // A clarification answer advances the revision; restart the loop so
+            // stale findings and draft state are reset for that exact revision.
+            if ctx.state(|s| s.brief.as_ref().unwrap().revision != revision) {
+                continue;
+            }
+        }
         let cycle = run_cycle_v2(ctx, run_id, fanout, review_limit, revision).fuse();
         futures::pin_mut!(cycle);
         let done = temporalio_sdk::workflows::select! {
@@ -446,6 +562,153 @@ async fn run_research_v2(
             return Ok(done);
         }
     }
+}
+
+async fn run_scoped_packets(
+    ctx: &WorkflowContext<ResearchWorkflow>,
+    run_id: &str,
+    fanout: usize,
+    revision: u64,
+    mut pending: Vec<agent_core::protocol::WorkPacket>,
+) -> WorkflowResult<Vec<String>> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let allocated: u32 = pending
+        .iter()
+        .map(|w| u32::from(w.effort.search_limit()))
+        .sum();
+    let allowed = ctx.state(|s| {
+        let remaining = s.search_cap.saturating_sub(s.searches_used);
+        if s.cycles == 0 {
+            remaining.min((s.search_cap * 3 / 4).saturating_sub(s.searches_used))
+        } else {
+            remaining
+        }
+    });
+    if pending.len() > MAX_PLANNED_TASKS || allocated > u32::from(allowed) {
+        return Err(terminal_workflow_error(
+            "INVALID_ACTIVITY_RESPONSE",
+            "scoped plan exceeds the search budget",
+        ));
+    }
+    let ids: BTreeSet<String> = pending.iter().map(|w| w.id.clone()).collect();
+    if ids.len() != pending.len()
+        || pending
+            .iter()
+            .any(|w| w.id.is_empty() || w.depends_on.iter().any(|d| !ids.contains(d) || d == &w.id))
+    {
+        return Err(terminal_workflow_error(
+            "INVALID_ACTIVITY_RESPONSE",
+            "invalid scoped dependency graph",
+        ));
+    }
+    let mut done = BTreeMap::<String, String>::new();
+    let mut failed = BTreeSet::<String>::new();
+    let mut gaps = Vec::new();
+    let mut running = Vec::new();
+    loop {
+        let mut i = 0;
+        while i < pending.len() {
+            if pending[i].depends_on.iter().any(|d| failed.contains(d)) {
+                let packet = pending.remove(i);
+                gaps.push(format!(
+                    "Skipped {}: prerequisite evidence was unavailable",
+                    packet.task
+                ));
+                failed.insert(packet.id);
+            } else {
+                i += 1;
+            }
+        }
+        while running.len() < fanout && !ctx.state(|s| s.soft_due || s.paused || s.cancelled) {
+            let Some(index) = pending
+                .iter()
+                .position(|w| w.depends_on.iter().all(|d| done.contains_key(d)))
+            else {
+                break;
+            };
+            let packet = pending.remove(index);
+            let mut req = request_v2(
+                ctx,
+                run_id,
+                Phase::Research,
+                Some(packet.task.clone()),
+                None,
+            )?;
+            for dependency in &packet.depends_on {
+                if let Some(reference) = done.get(dependency)
+                    && !req.findings.contains(reference)
+                {
+                    req.findings.push(reference.clone());
+                }
+            }
+            req.work = Some(packet.clone());
+            ensure_v2_request_size(&req)?;
+            running.push((
+                packet,
+                Box::pin(ctx.execute_activity(ResearchActivities::call, req, activity_options())),
+            ));
+        }
+        if ctx.state(|s| s.soft_due) {
+            for packet in pending.drain(..) {
+                gaps.push(format!(
+                    "Not started before synthesis reserve: {}",
+                    packet.task
+                ));
+            }
+            break;
+        }
+        if running.is_empty() {
+            if pending.is_empty() {
+                break;
+            }
+            if ctx.state(|s| s.paused) {
+                if !checkpoint(ctx, revision).await? {
+                    return Ok(gaps);
+                }
+                continue;
+            }
+            return Err(terminal_workflow_error(
+                "INVALID_ACTIVITY_RESPONSE",
+                "scoped dependency graph has a cycle",
+            ));
+        }
+        let next = std::future::poll_fn(|cx| {
+            for (i, (_, future)) in running.iter_mut().enumerate() {
+                if let std::task::Poll::Ready(value) = future.as_mut().poll(cx) {
+                    let (packet, _) = running.remove(i);
+                    return std::task::Poll::Ready((packet, value));
+                }
+            }
+            std::task::Poll::Pending
+        })
+        .fuse();
+        futures::pin_mut!(next);
+        let response = temporalio_sdk::workflows::select! {
+            due = ctx.wait_condition(|s| s.soft_due) => { due?; None },
+            response = next => Some(response),
+        };
+        match response {
+            None => {
+                for packet in pending.drain(..) {
+                    gaps.push(format!(
+                        "Not started before synthesis reserve: {}",
+                        packet.task
+                    ));
+                }
+                break;
+            }
+            Some((packet, Ok(value))) => {
+                done.insert(packet.id, value.finding.expect("validated finding"));
+            }
+            Some((packet, Err(error))) if matches!(error.reason(), Some(IncomingError::Application(f)) if f.is_non_retryable() && f.type_name() == Some("INVALID_AGENT_OUTPUT")) =>
+            {
+                // Finalize records this operation's authoritative failure gap.
+                failed.insert(packet.id);
+            }
+            Some((_, Err(error))) => return Err(error.into()),
+        }
+    }
+    Ok(gaps)
 }
 
 async fn run_cycle_v2(
@@ -473,65 +736,79 @@ async fn run_cycle_v2(
             due = ctx.wait_condition(|s| s.soft_due) => { due?; None },
             result = plan => Some(result?),
         };
-        let mut tasks = if let Some(plan) = plan {
-            edit_tasks = plan.edit_tasks;
-            rewrite_required = plan.rewrite_required;
-            plan.tasks.into_iter()
+        if ctx.state(|s| s.scoped) {
+            if let Some(plan) = plan {
+                edit_tasks = plan.edit_tasks.clone();
+                rewrite_required = plan.rewrite_required;
+                let dependency_gaps =
+                    run_scoped_packets(ctx, run_id, fanout, revision, plan.work_packets).await?;
+                ctx.state_mut(|s| s.gaps.extend(dependency_gaps));
+            } else {
+                rewrite_required = ctx.state(|s| s.base_draft_id.is_some());
+            }
         } else {
-            // A planner interrupted at the reserve cannot prescribe targeted edits.
-            rewrite_required = ctx.state(|s| s.base_draft_id.is_some());
-            Vec::new().into_iter()
-        };
-        // Poll SDK futures directly: FuturesUnordered installs its own waker,
-        // which the Temporal deterministic executor correctly rejects.
-        let mut running = Vec::new();
-        loop {
-            while running.len() < fanout && !ctx.state(|s| s.soft_due || s.paused || s.cancelled) {
-                let Some(task) = tasks.next() else {
-                    break;
-                };
-                running.push(Box::pin(ctx.execute_activity(
-                    ResearchActivities::call,
-                    request_v2(ctx, run_id, Phase::Research, Some(task), None)?,
-                    activity_options(),
-                )));
-            }
-            if ctx.state(|s| s.soft_due) || (running.is_empty() && tasks.len() == 0) {
-                break;
-            }
-            if running.is_empty() {
-                if !checkpoint(ctx, revision).await? {
-                    return Ok(None);
-                }
-                continue;
-            }
-            let next = std::future::poll_fn(|cx| {
-                for (index, activity) in running.iter_mut().enumerate() {
-                    if let std::task::Poll::Ready(value) = activity.as_mut().poll(cx) {
-                        drop(running.remove(index));
-                        return std::task::Poll::Ready(Some(value));
-                    }
-                }
-                std::task::Poll::Pending
-            })
-            .fuse();
-            futures::pin_mut!(next);
-            let response = temporalio_sdk::workflows::select! {
-                due = ctx.wait_condition(|s| s.soft_due) => { due?; None },
-                response = next => response,
+            let mut tasks = if let Some(plan) = plan {
+                edit_tasks = plan.edit_tasks;
+                rewrite_required = plan.rewrite_required;
+                plan.tasks.into_iter()
+            } else {
+                // A planner interrupted at the reserve cannot prescribe targeted edits.
+                rewrite_required = ctx.state(|s| s.base_draft_id.is_some());
+                Vec::new().into_iter()
             };
-            match response {
-                None => break,
-                Some(Ok(_)) => (), // Finalize reads the authoritative durable receipts.
-                Some(Err(error)) => {
-                    if !matches!(error.reason(), Some(IncomingError::Application(f)) if f.is_non_retryable() && f.type_name() == Some("INVALID_AGENT_OUTPUT"))
-                    {
-                        return Err(error.into());
+            // Poll SDK futures directly: FuturesUnordered installs its own waker,
+            // which the Temporal deterministic executor correctly rejects.
+            let mut running = Vec::new();
+            loop {
+                while running.len() < fanout
+                    && !ctx.state(|s| s.soft_due || s.paused || s.cancelled)
+                {
+                    let Some(task) = tasks.next() else {
+                        break;
+                    };
+                    running.push(Box::pin(ctx.execute_activity(
+                        ResearchActivities::call,
+                        request_v2(ctx, run_id, Phase::Research, Some(task), None)?,
+                        activity_options(),
+                    )));
+                }
+                if ctx.state(|s| s.soft_due) || (running.is_empty() && tasks.len() == 0) {
+                    break;
+                }
+                if running.is_empty() {
+                    if !checkpoint(ctx, revision).await? {
+                        return Ok(None);
+                    }
+                    continue;
+                }
+                let next = std::future::poll_fn(|cx| {
+                    for (index, activity) in running.iter_mut().enumerate() {
+                        if let std::task::Poll::Ready(value) = activity.as_mut().poll(cx) {
+                            drop(running.remove(index));
+                            return std::task::Poll::Ready(Some(value));
+                        }
+                    }
+                    std::task::Poll::Pending
+                })
+                .fuse();
+                futures::pin_mut!(next);
+                let response = temporalio_sdk::workflows::select! {
+                    due = ctx.wait_condition(|s| s.soft_due) => { due?; None },
+                    response = next => response,
+                };
+                match response {
+                    None => break,
+                    Some(Ok(_)) => (), // Finalize reads the authoritative durable receipts.
+                    Some(Err(error)) => {
+                        if !matches!(error.reason(), Some(IncomingError::Application(f)) if f.is_non_retryable() && f.type_name() == Some("INVALID_AGENT_OUTPUT"))
+                        {
+                            return Err(error.into());
+                        }
                     }
                 }
             }
+            drop(running);
         }
-        drop(running);
     }
     if !checkpoint(ctx, revision).await? {
         return Ok(None);
@@ -543,7 +820,22 @@ async fn run_cycle_v2(
             activity_options(),
         )
         .await?;
+    if ctx.state(|s| s.scoped)
+        && !ctx.state(|s| {
+            finalized
+                .searches_used
+                .is_some_and(|used| used >= s.searches_used && used <= s.search_cap)
+        })
+    {
+        return Err(terminal_workflow_error(
+            "INVALID_ACTIVITY_RESPONSE",
+            "invalid cumulative search accounting",
+        ));
+    }
     ctx.state_mut(|s| {
+        if let Some(used) = finalized.searches_used {
+            s.searches_used = used;
+        }
         s.findings = finalized.findings;
         s.gaps = finalized.gaps;
         s.partial = !s.gaps.is_empty();
@@ -776,6 +1068,7 @@ fn terminal_failure_status(error: &temporalio_sdk::WorkflowTermination) -> Optio
         Some("INVALID_ACTIVITY_RESPONSE") => Some("invalid_activity_response"),
         Some("EVIDENCE_CONTEXT_LIMIT") => Some("evidence_context_limit"),
         Some("EDIT_CONFLICT") => Some("edit_conflict"),
+        Some("CLARIFICATION_TIMEOUT") => Some("clarification_timeout"),
         _ => None,
     }
 }
@@ -947,9 +1240,18 @@ fn valid_response_inner(
 ) -> bool {
     let present = |v: &Option<String>| v.as_ref().is_some_and(|s| !s.trim().is_empty());
     match phase {
+        Phase::Clarify => {
+            value.questions.len() <= 4
+                && value
+                    .questions
+                    .iter()
+                    .all(|q| !q.trim().is_empty() && q.len() <= 1000)
+                && (value.questions.is_empty() || present(&value.clarification_id))
+        }
         Phase::Plan => {
-            (allow_empty_plan || !value.tasks.is_empty())
-                && value.tasks.len() + value.edit_tasks.len() <= MAX_PLANNED_TASKS
+            (allow_empty_plan || !value.tasks.is_empty() || !value.work_packets.is_empty())
+                && value.tasks.len().max(value.work_packets.len()) + value.edit_tasks.len()
+                    <= MAX_PLANNED_TASKS
                 && value.tasks.iter().chain(value.edit_tasks.iter()).all(|s| {
                     !s.trim().is_empty() && s.len() <= 512 && !s.chars().any(char::is_control)
                 })
@@ -1014,6 +1316,9 @@ mod tests {
             max_tasks: None,
             evidence_refs: false,
             wrapping_up: false,
+            scoped_planning: false,
+            work: None,
+            search_budget_remaining: None,
             proposals: vec![],
             base_digest: None,
         };

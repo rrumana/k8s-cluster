@@ -42,6 +42,7 @@ pub(crate) async fn title(
         id,
         state,
         title: Some(text.to_owned()),
+        awaiting_input: false,
     }))
 }
 
@@ -86,6 +87,7 @@ pub(crate) async fn read(State(app): State<App>, Path(id): Path<Uuid>) -> Result
         if matches!(
             p,
             "plan"
+                | "clarify"
                 | "research"
                 | "finalize"
                 | "draft"
@@ -105,6 +107,11 @@ pub(crate) async fn read(State(app): State<App>, Path(id): Path<Uuid>) -> Result
         if stamp > updated {
             updated = stamp;
         }
+    }
+    let awaiting_input: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_clarifications WHERE run_id=$1 AND revision=$2 AND answered_at IS NULL)")
+        .bind(id).bind(revision as i64).fetch_one(&mut *tx).await?;
+    if awaiting_input {
+        phase = Some("clarify".into());
     }
     let mut tasks: Vec<(String, String, String)> = Vec::new();
     for receipt in &receipts {
@@ -198,8 +205,20 @@ pub(crate) async fn read(State(app): State<App>, Path(id): Path<Uuid>) -> Result
     let counts_by_type = json!({"research":type_counts("research"),"edit":type_counts("edit")});
     let tasks: Vec<_> = tasks.into_iter().map(|(label,status,kind)| json!({"label":label.chars().take(240).collect::<String>(),"status":status,"type":kind})).collect();
     let created: String = run.get("created_at");
+    // The first investigation clock survives later instructions/revisions.
+    // Clarify is the durable protocol marker; old histories retain their
+    // creation-based elapsed display when no research_started event exists.
+    let clock = sqlx::query("SELECT (SELECT min(created_at)::text FROM run_events WHERE run_id=$1 AND kind='research_started') AS research_started_at,EXISTS(SELECT 1 FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='clarify') AS preflight")
+        .bind(id).fetch_one(&mut *tx).await?;
+    let research_started_at: Option<String> = clock.get("research_started_at");
+    let clock_started = research_started_at.is_some()
+        || (!clock.get::<bool, _>("preflight") && !awaiting_input && !receipts.is_empty());
+    let started = research_started_at.as_ref().unwrap_or(&created);
+    if started > &updated {
+        updated = started.clone();
+    }
     tx.commit().await?;
     Ok(Json(
-        json!({"run_id":id,"revision":revision,"status":state.get("status"),"phase":phase,"cycle":cycle,"started_at":created,"updated_at":updated,"max_concurrency":max_concurrency,"wrapping_up":wrapping_up,"latest_artifact":latest_artifact,"counts_by_type":counts_by_type,"counts":{"planned":planned,"active":active,"completed":completed},"tasks":tasks}),
+        json!({"run_id":id,"revision":revision,"status":state.get("status"),"phase":phase,"cycle":cycle,"started_at":started,"research_started_at":research_started_at,"clock_started":clock_started,"updated_at":updated,"max_concurrency":max_concurrency,"awaiting_input":awaiting_input,"wrapping_up":wrapping_up,"latest_artifact":latest_artifact,"counts_by_type":counts_by_type,"counts":{"planned":planned,"active":active,"completed":completed},"tasks":tasks}),
     ))
 }

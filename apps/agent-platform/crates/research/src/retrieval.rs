@@ -1,0 +1,788 @@
+//! Authenticated, operation-budgeted public MCP gateway.
+use axum::{
+    Json, Router,
+    body::Bytes,
+    extract::State,
+    http::{HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+    routing::post,
+};
+use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header, jwk::JwkSet};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::{PgPool, Row};
+use std::{
+    collections::HashSet,
+    sync::{Arc, RwLock},
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
+
+const MAX_REQUEST: usize = 262_144;
+const MAX_RESPONSE: usize = 2_097_152;
+const TOOLS: &[&str] = &[
+    "calculate",
+    "research_context",
+    "search_papers",
+    "get_papers",
+    "read_paper",
+    "search_public_web",
+    "lookup_doi",
+    "open_document",
+    "paper_outline",
+    "read_document",
+    "find_in_document",
+];
+
+#[derive(Clone)]
+pub struct Retrieval {
+    db: PgPool,
+    client: reqwest::Client,
+    issuer: String,
+    audience: String,
+    atespace: String,
+    namespace: String,
+    agent: String,
+    upstream: String,
+    keys: Arc<RwLock<(JwkSet, Instant)>>,
+}
+pub struct RetrievalConfig {
+    pub issuer: String,
+    pub audience: String,
+    pub ca_pem: Vec<u8>,
+    pub atespace: String,
+    pub namespace: String,
+    pub agent: String,
+    pub upstream: String,
+}
+#[derive(Deserialize)]
+struct Discovery {
+    issuer: String,
+    jwks_uri: String,
+}
+#[derive(Deserialize)]
+struct Actor {
+    atespace: String,
+    #[serde(rename = "actorName")]
+    name: String,
+    #[serde(rename = "actorUID")]
+    uid: String,
+}
+#[derive(Deserialize)]
+struct Claims {
+    sub: String,
+    aud: Value,
+    #[serde(rename = "actor.ate.dev")]
+    actor: Actor,
+    iat: u64,
+    nbf: u64,
+    exp: u64,
+}
+
+impl Retrieval {
+    /// Load trusted keys at startup. Use a dedicated audience and the Substrate CA.
+    pub async fn new(
+        db: PgPool,
+        config: RetrievalConfig,
+    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let RetrievalConfig {
+            issuer,
+            audience,
+            ca_pem,
+            atespace,
+            namespace,
+            agent,
+            upstream,
+        } = config;
+        let i = url::Url::parse(&issuer)?;
+        if i.scheme() != "https"
+            || i.host_str().is_none()
+            || !i.username().is_empty()
+            || i.password().is_some()
+            || i.query().is_some()
+            || i.fragment().is_some()
+            || audience.is_empty()
+            || audience == "kagent-runtime"
+            || atespace.is_empty()
+            || namespace.is_empty()
+            || agent.is_empty()
+        {
+            return Err("invalid retrieval configuration".into());
+        }
+        if upstream != "http://kagent-research.agent-research.svc.cluster.local:8000/mcp" {
+            return Err("invalid retrieval upstream".into());
+        }
+        let certs = reqwest::Certificate::from_pem_bundle(&ca_pem)?;
+        if certs.is_empty() {
+            return Err("empty retrieval CA bundle".into());
+        }
+        let mut builder = reqwest::Client::builder().tls_built_in_root_certs(false);
+        for cert in certs {
+            builder = builder.add_root_certificate(cert);
+        }
+        let client = builder
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(300))
+            .build()?;
+        let d: Discovery = client
+            .get(format!(
+                "{}/.well-known/openid-configuration",
+                issuer.trim_end_matches('/')
+            ))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        let jwks = url::Url::parse(&d.jwks_uri)?;
+        if d.issuer != issuer
+            || jwks.scheme() != "https"
+            || jwks.origin() != i.origin()
+            || !jwks.username().is_empty()
+            || jwks.password().is_some()
+            || jwks.query().is_some()
+            || jwks.fragment().is_some()
+        {
+            return Err("untrusted discovery document".into());
+        }
+        let keys = client
+            .get(jwks.clone())
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<JwkSet>()
+            .await?;
+        let keys = Arc::new(RwLock::new((keys, Instant::now())));
+        let background_keys = keys.clone();
+        let background_client = client.clone();
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_secs(60));
+            interval.tick().await;
+            loop {
+                interval.tick().await;
+                if let Ok(response) = background_client.get(jwks.clone()).send().await
+                    && let Ok(response) = response.error_for_status()
+                    && let Ok(fresh) = response.json::<JwkSet>().await
+                    && let Ok(mut lock) = background_keys.write()
+                {
+                    *lock = (fresh, Instant::now());
+                }
+            }
+        });
+        Ok(Self {
+            db,
+            client,
+            issuer,
+            audience,
+            atespace,
+            namespace,
+            agent,
+            upstream,
+            keys,
+        })
+    }
+    pub fn router(self) -> Router {
+        Router::new().route("/mcp", post(handle)).with_state(self)
+    }
+    fn identity(&self, headers: &HeaderMap) -> Option<(String, String)> {
+        let mut values = headers.get_all("authorization").iter();
+        let token = values.next()?.to_str().ok()?.strip_prefix("Bearer ")?;
+        if values.next().is_some() || token.len() > 16384 {
+            return None;
+        }
+        let h = decode_header(token).ok()?;
+        if !matches!(
+            h.alg,
+            Algorithm::RS256 | Algorithm::RS384 | Algorithm::RS512 | Algorithm::ES256
+        ) {
+            return None;
+        }
+        let keys = self.keys.read().ok()?;
+        if keys.1.elapsed() > Duration::from_secs(300) {
+            return None;
+        }
+        let jwk = keys.0.find(&h.kid?)?;
+        if jwk.common.public_key_use.as_ref() != Some(&jsonwebtoken::jwk::PublicKeyUse::Signature)
+            || format!("{:?}", jwk.common.key_algorithm?) != format!("{:?}", h.alg)
+        {
+            return None;
+        }
+        let mut v = Validation::new(h.alg);
+        v.set_issuer(&[&self.issuer]);
+        v.set_audience(&[&self.audience]);
+        v.validate_nbf = true;
+        v.leeway = 30;
+        v.required_spec_claims = ["exp", "nbf", "iat", "iss", "aud", "sub"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<HashSet<_>>();
+        let c = decode::<Claims>(token, &DecodingKey::from_jwk(jwk).ok()?, &v)
+            .ok()?
+            .claims;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_secs();
+        let runtime_audience = c.aud == "kagent-runtime"
+            || c.aud
+                .as_array()
+                .is_some_and(|a| a.iter().any(|x| x == "kagent-runtime"));
+        if runtime_audience
+            || c.actor.atespace != self.atespace
+            || c.actor.uid.is_empty()
+            || c.actor.uid.len() > 256
+            || c.sub != format!("actor/{}/{}", c.actor.atespace, c.actor.name)
+            || c.iat > now.saturating_add(30)
+            || c.iat > c.exp
+            || c.nbf > c.exp
+        {
+            return None;
+        }
+        let session = c.actor.name.strip_prefix("session-")?;
+        if Uuid::parse_str(session).ok()?.to_string() != session {
+            return None;
+        }
+        Some((session.to_owned(), c.actor.uid))
+    }
+}
+async fn handle(State(s): State<Retrieval>, headers: HeaderMap, body: Bytes) -> Response {
+    if body.len() > MAX_REQUEST {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    }
+    let Some((session, uid)) = s.identity(&headers) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let Ok(request) = serde_json::from_slice::<Value>(&body) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let mcp = headers
+        .get("mcp-session-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| Uuid::parse_str(v).ok());
+    match s.process(&session, &uid, mcp, request).await {
+        Ok((Some(value), id)) => {
+            let mut r = (StatusCode::OK, Json(value)).into_response();
+            if let Some(id) = id {
+                r.headers_mut().insert(
+                    "mcp-session-id",
+                    HeaderValue::from_str(&id.to_string()).unwrap(),
+                );
+            }
+            r
+        }
+        Ok((None, _)) => StatusCode::ACCEPTED.into_response(),
+        Err(status) => status.into_response(),
+    }
+}
+impl Retrieval {
+    async fn process(
+        &self,
+        session: &str,
+        uid: &str,
+        mcp: Option<Uuid>,
+        request: Value,
+    ) -> Result<(Option<Value>, Option<Uuid>), StatusCode> {
+        if request.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        let method = request
+            .get("method")
+            .and_then(Value::as_str)
+            .ok_or(StatusCode::BAD_REQUEST)?;
+        if !matches!(
+            method,
+            "initialize" | "ping" | "tools/list" | "tools/call" | "notifications/initialized"
+        ) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let id = request.get("id");
+        if method != "notifications/initialized"
+            && !id.is_some_and(|v| v.is_string() || v.is_i64() || v.is_u64())
+        {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        let tool = if method == "tools/call" {
+            let name = request
+                .pointer("/params/name")
+                .and_then(Value::as_str)
+                .ok_or(StatusCode::BAD_REQUEST)?;
+            if !TOOLS.contains(&name) {
+                return Err(StatusCode::FORBIDDEN);
+            }
+            Some(name)
+        } else {
+            None
+        };
+        let search = matches!(tool, Some("search_public_web" | "search_papers"));
+        let mut tx = self
+            .db
+            .begin()
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        let rows = sqlx::query("SELECT o.id,b.actor_uid FROM agent_operations o JOIN runs r ON r.id=o.run_id JOIN research_search_budgets b ON b.operation_id=o.id AND b.run_id=o.run_id WHERE o.session_id=$1 AND o.agent_namespace=$2 AND o.agent_name=$3 AND o.status IN ('submitted','running','uncertain') AND NOT o.cancel_requested AND r.state->>'status'='running' AND o.instruction_revision = (r.state->>'revision')::bigint AND NOT EXISTS(SELECT 1 FROM research_cancellations c WHERE c.run_id=o.run_id) FOR UPDATE OF r,o,b")
+            .bind(session).bind(&self.namespace).bind(&self.agent).fetch_all(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        if rows.len() != 1 {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let row = &rows[0];
+        let op: Uuid = row.get("id");
+        let pinned: Option<String> = row.get("actor_uid");
+        if pinned.as_deref().is_some_and(|p| p != uid)
+            || (pinned.is_none() && method != "initialize")
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let mcp_id = if method == "initialize" {
+            if mcp.is_some() {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            let count: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM research_mcp_sessions WHERE operation_id=$1",
+            )
+            .bind(op)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            if count >= 128 {
+                return Err(StatusCode::TOO_MANY_REQUESTS);
+            }
+            if pinned.is_none() {
+                sqlx::query("UPDATE research_search_budgets SET actor_uid=$2 WHERE operation_id=$1 AND actor_uid IS NULL").bind(op).bind(uid).execute(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            }
+            let id = Uuid::new_v4();
+            sqlx::query(
+                "INSERT INTO research_mcp_sessions(id,operation_id,actor_uid) VALUES($1,$2,$3)",
+            )
+            .bind(id)
+            .bind(op)
+            .bind(uid)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            id
+        } else {
+            let id = mcp.ok_or(StatusCode::BAD_REQUEST)?;
+            let valid: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_mcp_sessions WHERE id=$1 AND operation_id=$2 AND actor_uid=$3)").bind(id).bind(op).bind(uid).fetch_one(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            if !valid {
+                return Err(StatusCode::FORBIDDEN);
+            }
+            id
+        };
+        let mut ledger = None;
+        if search {
+            let request_id =
+                serde_json::to_string(id.unwrap()).map_err(|_| StatusCode::BAD_REQUEST)?;
+            if request_id.len() > 256 {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            let hash =
+                Sha256::digest(serde_json::to_vec(&request).map_err(|_| StatusCode::BAD_REQUEST)?)
+                    .to_vec();
+            let prior = sqlx::query("SELECT request_hash,response FROM research_search_requests WHERE operation_id=$1 AND mcp_session_id=$2 AND request_id=$3").bind(op).bind(mcp_id).bind(&request_id).fetch_optional(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            if let Some(row) = prior {
+                if row.get::<Vec<u8>, _>("request_hash") != hash {
+                    return Err(StatusCode::CONFLICT);
+                }
+                let response = row.get::<Option<Value>, _>("response");
+                tx.commit()
+                    .await
+                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                return Ok((
+                    Some(response.unwrap_or_else(|| {
+                        tool_error(
+                            request["id"].clone(),
+                            "SEARCH_OUTCOME_UNCERTAIN",
+                            "The previous search may still be running; use existing findings.",
+                        )
+                    })),
+                    None,
+                ));
+            }
+            let updated = sqlx::query("UPDATE research_search_budgets SET used=used+1 WHERE operation_id=$1 AND used < search_limit").bind(op).execute(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            if updated.rows_affected() == 0 {
+                tx.commit()
+                    .await
+                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                return Ok((
+                    Some(tool_error(
+                        request["id"].clone(),
+                        "SEARCH_BUDGET_EXHAUSTED",
+                        "Search budget exhausted. Finish with existing findings; reading sources remains available.",
+                    )),
+                    None,
+                ));
+            }
+            sqlx::query("INSERT INTO research_search_requests(operation_id,mcp_session_id,request_id,request_hash) VALUES($1,$2,$3,$4)").bind(op).bind(mcp_id).bind(&request_id).bind(hash).execute(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            ledger = Some(request_id);
+        }
+        tx.commit()
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        let mut response = self
+            .client
+            .post(&self.upstream)
+            .header("accept", "application/json")
+            .json(&request)
+            .send()
+            .await
+            .map_err(|_| StatusCode::BAD_GATEWAY)?;
+        if !response.status().is_success() {
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        if response.status() == reqwest::StatusCode::ACCEPTED {
+            return Ok((None, None));
+        }
+        if response
+            .content_length()
+            .is_some_and(|n| n > MAX_RESPONSE as u64)
+        {
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|_| StatusCode::BAD_GATEWAY)?
+        {
+            if chunk.len() > MAX_RESPONSE.saturating_sub(bytes.len()) {
+                return Err(StatusCode::BAD_GATEWAY);
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        let mut output: Value =
+            serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_GATEWAY)?;
+        if output.get("jsonrpc").and_then(Value::as_str) != Some("2.0") || output.get("id") != id {
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        if method == "tools/list" {
+            let tools = output
+                .pointer_mut("/result/tools")
+                .and_then(Value::as_array_mut)
+                .ok_or(StatusCode::BAD_GATEWAY)?;
+            tools.retain(|tool| {
+                tool.get("name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|name| TOOLS.contains(&name))
+            });
+        }
+        if let Some(request_id) = ledger {
+            sqlx::query("UPDATE research_search_requests SET response=$4 WHERE operation_id=$1 AND mcp_session_id=$2 AND request_id=$3 AND response IS NULL").bind(op).bind(mcp_id).bind(request_id).bind(&output).execute(&self.db).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        }
+        Ok((Some(output), (method == "initialize").then_some(mcp_id)))
+    }
+}
+fn tool_error(id: Value, code: &str, message: &str) -> Value {
+    let detail = json!({"code":code,"message":message,"retryable":false});
+    json!({"jsonrpc":"2.0","id":id,"result":{"isError":true,"content":[{"type":"text","text":json!({"error":detail}).to_string()}],"structuredContent":{"error":detail}}})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::postgres::PgPoolOptions;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn test_gateway(db: PgPool, upstream: String) -> Retrieval {
+        Retrieval {
+            db,
+            client: reqwest::Client::new(),
+            issuer: "https://idp.example".into(),
+            audience: "retrieval".into(),
+            atespace: "kagent".into(),
+            namespace: "kagent".into(),
+            agent: "investigator".into(),
+            upstream,
+            keys: Arc::new(RwLock::new((
+                serde_json::from_value(json!({"keys":[]})).unwrap(),
+                Instant::now(),
+            ))),
+        }
+    }
+    #[tokio::test]
+    async fn forged_or_missing_actor_token_is_rejected() {
+        let db = PgPoolOptions::new()
+            .connect_lazy("postgres://test:test@localhost/test")
+            .unwrap();
+        let gateway = test_gateway(db, String::new());
+        assert!(gateway.identity(&HeaderMap::new()).is_none());
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "authorization",
+            HeaderValue::from_static("Bearer eyJhbGciOiJub25lIn0.eyJzdWIiOiJmb3JnZWQifQ."),
+        );
+        assert!(gateway.identity(&headers).is_none());
+    }
+    #[tokio::test]
+    async fn actor_signature_audience_and_identity_are_checked() {
+        let db = PgPoolOptions::new()
+            .connect_lazy("postgres://test:test@localhost/test")
+            .unwrap();
+        let gateway = test_gateway(db, String::new());
+        let keys: JwkSet = serde_json::from_value(json!({"keys":[{"kty":"RSA","n":"yRE6rHuNR0QbHO3H3Kt2pOKGVhQqGZXInOduQNxXzuKlvQTLUTv4l4sggh5_CYYi_cvI-SXVT9kPWSKXxJXBXd_4LkvcPuUakBoAkfh-eiFVMh2VrUyWyj3MFl0HTVF9KwRXLAcwkREiS3npThHRyIxuy0ZMeZfxVL5arMhw1SRELB8HoGfG_AtH89BIE9jDBHZ9dLelK9a184zAf8LwoPLxvJb3Il5nncqPcSfKDDodMFBIMc4lQzDKL5gvmiXLXB1AGLm8KBjfE8s3L5xqi-yUod-j8MtvIj812dkS4QMiRVN_by2h3ZY8LYVGrqZXZTcgn2ujn8uKjXLZVD5TdQ","e":"AQAB","kid":"rsa01","alg":"RS256","use":"sig"}]})).unwrap();
+        *gateway.keys.write().unwrap() = (keys, Instant::now());
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let session = Uuid::new_v4();
+        let mut claims = json!({"iss":"https://idp.example","aud":["retrieval"],"sub":format!("actor/kagent/session-{session}"),"iat":now,"nbf":now,"exp":now+300,"actor.ate.dev":{"atespace":"kagent","actorName":format!("session-{session}"),"actorUID":"uid"}});
+        let mut header = jsonwebtoken::Header::new(Algorithm::RS256);
+        header.kid = Some("rsa01".into());
+        // This public fixture key comes from jsonwebtoken's own test suite and is never a credential.
+        let key = jsonwebtoken::EncodingKey::from_rsa_pem(include_bytes!(
+            "../tests/fixtures/public_test_rsa_key.pem"
+        ))
+        .unwrap();
+        let authorize = |value: &Value| {
+            let token = jsonwebtoken::encode(&header, value, &key).unwrap();
+            let mut h = HeaderMap::new();
+            h.insert(
+                "authorization",
+                HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+            );
+            h
+        };
+        assert_eq!(
+            gateway.identity(&authorize(&claims)),
+            Some((session.to_string(), "uid".into()))
+        );
+        let mut token = jsonwebtoken::encode(&header, &claims, &key).unwrap();
+        let signature_start = token.rfind('.').unwrap() + 1;
+        token.replace_range(
+            signature_start..signature_start + 1,
+            if &token[signature_start..signature_start + 1] == "A" {
+                "B"
+            } else {
+                "A"
+            },
+        );
+        let mut forged = HeaderMap::new();
+        forged.insert(
+            "authorization",
+            HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+        );
+        assert!(gateway.identity(&forged).is_none());
+        claims["aud"] = json!(["retrieval", "kagent-runtime"]);
+        assert!(gateway.identity(&authorize(&claims)).is_none());
+        claims["aud"] = json!(["other"]);
+        assert!(gateway.identity(&authorize(&claims)).is_none());
+        claims["aud"] = json!(["retrieval"]);
+        claims["actor.ate.dev"]["atespace"] = json!("other");
+        assert!(gateway.identity(&authorize(&claims)).is_none());
+        claims["actor.ate.dev"]["atespace"] = json!("kagent");
+        claims["exp"] = json!(now - 60);
+        assert!(gateway.identity(&authorize(&claims)).is_none());
+    }
+    #[tokio::test]
+    #[ignore = "requires a disposable empty PostgreSQL DATABASE_URL"]
+    async fn operation_budget_is_atomic_and_deduplicated() {
+        let db = PgPoolOptions::new()
+            .max_connections(16)
+            .connect(&std::env::var("DATABASE_URL").unwrap())
+            .await
+            .unwrap();
+        sqlx::raw_sql("CREATE TABLE runs(id uuid PRIMARY KEY,state jsonb NOT NULL); CREATE TABLE agent_operations(id uuid PRIMARY KEY,run_id uuid NOT NULL REFERENCES runs(id),session_id text,agent_namespace text,agent_name text,status text,cancel_requested boolean NOT NULL DEFAULT false,instruction_revision bigint); CREATE TABLE research_cancellations(run_id uuid PRIMARY KEY REFERENCES runs(id));").execute(&db).await.unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../../migrations/0013_research_search_budget.sql"
+        ))
+        .execute(&db)
+        .await
+        .unwrap();
+        let run = Uuid::new_v4();
+        let op = Uuid::new_v4();
+        let session = Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO runs VALUES($1,$2)")
+            .bind(run)
+            .bind(json!({"status":"running","revision":1}))
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO agent_operations VALUES($1,$2,$3,'kagent','investigator','running',false,1)").bind(op).bind(run).bind(&session).execute(&db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO research_search_budgets(operation_id,run_id,search_limit) VALUES($1,$2,8)",
+        )
+        .bind(op)
+        .bind(run)
+        .execute(&db)
+        .await
+        .unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        let app = Router::new().route(
+            "/mcp",
+            post(move |Json(v): Json<Value>| {
+                let counter = counter.clone();
+                async move {
+                    if v["method"] == "tools/call" {
+                        counter.fetch_add(1, Ordering::SeqCst);
+                    }
+                    if v["method"] == "tools/list" {
+                        Json(json!({"jsonrpc":"2.0","id":v["id"],"result":{"tools":[{"name":"search_papers"},{"name":"trending_papers"},{"name":"calculate"}]}}))
+                    } else { Json(json!({"jsonrpc":"2.0","id":v["id"],"result":{"isError":false}})) }
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let gateway = test_gateway(db.clone(), format!("http://{address}/mcp"));
+        assert_eq!(
+            gateway
+                .process(
+                    &Uuid::new_v4().to_string(),
+                    "uid",
+                    None,
+                    json!({"jsonrpc":"2.0","id":1,"method":"initialize"})
+                )
+                .await
+                .unwrap_err(),
+            StatusCode::FORBIDDEN
+        );
+        let (_, mcp) = gateway
+            .process(
+                &session,
+                "uid",
+                None,
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize"}),
+            )
+            .await
+            .unwrap();
+        let mcp = mcp.unwrap();
+        let listed = gateway
+            .process(
+                &session,
+                "uid",
+                Some(mcp),
+                json!({"jsonrpc":"2.0","id":9,"method":"tools/list"}),
+            )
+            .await
+            .unwrap()
+            .0
+            .unwrap();
+        assert_eq!(
+            listed["result"]["tools"],
+            json!([{"name":"search_papers"},{"name":"calculate"}])
+        );
+        assert_eq!(gateway.process(&session,"uid",Some(mcp),json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"trending_papers","arguments":{}}})).await.unwrap_err(),StatusCode::FORBIDDEN);
+        assert_eq!(
+            gateway
+                .process(
+                    &session,
+                    "other",
+                    Some(mcp),
+                    json!({"jsonrpc":"2.0","id":1,"method":"ping"})
+                )
+                .await
+                .unwrap_err(),
+            StatusCode::FORBIDDEN
+        );
+        let mut tasks = Vec::new();
+        for i in 0..12 {
+            let gateway = gateway.clone();
+            let session = session.clone();
+            tasks.push(tokio::spawn(async move { gateway.process(&session,"uid",Some(mcp),json!({"jsonrpc":"2.0","id":i,"method":"tools/call","params":{"name":"search_public_web","arguments":{"query":format!("q{i}")}}})).await.unwrap().0.unwrap() }));
+        }
+        let mut accepted = 0;
+        let mut exhausted = 0;
+        let mut accepted_request = None;
+        for (i, task) in tasks.into_iter().enumerate() {
+            let r = task.await.unwrap();
+            if r["result"]["isError"] == false {
+                accepted += 1;
+                accepted_request = Some(i);
+            } else {
+                assert_eq!(
+                    r["result"]["structuredContent"]["error"]["code"],
+                    "SEARCH_BUDGET_EXHAUSTED"
+                );
+                exhausted += 1;
+            }
+        }
+        assert_eq!(
+            (accepted, exhausted, calls.load(Ordering::SeqCst)),
+            (8, 4, 8)
+        );
+        let i = accepted_request.unwrap();
+        let request = json!({"jsonrpc":"2.0","id":i,"method":"tools/call","params":{"name":"search_public_web","arguments":{"query":format!("q{i}")}}});
+        assert_eq!(
+            gateway
+                .process(&session, "uid", Some(mcp), request.clone())
+                .await
+                .unwrap()
+                .0
+                .unwrap()["result"]["isError"],
+            false
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 8);
+        let mut changed = request;
+        changed["params"]["arguments"]["query"] = json!("different");
+        assert_eq!(
+            gateway
+                .process(&session, "uid", Some(mcp), changed)
+                .await
+                .unwrap_err(),
+            StatusCode::CONFLICT
+        );
+        let read = json!({"jsonrpc":"2.0","id":100,"method":"tools/call","params":{"name":"read_document","arguments":{"document_id":"fixture"}}});
+        assert_eq!(
+            gateway
+                .process(&session, "uid", Some(mcp), read)
+                .await
+                .unwrap()
+                .0
+                .unwrap()["result"]["isError"],
+            false
+        );
+        let (_, next_mcp) = gateway
+            .process(
+                &session,
+                "uid",
+                None,
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize"}),
+            )
+            .await
+            .unwrap();
+        assert_ne!(mcp, next_mcp.unwrap());
+        sqlx::query("UPDATE runs SET state=jsonb_set(state,'{revision}','2') WHERE id=$1")
+            .bind(run)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(
+            gateway
+                .process(
+                    &session,
+                    "uid",
+                    Some(mcp),
+                    json!({"jsonrpc":"2.0","id":49,"method":"ping"})
+                )
+                .await
+                .unwrap_err(),
+            StatusCode::FORBIDDEN
+        );
+        sqlx::query("UPDATE runs SET state=jsonb_set(state,'{revision}','1') WHERE id=$1")
+            .bind(run)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE agent_operations SET cancel_requested=true WHERE id=$1")
+            .bind(op)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(
+            gateway
+                .process(
+                    &session,
+                    "uid",
+                    Some(mcp),
+                    json!({"jsonrpc":"2.0","id":50,"method":"ping"})
+                )
+                .await
+                .unwrap_err(),
+            StatusCode::FORBIDDEN
+        );
+        server.abort();
+    }
+}

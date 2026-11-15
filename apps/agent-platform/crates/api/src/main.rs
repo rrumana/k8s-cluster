@@ -1,4 +1,5 @@
 mod artifacts;
+mod clarification;
 mod memory;
 mod proactive;
 mod progress;
@@ -93,6 +94,7 @@ struct Record {
     id: Uuid,
     state: Value,
     title: Option<String>,
+    awaiting_input: bool,
 }
 async fn create(
     State(app): State<App>,
@@ -145,12 +147,17 @@ async fn create(
         } else {
             StatusCode::OK
         },
-        Json(Record { id, state, title }),
+        Json(Record {
+            id,
+            state,
+            title,
+            awaiting_input: false,
+        }),
     ))
 }
 async fn list(State(app): State<App>) -> Result<Json<Vec<Record>>> {
     let rows = sqlx::query(
-        "SELECT id,state,title FROM runs WHERE owner=$1 ORDER BY created_at DESC LIMIT 100",
+        "SELECT id,state,title,EXISTS(SELECT 1 FROM research_clarifications c WHERE c.run_id=runs.id AND c.revision=(runs.state->>'revision')::bigint AND c.answered_at IS NULL) AS awaiting_input FROM runs WHERE owner=$1 ORDER BY created_at DESC LIMIT 100",
     )
     .bind(app.owner.as_ref())
     .fetch_all(&app.db)
@@ -161,12 +168,13 @@ async fn list(State(app): State<App>) -> Result<Json<Vec<Record>>> {
                 id: r.get("id"),
                 state: r.get("state"),
                 title: r.get("title"),
+                awaiting_input: r.get("awaiting_input"),
             })
             .collect(),
     ))
 }
 async fn read(State(app): State<App>, Path(id): Path<Uuid>) -> Result<Json<Record>> {
-    let row = sqlx::query("SELECT state,title FROM runs WHERE id=$1 AND owner=$2")
+    let row = sqlx::query("SELECT state,title,EXISTS(SELECT 1 FROM research_clarifications c WHERE c.run_id=runs.id AND c.revision=(runs.state->>'revision')::bigint AND c.answered_at IS NULL) AS awaiting_input FROM runs WHERE id=$1 AND owner=$2")
         .bind(id)
         .bind(app.owner.as_ref())
         .fetch_optional(&app.db)
@@ -176,6 +184,7 @@ async fn read(State(app): State<App>, Path(id): Path<Uuid>) -> Result<Json<Recor
         id,
         state: row.get("state"),
         title: row.get("title"),
+        awaiting_input: row.get("awaiting_input"),
     }))
 }
 #[derive(Deserialize)]
@@ -226,6 +235,7 @@ async fn command(
             id,
             state: previous.get("result"),
             title: row.get("title"),
+            awaiting_input: false,
         }));
     }
     let mut run: Run = serde_json::from_value(row.get("state"))
@@ -259,6 +269,7 @@ async fn command(
         id,
         state,
         title: row.get("title"),
+        awaiting_input: false,
     }))
 }
 async fn events(
@@ -301,6 +312,9 @@ async fn capabilities(State(app): State<App>) -> Json<Value> {
 }
 async fn ready(State(app): State<App>) -> Result<StatusCode> {
     sqlx::query("SELECT id FROM research_artifacts LIMIT 0")
+        .execute(&app.db)
+        .await?;
+    sqlx::query("SELECT id FROM research_clarifications LIMIT 0")
         .execute(&app.db)
         .await?;
     sqlx::query("SELECT id FROM outbox LIMIT 0")
@@ -366,11 +380,17 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .route("/runs/{id}/artifacts", get(artifacts::list))
         .route("/artifacts/{id}", get(artifacts::get))
         .route("/memories", post(memory::create).get(memory::list))
+        .route("/memories/search", get(memory::search))
         .route("/memories/{id}", axum::routing::delete(memory::delete))
         .route("/memories/{id}/confirm", post(memory::confirm))
         .route("/runs", post(create).get(list))
         .route("/runs/{id}", get(read))
         .route("/runs/{id}/progress", get(progress::read))
+        .route("/runs/{id}/clarification", get(clarification::pending))
+        .route(
+            "/runs/{id}/clarification/{clarification_id}",
+            post(clarification::answer),
+        )
         .route("/runs/{id}/title", post(progress::title))
         .route("/runs/{id}/commands", post(command))
         .route("/runs/{id}/events", get(events))

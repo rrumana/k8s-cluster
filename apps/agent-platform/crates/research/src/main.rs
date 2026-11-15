@@ -1,6 +1,7 @@
 use agent_kagent::{Client, Config, session::ResourceReference};
 use agent_research::{
     Executor,
+    retrieval::{Retrieval, RetrievalConfig},
     service::{Roles, Service},
 };
 use sqlx::{
@@ -54,7 +55,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let mut service = Service::new(
         db.clone(),
-        Executor::new(db, client),
+        Executor::new(db.clone(), client),
         roles,
         &required("RESEARCH_ACTIVITY_TOKEN")?,
         test_mode,
@@ -72,6 +73,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             name,
         })?;
     }
+    let retrieval = if let Ok(name) = std::env::var("KAGENT_SCOPED_RESEARCH_AGENT") {
+        service = service.with_scoped_research_role(ResourceReference {
+            namespace: namespace.clone(),
+            name: name.clone(),
+        })?;
+        Some(
+            Retrieval::new(
+                db,
+                RetrievalConfig {
+                    issuer: required("RETRIEVAL_JWT_ISSUER")?,
+                    audience: required("RETRIEVAL_JWT_AUDIENCE")?,
+                    ca_pem: std::fs::read(required("RETRIEVAL_CA_PATH")?)?,
+                    atespace: required("RETRIEVAL_ATESPACE")?,
+                    namespace: namespace.clone(),
+                    agent: name,
+                    upstream: "http://kagent-research.agent-research.svc.cluster.local:8000/mcp"
+                        .into(),
+                },
+            )
+            .await
+            .map_err(|_| "retrieval identity initialization failed")?,
+        )
+    } else {
+        None
+    };
     let reconciler = service.clone();
     tokio::spawn(async move {
         loop {
@@ -83,6 +109,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::env::var("LISTEN_ADDRESS").unwrap_or("127.0.0.1:8082".into()),
     )
     .await?;
-    axum::serve(listener, service.router()).await?;
+    let mut app = service.router();
+    if let Some(retrieval) = retrieval {
+        app = app.merge(retrieval.router());
+    }
+    axum::serve(listener, app).await?;
     Ok(())
 }

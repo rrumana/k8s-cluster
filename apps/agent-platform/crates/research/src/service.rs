@@ -20,6 +20,8 @@ use std::time::Duration;
 use subtle::ConstantTimeEq;
 use tokio::time::Instant;
 use uuid::Uuid;
+#[path = "planning.rs"]
+mod planning;
 
 #[derive(Clone)]
 pub struct Roles {
@@ -41,7 +43,7 @@ impl Roles {
     }
     fn for_phase(&self, phase: Phase) -> Option<session::ResourceReference> {
         match phase {
-            Phase::Plan => Some(self.plan.clone()),
+            Phase::Clarify | Phase::Plan => Some(self.plan.clone()),
             Phase::Research => Some(self.research.clone()),
             Phase::Draft => Some(self.draft.clone()),
             Phase::Review => Some(self.review.clone()),
@@ -59,6 +61,7 @@ pub struct Service {
     allow_unverified_reports: bool,
     repair_role: Option<session::ResourceReference>,
     editor_role: Option<session::ResourceReference>,
+    scoped_research_role: Option<session::ResourceReference>,
 }
 impl Service {
     pub fn new(
@@ -82,6 +85,7 @@ impl Service {
             allow_unverified_reports: false,
             repair_role: None,
             editor_role: None,
+            scoped_research_role: None,
         })
     }
     /// Explicitly opt in to reports whose sources are model-reported and unverified.
@@ -145,6 +149,27 @@ impl Service {
             .route("/healthz", get(|| async { "ok" }))
             .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
             .with_state(self)
+    }
+    pub fn with_scoped_research_role(
+        mut self,
+        role: session::ResourceReference,
+    ) -> std::result::Result<Self, &'static str> {
+        if role.namespace != self.roles.research.namespace
+            || role.name.is_empty()
+            || [
+                &self.roles.plan,
+                &self.roles.research,
+                &self.roles.draft,
+                &self.roles.review,
+            ]
+            .contains(&&role)
+            || self.editor_role.as_ref() == Some(&role)
+            || self.repair_role.as_ref() == Some(&role)
+        {
+            return Err("scoped investigator must be a distinct role in the research namespace");
+        }
+        self.scoped_research_role = Some(role);
+        Ok(self)
     }
 }
 #[derive(Debug)]
@@ -296,6 +321,14 @@ async fn activity(
                     .await
                 {
                     Ok(response) => Ok(response),
+                    Err(ServiceError(StatusCode::BAD_GATEWAY, reason))
+                        if request.scoped_planning
+                            && matches!(request.phase, Phase::Clarify | Phase::Plan) =>
+                    {
+                        service
+                            .retry_planner(run_id, &run, &request, draft, &operation, reason)
+                            .await
+                    }
                     Err(ServiceError(StatusCode::BAD_GATEWAY, _)) => {
                         service
                             .repair(run_id, &run, &request, draft, &operation, &task)
@@ -387,6 +420,15 @@ impl Service {
                 return Err(conflict());
             }
         }
+        if request.scoped_planning && request.phase == Phase::Plan {
+            let clarified: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='clarify' AND request->'brief'=$2 AND response IS NOT NULL AND COALESCE(response->'questions','[]'::jsonb)='[]'::jsonb)")
+                .bind(run_id).bind(json!(request.brief)).fetch_one(&mut *tx).await?;
+            if !clarified {
+                return Err(conflict());
+            }
+            sqlx::query("INSERT INTO run_events(run_id,kind,payload) SELECT $1,'research_started',$2 WHERE NOT EXISTS(SELECT 1 FROM run_events WHERE run_id=$1 AND kind='research_started')")
+                .bind(run_id).bind(json!({"revision":request.brief.revision})).execute(&mut *tx).await?;
+        }
         if request.phase == Phase::Cancel {
             sqlx::query(
                 "INSERT INTO research_cancellations(run_id) VALUES($1) ON CONFLICT DO NOTHING",
@@ -454,7 +496,13 @@ impl Service {
             }
             None
         };
-        let agent = if request.phase == Phase::Edit {
+        let agent = if request.scoped_planning && request.phase == Phase::Research {
+            Some(
+                self.scoped_research_role
+                    .clone()
+                    .ok_or_else(|| unavailable("scoped investigator is not configured"))?,
+            )
+        } else if request.phase == Phase::Edit {
             self.editor_role.clone()
         } else {
             self.roles.for_phase(request.phase)
@@ -480,10 +528,9 @@ impl Service {
             };
             let proposals = if request.evidence_refs
                 && request.phase == Phase::Draft
-                && draft.is_some()
+                && let Some(base) = draft.as_ref()
             {
-                Self::resolve_proposals(&mut tx, run_id, request, draft.as_ref().expect("checked"))
-                    .await?
+                Self::resolve_proposals(&mut tx, run_id, request, base).await?
             } else {
                 Vec::new()
             };
@@ -491,7 +538,11 @@ impl Service {
                 run_id,
                 step_key: step_key.into(),
                 agent,
-                message: serde_json::to_string(&if request.evidence_refs {
+                message: serde_json::to_string(&if request.scoped_planning {
+                    let answers: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_object('questions',questions,'answer',answer) FROM research_clarifications WHERE run_id=$1 AND revision < $2 AND answered_at IS NOT NULL ORDER BY revision")
+                        .bind(run_id).bind(request.brief.revision as i64).fetch_all(&mut *tx).await?;
+                    planning::prompt_v4(&expanded, draft.as_ref(), run.request.profile.fanout, &row.get::<String, _>("as_of_date"), self.test_mode, &proposals, &answers)?
+                } else if request.evidence_refs {
                     prompt_v3(
                         &expanded,
                         draft.as_ref(),
@@ -543,6 +594,16 @@ impl Service {
             sqlx::query("INSERT INTO agent_operations(id,run_id,step_key,session_request_id,message_id,status,agent_namespace,agent_name,request_sha256,instruction_revision) VALUES($1,$2,$3,$4,$5,'prepared',$6,$7,$8,$9) ON CONFLICT(run_id,step_key) DO NOTHING")
                 .bind(id).bind(run_id).bind(step_key).bind(format!("session-{id}")).bind(format!("message-{id}"))
                 .bind(&operation.agent.namespace).bind(&operation.agent.name).bind(request_hash(&operation)).bind(request.brief.revision as i64).execute(&mut *tx).await?;
+            if request.scoped_planning && request.phase == Phase::Research {
+                planning::reserve_search_budget(
+                    &mut tx,
+                    run_id,
+                    step_key,
+                    request,
+                    run.request.profile.budget_seconds,
+                )
+                .await?;
+            }
             Some(operation)
         } else {
             None
@@ -630,10 +691,11 @@ impl Service {
             .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).bind(base.id).fetch_all(&mut **tx).await?;
         for row in failures {
             let task: String = row.get("task");
-            if let Some(count) = remaining.get_mut(&task) {
-                if *count > 0 && request.feedback.iter().any(|entry| entry.contains(&task)) {
-                    *count -= 1;
-                }
+            if let Some(count) = remaining.get_mut(&task)
+                && *count > 0
+                && request.feedback.iter().any(|entry| entry.contains(&task))
+            {
+                *count -= 1;
             }
         }
         if remaining.values().any(|count| *count > 0) {
@@ -877,9 +939,24 @@ impl Service {
         };
         let mut response = PhaseResponse::default();
         match request.phase {
+            Phase::Clarify => {
+                if !request.scoped_planning {
+                    return Err(invalid());
+                }
+                response.questions = planning::questions(&value)?;
+            }
             Phase::Plan => {
-                let tasks = strings(value.get("tasks"))
-                    .ok_or(ServiceError(StatusCode::BAD_GATEWAY, "invalid plan result"))?;
+                let tasks = if request.scoped_planning {
+                    response.work_packets = planning::packets(&value, request)?;
+                    response
+                        .work_packets
+                        .iter()
+                        .map(|w| w.task.clone())
+                        .collect()
+                } else {
+                    strings(value.get("tasks"))
+                        .ok_or(ServiceError(StatusCode::BAD_GATEWAY, "invalid plan result"))?
+                };
                 let edits = if request.evidence_refs {
                     match value.get("edit_tasks") {
                         Some(v) => strings(Some(v))
@@ -1198,6 +1275,32 @@ impl Service {
             }
         }
         let mut persisted = response.clone();
+        if request.scoped_planning && request.phase == Phase::Clarify {
+            let used: i64 = sqlx::query_scalar(
+                "SELECT COALESCE(sum(used),0)::bigint FROM research_search_budgets WHERE run_id=$1",
+            )
+            .bind(run_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            persisted.searches_used =
+                Some(u16::try_from(used).map_err(|_| unavailable("invalid search usage"))?);
+        }
+        if request.phase == Phase::Clarify && !response.questions.is_empty() {
+            let id = Uuid::new_v4();
+            sqlx::query("INSERT INTO research_clarifications(id,run_id,revision,questions) VALUES($1,$2,$3,$4) ON CONFLICT(run_id,revision) DO NOTHING")
+                .bind(id).bind(run_id).bind(request.brief.revision as i64).bind(json!(response.questions)).execute(&mut *tx).await?;
+            let saved = sqlx::query(
+                "SELECT id,questions FROM research_clarifications WHERE run_id=$1 AND revision=$2",
+            )
+            .bind(run_id)
+            .bind(request.brief.revision as i64)
+            .fetch_one(&mut *tx)
+            .await?;
+            if saved.get::<Value, _>("questions") != json!(response.questions) {
+                return Err(conflict());
+            }
+            persisted.clarification_id = Some(saved.get::<Uuid, _>("id").to_string());
+        }
         if request.evidence_refs && request.phase == Phase::Research {
             let fenced: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_finalizations WHERE run_id=$1 AND revision=$2 AND cycle=$3)")
                 .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).fetch_one(&mut *tx).await?;
@@ -1391,6 +1494,9 @@ impl Service {
         if let Some(role) = &self.repair_role {
             role_names.push(role.name.clone());
         }
+        if let Some(role) = &self.scoped_research_role {
+            role_names.push(role.name.clone());
+        }
         let rows = sqlx::query("SELECT id,agent_namespace,agent_name FROM agent_operations WHERE run_id=$1 AND (instruction_revision IS NULL OR instruction_revision <= $2) AND agent_namespace=$3 AND agent_name=ANY($4) AND status NOT IN ('completed','cancelled','failed')")
             .bind(run_id).bind(request.brief.revision as i64).bind(&self.roles.research.namespace).bind(&role_names).fetch_all(&mut *tx).await?;
         tx.commit().await?;
@@ -1459,10 +1565,10 @@ impl Service {
         for row in rows {
             let payload: Value = row.get("request");
             let cycle = payload.get("cycle").and_then(Value::as_u64).unwrap_or(0) as u8;
-            if let Some(value) = row.get::<Option<Value>, _>("response") {
-                if let Some(tasks) = strings(value.get("tasks")) {
-                    plans.entry(cycle).or_insert(tasks);
-                }
+            if let Some(value) = row.get::<Option<Value>, _>("response")
+                && let Some(tasks) = strings(value.get("tasks"))
+            {
+                plans.entry(cycle).or_insert(tasks);
             }
         }
         let mut gaps = Vec::new();
@@ -1474,7 +1580,7 @@ impl Service {
                         if *available > 0 {
                             *available -= 1;
                         } else {
-                            gaps.push(format!("Cycle {cycle}: {task}"));
+                            gaps.push(if request.scoped_planning { planning::missing_gap(cycle, task, &request.gaps) } else { format!("Cycle {cycle}: {task}") });
                         }
                     }
                 }
@@ -1485,8 +1591,20 @@ impl Service {
         if gaps.len() > 168 || gaps.iter().any(|gap| gap.len() > 600) {
             return Err(evidence_context_limit());
         }
+        let searches_used = if request.scoped_planning {
+            let used: i64 = sqlx::query_scalar(
+                "SELECT COALESCE(sum(used),0)::bigint FROM research_search_budgets WHERE run_id=$1",
+            )
+            .bind(run_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            Some(u16::try_from(used).map_err(|_| unavailable("invalid search usage"))?)
+        } else {
+            None
+        };
         let response = PhaseResponse {
             approved: true,
+            searches_used,
             findings,
             gaps,
             ..Default::default()
@@ -2160,16 +2278,16 @@ fn prompt_v3(
     value["partial"] = json!(request.partial);
     value["gaps"] = json!(request.gaps);
     value["edit_proposals"] = json!(proposals);
-    if let Some(base) = draft {
-        if matches!(request.phase, Phase::Plan | Phase::Edit | Phase::Draft) {
-            value["draft_body_markdown"] = base
-                .content
-                .get("model_body")
-                .cloned()
-                .unwrap_or_else(|| base.content["markdown"].clone());
-            if let Some(object) = value.as_object_mut() {
-                object.remove("draft_markdown");
-            }
+    if let Some(base) = draft
+        && matches!(request.phase, Phase::Plan | Phase::Edit | Phase::Draft)
+    {
+        value["draft_body_markdown"] = base
+            .content
+            .get("model_body")
+            .cloned()
+            .unwrap_or_else(|| base.content["markdown"].clone());
+        if let Some(object) = value.as_object_mut() {
+            object.remove("draft_markdown");
         }
     }
     value["output_limits"] = json!({"title_bytes_max":512,"url_bytes_max":2048,"finding_bytes_max":131072,"limitation_bytes_max":4096,"max_tasks":request.max_tasks.unwrap_or(56)});
@@ -2407,7 +2525,7 @@ mod tests {
             json!({"error":{"code":"INVALID_AGENT_OUTPUT","retryable":false}})
         );
     }
-    fn request() -> PhaseRequest {
+    pub(super) fn request() -> PhaseRequest {
         PhaseRequest {
             run_id: Uuid::new_v4().to_string(),
             phase: Phase::Draft,
@@ -2427,6 +2545,9 @@ mod tests {
             proposals: vec![],
             base_digest: None,
             wrapping_up: false,
+            scoped_planning: false,
+            work: None,
+            search_budget_remaining: None,
         }
     }
     #[test]
@@ -2456,6 +2577,7 @@ mod tests {
     fn changed_ordered_brief_invalidates_scope_and_review_digest() {
         let request = request();
         let mut run = Run::new(NewRun {
+            noninteractive: false,
             kind: RunKind::Research,
             brief: "Compare sources".into(),
             profile: Profile::default(),

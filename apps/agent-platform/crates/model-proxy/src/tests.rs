@@ -2,7 +2,7 @@ use super::*;
 use axum::{body::to_bytes, http::Request};
 use std::sync::{
     Mutex,
-    atomic::{AtomicBool, AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
 };
 use tokio::net::TcpListener;
 use tower::ServiceExt;
@@ -16,6 +16,10 @@ struct FakeAdmission {
     quarantined: AtomicUsize,
     background: AtomicBool,
     deny: AtomicBool,
+    delay_ms: AtomicU64,
+    limited: AtomicBool,
+    active: AtomicUsize,
+    max_active: AtomicUsize,
 }
 #[async_trait]
 impl Admission for FakeAdmission {
@@ -23,8 +27,24 @@ impl Admission for FakeAdmission {
         self.acquired.fetch_add(1, Ordering::SeqCst);
         self.background
             .store(matches!(class, Class::Background), Ordering::SeqCst);
+        let delay = self.delay_ms.load(Ordering::SeqCst);
+        if delay != 0 {
+            tokio::time::sleep(Duration::from_millis(delay)).await;
+        }
         if self.deny.load(Ordering::SeqCst) {
             return Ok(None);
+        }
+        if self.limited.load(Ordering::SeqCst) {
+            #[allow(deprecated)] // `try_update` is unavailable on the workspace's minimum Rust.
+            let Ok(old) = self
+                .active
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+                    (n < 14).then_some(n + 1)
+                })
+            else {
+                return Ok(None);
+            };
+            self.max_active.fetch_max(old + 1, Ordering::SeqCst);
         }
         Ok(Some(Permit {
             pool: "inference".into(),
@@ -35,13 +55,38 @@ impl Admission for FakeAdmission {
     }
     async fn release(&self, _: &Permit) -> Result<bool, AdmissionError> {
         self.released.fetch_add(1, Ordering::SeqCst);
+        if self.limited.load(Ordering::SeqCst) {
+            self.active.fetch_sub(1, Ordering::SeqCst);
+        }
         Ok(true)
     }
     async fn quarantine(&self, _: &Permit) {
         self.quarantined.fetch_add(1, Ordering::SeqCst);
     }
 }
+
+#[tokio::test]
+async fn timed_out_admission_releases_a_late_permit_without_dispatch() {
+    let admission = Arc::new(FakeAdmission::default());
+    admission.delay_ms.store(100, Ordering::SeqCst);
+    let app = configured(
+        "http://127.0.0.1:9/v1/chat/completions".into(),
+        admission.clone(),
+    );
+    let response = app
+        .oneshot(request(BACKGROUND, message(false)))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    settled(&admission).await;
+    assert_eq!(admission.acquired.load(Ordering::SeqCst), 1);
+    assert_eq!(admission.released.load(Ordering::SeqCst), 1);
+    assert_eq!(admission.quarantined.load(Ordering::SeqCst), 0);
+}
 fn configured(url: String, admission: Arc<FakeAdmission>) -> Router {
+    configured_wait(url, admission, Duration::from_millis(30))
+}
+fn configured_wait(url: String, admission: Arc<FakeAdmission>, wait: Duration) -> Router {
     router(
         Config {
             interactive_key: INTERACTIVE.into(),
@@ -49,7 +94,7 @@ fn configured(url: String, admission: Arc<FakeAdmission>) -> Router {
             upstream_chat_url: url,
             upstream_api_key: "server-side-upstream-key".into(),
             upstream_timeout: Duration::from_secs(2),
-            admission_wait: Duration::from_millis(30),
+            admission_wait: wait,
         },
         admission,
     )
@@ -261,6 +306,9 @@ async fn missing_done_and_upstream_internal_error_quarantine_but_explicit_reject
             .oneshot(request(INTERACTIVE, message(true)))
             .await
             .unwrap();
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            assert_eq!(response.headers()["x-agent-rate-limit-source"], "upstream");
+        }
         let bytes = to_bytes(response.into_body(), BODY_LIMIT).await.unwrap();
         assert!(!String::from_utf8_lossy(&bytes).contains("private backend details"));
         settled(&admission).await;
@@ -311,6 +359,10 @@ async fn admission_wait_and_request_size_are_bounded() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        response.headers()["x-agent-rate-limit-source"],
+        "local_queue"
+    );
     assert!(start.elapsed() < Duration::from_secs(1));
     let huge = Request::builder()
         .method("POST")
@@ -324,6 +376,96 @@ async fn admission_wait_and_request_size_are_bounded() {
         StatusCode::PAYLOAD_TOO_LARGE
     );
     assert_eq!(admission.released.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn bounded_background_waiters_leave_interactive_admission_available() {
+    let upstream = Router::new().route(
+        "/v1/chat/completions",
+        post(|| async {
+            (
+                [(header::CONTENT_TYPE, "application/json")],
+                r#"{"choices":[{"finish_reason":"stop"}]}"#,
+            )
+        }),
+    );
+    let (url, server) = mock(upstream).await;
+    let admission = Arc::new(FakeAdmission::default());
+    admission.deny.store(true, Ordering::SeqCst);
+    let app = configured_wait(url, admission.clone(), Duration::from_secs(3));
+    let mut tasks = Vec::new();
+    for _ in 0..BACKGROUND_WAITERS {
+        let app = app.clone();
+        tasks.push(tokio::spawn(async move {
+            app.oneshot(request(BACKGROUND, message(false)))
+                .await
+                .unwrap()
+        }));
+    }
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while admission.acquired.load(Ordering::SeqCst) < BACKGROUND_WAITERS {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let overflow = app
+        .clone()
+        .oneshot(request(BACKGROUND, message(false)))
+        .await
+        .unwrap();
+    assert_eq!(overflow.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        overflow.headers()["x-agent-rate-limit-source"],
+        "local_queue"
+    );
+    let interactive = tokio::spawn(async move {
+        app.oneshot(request(INTERACTIVE, message(false)))
+            .await
+            .unwrap()
+    });
+    admission.deny.store(false, Ordering::SeqCst);
+    assert_eq!(interactive.await.unwrap().status(), StatusCode::OK);
+    for task in tasks {
+        assert_eq!(task.await.unwrap().status(), StatusCode::OK);
+    }
+    server.abort();
+}
+
+#[tokio::test]
+async fn burst_of_nineteen_waits_behind_fourteen_inference_permits() {
+    let upstream = Router::new().route(
+        "/v1/chat/completions",
+        post(|| async {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            (
+                [(header::CONTENT_TYPE, "application/json")],
+                r#"{"choices":[{"finish_reason":"stop"}]}"#,
+            )
+        }),
+    );
+    let (url, server) = mock(upstream).await;
+    let admission = Arc::new(FakeAdmission::default());
+    admission.limited.store(true, Ordering::SeqCst);
+    let app = configured_wait(url, admission.clone(), Duration::from_secs(3));
+    let started = Instant::now();
+    let mut requests = Vec::new();
+    for _ in 0..19 {
+        let app = app.clone();
+        requests.push(tokio::spawn(async move {
+            app.oneshot(request(BACKGROUND, message(false)))
+                .await
+                .unwrap()
+        }));
+    }
+    for task in requests {
+        let response = task.await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let _ = to_bytes(response.into_body(), BODY_LIMIT).await.unwrap();
+    }
+    assert_eq!(admission.max_active.load(Ordering::SeqCst), 14);
+    assert!(started.elapsed() < Duration::from_secs(3));
+    server.abort();
 }
 
 #[test]

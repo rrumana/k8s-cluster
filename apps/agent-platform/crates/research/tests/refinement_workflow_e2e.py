@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory(prefix='agent-refinement-fixture-',dir=Path.hom
         query=f"SELECT agent_name,count(*) FROM agent_operations WHERE run_id='{run_id}' GROUP BY agent_name ORDER BY agent_name"
         rows=subprocess.check_output(['psql',stack.env['DATABASE_URL'],'-XqAt','-c',query],env=stack.env,text=True)
         counts=dict(line.split('|') for line in rows.splitlines())
-        assert counts.get('fixture-plan')=='2' and counts.get('fixture-research')=='1' and counts.get('fixture-draft')=='1' and counts.get('fixture-edit')=='2' and counts.get('fixture-review')=='2',counts
+        assert counts.get('fixture-plan')=='3' and counts.get('fixture-scoped-research')=='1' and counts.get('fixture-draft')=='1' and counts.get('fixture-edit')=='2' and counts.get('fixture-review')=='2',counts
         print('PASS: real Temporal/service refinement uses one initial writer, two planned editors, no extra investigator or writer, retains 12 sources, and publishes after exact review')
         success=True
     finally:stack.close(success)

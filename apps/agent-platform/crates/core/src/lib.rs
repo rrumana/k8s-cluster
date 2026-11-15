@@ -48,6 +48,11 @@ pub struct NewRun {
     pub brief: String,
     #[serde(default)]
     pub profile: Profile,
+    #[serde(default, skip_serializing_if = "not_enabled")]
+    pub noninteractive: bool,
+}
+fn not_enabled(value: &bool) -> bool {
+    !*value
 }
 impl NewRun {
     pub fn validate(&self) -> Result<(), Error> {
@@ -191,6 +196,7 @@ mod tests {
     use super::*;
     fn run() -> Run {
         Run::new(NewRun {
+            noninteractive: false,
             kind: RunKind::Research,
             brief: "Compare sources".into(),
             profile: Profile::default(),

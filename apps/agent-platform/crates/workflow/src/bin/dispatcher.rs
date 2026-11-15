@@ -299,6 +299,8 @@ async fn project_result(
         | "evidence_context_limit"
         | "edit_conflict"
         | "insufficient_evidence"
+        | "clarification_required"
+        | "clarification_timeout"
         | "timed_out"
         | "review_limit"
             if run.status == Status::Cancelling =>
@@ -313,9 +315,18 @@ async fn project_result(
         | "evidence_context_limit"
         | "edit_conflict"
         | "insufficient_evidence"
+        | "clarification_required"
+        | "clarification_timeout"
             if run.status != Status::Cancelling =>
         {
             run.apply(Command::Fail)?;
+            if result.status == "clarification_required" {
+                // The scheduler takes the schedule lock before admitting a new
+                // firing. Pause in this same transaction as the terminal run
+                // projection, and never override a deleted or newer schedule.
+                sqlx::query("UPDATE proactive_schedules s SET state='paused',version=version+1,sync_error='clarification_required',next_action_at=NULL,updated_at=now() FROM proactive_firings f WHERE f.run_id=$1 AND f.schedule_id=s.id AND s.last_run_id=$1 AND s.state='active'")
+                    .bind(id).execute(&mut *tx).await?;
+            }
             persist_projection(
                 &mut tx,
                 id,
@@ -333,6 +344,10 @@ async fn project_result(
                     "edit_conflict"
                 } else if result.status == "insufficient_evidence" {
                     "insufficient_evidence"
+                } else if result.status == "clarification_required" {
+                    "clarification_required"
+                } else if result.status == "clarification_timeout" {
+                    "clarification_timeout"
                 } else {
                     "review_limit"
                 },
@@ -397,6 +412,8 @@ mod tests {
             "CREATE TEMP TABLE runs (id uuid PRIMARY KEY, state jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())",
             "CREATE TEMP TABLE outbox (run_id uuid, delivered_at timestamptz)",
             "CREATE TEMP TABLE run_events (run_id uuid, kind text, payload jsonb)",
+            "CREATE TEMP TABLE proactive_schedules (id uuid PRIMARY KEY, state text, version bigint, sync_error text, next_action_at timestamptz, updated_at timestamptz, last_run_id uuid)",
+            "CREATE TEMP TABLE proactive_firings (schedule_id uuid, run_id uuid)",
         ] {
             sqlx::query(sql).execute(&db).await?;
         }
@@ -405,9 +422,12 @@ mod tests {
             ("invalid_agent_output", true),
             ("invalid_activity_response", false),
             ("invalid_activity_response", true),
+            ("clarification_required", false),
+            ("clarification_required", true),
         ] {
             let id = Uuid::new_v4();
             let mut run = Run::new(NewRun {
+                noninteractive: false,
                 kind: RunKind::Research,
                 brief: "projection fixture".into(),
                 profile: Profile::default(),
@@ -419,6 +439,13 @@ mod tests {
             sqlx::query("INSERT INTO runs(id,state) VALUES ($1,$2)")
                 .bind(id)
                 .bind(serde_json::to_value(&run)?)
+                .execute(&db)
+                .await?;
+            let schedule_id = Uuid::new_v4();
+            sqlx::query("INSERT INTO proactive_schedules(id,state,version,last_run_id) VALUES($1,'active',1,$2)").bind(schedule_id).bind(id).execute(&db).await?;
+            sqlx::query("INSERT INTO proactive_firings(schedule_id,run_id) VALUES($1,$2)")
+                .bind(schedule_id)
+                .bind(id)
                 .execute(&db)
                 .await?;
             let outcome = agent_workflow::ResearchResult {
@@ -453,6 +480,19 @@ mod tests {
                 .fetch_one(&db)
                 .await?;
             assert_eq!(event, if cancelling { "cancelled" } else { "failed" });
+            let schedule_state: String =
+                sqlx::query_scalar("SELECT state FROM proactive_schedules WHERE id=$1")
+                    .bind(schedule_id)
+                    .fetch_one(&db)
+                    .await?;
+            assert_eq!(
+                schedule_state,
+                if status == "clarification_required" && !cancelling {
+                    "paused"
+                } else {
+                    "active"
+                }
+            );
         }
         Ok(())
     }

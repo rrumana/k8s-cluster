@@ -170,7 +170,7 @@ pub(crate) async fn run(
     ))
 }
 pub(crate) async fn inbox(State(app): State<App>) -> Result<Json<Value>> {
-    let rows=sqlx::query("SELECT jsonb_build_object('id',id,'schedule_id',schedule_id,'run_id',run_id,'artifact_id',artifact_id,'title',title,'status',status,'test_only',test_only,'read_at',read_at,'dismissed_at',dismissed_at,'created_at',created_at) AS record FROM proactive_inbox WHERE owner=$1 AND dismissed_at IS NULL ORDER BY created_at DESC LIMIT 100")
+    let rows=sqlx::query("SELECT jsonb_build_object('id',i.id,'schedule_id',i.schedule_id,'run_id',i.run_id,'artifact_id',i.artifact_id,'title',i.title,'status',i.status,'test_only',i.test_only,'read_at',i.read_at,'dismissed_at',i.dismissed_at,'created_at',i.created_at,'reason',(SELECT e.payload->>'reason' FROM run_events e WHERE e.run_id=i.run_id AND e.payload->>'revision'=r.state->>'revision' AND e.payload ? 'reason' ORDER BY e.sequence DESC LIMIT 1),'clarification',(SELECT jsonb_build_object('id',c.id,'revision',c.revision,'questions',c.questions,'created_at',c.created_at) FROM research_clarifications c WHERE c.run_id=i.run_id AND c.revision=(r.state->>'revision')::bigint AND c.answered_at IS NULL)) AS record FROM proactive_inbox i JOIN runs r ON r.id=i.run_id AND r.owner=i.owner WHERE i.owner=$1 AND i.dismissed_at IS NULL ORDER BY i.created_at DESC LIMIT 100")
         .bind(app.owner.as_ref()).fetch_all(&app.db).await?;
     Ok(Json(Value::Array(rows.into_iter().map(record).collect())))
 }

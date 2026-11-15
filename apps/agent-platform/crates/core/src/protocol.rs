@@ -10,6 +10,7 @@ pub struct Brief {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
+    Clarify,
     Plan,
     Research,
     Draft,
@@ -48,6 +49,43 @@ pub struct PhaseRequest {
     pub base_digest: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub wrapping_up: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub scoped_planning: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<WorkPacket>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_budget_remaining: Option<u16>,
+}
+
+/// A bounded evidence-gathering job. Dependencies are packet IDs in this plan;
+/// synthesis belongs to the writer, not an independent investigator.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct WorkPacket {
+    pub id: String,
+    pub task: String,
+    pub scope: String,
+    pub exclusions: Vec<String>,
+    pub depends_on: Vec<String>,
+    pub effort: Effort,
+    pub stop_when: String,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Effort {
+    Quick,
+    Standard,
+    Deep,
+}
+impl Effort {
+    pub fn search_limit(self) -> u16 {
+        match self {
+            Self::Quick => 8,
+            Self::Standard => 24,
+            Self::Deep => 48,
+        }
+    }
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
@@ -73,6 +111,15 @@ pub struct PhaseResponse {
     pub proposal_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft_digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clarification_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub questions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub work_packets: Vec<WorkPacket>,
+    /// Cumulative searches charged to this run across all revisions and cycles.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub searches_used: Option<u16>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ResearchResult {

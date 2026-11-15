@@ -472,4 +472,5 @@ fn request_hash(req: &Request) -> Vec<u8> {
     hash.finalize().to_vec()
 }
 
+pub mod retrieval;
 pub mod service;

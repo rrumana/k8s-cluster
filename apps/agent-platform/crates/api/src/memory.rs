@@ -1,5 +1,28 @@
 use super::*;
 use sha2::{Digest, Sha256};
+#[derive(Deserialize)]
+pub(crate) struct Search {
+    q: String,
+}
+pub(crate) async fn search(
+    State(app): State<App>,
+    axum::extract::Query(input): axum::extract::Query<Search>,
+) -> Result<Json<Value>> {
+    if input.q.trim().is_empty() || input.q.len() > 512 {
+        return Err(invalid());
+    }
+    let rows = sqlx::query("SELECT id,scope,content,provenance FROM memories WHERE owner=$1 AND confirmed AND expires_at IS NULL AND to_tsvector('english',content) @@ websearch_to_tsquery('english',$2) ORDER BY ts_rank_cd(to_tsvector('english',content),websearch_to_tsquery('english',$2)) DESC,created_at DESC,id LIMIT 8")
+        .bind(app.owner.as_ref()).bind(input.q).fetch_all(&app.db).await?;
+    Ok(Json(Value::Array(
+        rows.into_iter()
+            .map(|row| {
+                json!({"id":row.get::<Uuid,_>("id"),
+        "scope":row.get::<String,_>("scope"),"content":row.get::<String,_>("content"),
+        "provenance":row.get::<Value,_>("provenance"),"confirmed":true})
+            })
+            .collect(),
+    )))
+}
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NewMemory {

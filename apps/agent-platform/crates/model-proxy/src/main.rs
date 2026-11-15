@@ -15,6 +15,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let seconds: u64 = std::env::var("UPSTREAM_TIMEOUT_SECONDS")
         .unwrap_or("3600".into())
         .parse()?;
+    let admission_seconds: u64 = std::env::var("ADMISSION_WAIT_SECONDS")
+        .unwrap_or("30".into())
+        .parse()?;
     let app = router(
         Config {
             interactive_key: std::env::var("INTERACTIVE_KEY")?,
@@ -22,7 +25,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             upstream_chat_url: std::env::var("UPSTREAM_CHAT_URL")?,
             upstream_api_key: std::env::var("UPSTREAM_API_KEY")?,
             upstream_timeout: Duration::from_secs(seconds),
-            admission_wait: Duration::from_secs(30),
+            admission_wait: Duration::from_secs(admission_seconds),
         },
         Arc::new(DatabaseAdmission(db)),
     )?;

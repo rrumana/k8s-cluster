@@ -16,7 +16,10 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use std::{convert::Infallible, sync::Arc, time::Duration};
 use subtle::ConstantTimeEq;
-use tokio::{sync::mpsc, time::Instant};
+use tokio::{
+    sync::{Semaphore, mpsc},
+    time::Instant,
+};
 use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
 
@@ -24,6 +27,8 @@ pub const MODEL: &str = "DeepSeek-V4.1-Flash-1017";
 pub const BODY_LIMIT: usize = 8 * 1024 * 1024;
 pub const PERMIT_DEADLINE_SECONDS: i32 = 3660;
 const RESPONSE_LIMIT: usize = 16 * 1024 * 1024;
+const BACKGROUND_WAITERS: usize = 32;
+const INTERACTIVE_WAITERS: usize = 8;
 
 #[derive(Debug)]
 pub struct AdmissionError;
@@ -35,6 +40,25 @@ pub trait Admission: Send + Sync + 'static {
     async fn quarantine(&self, _permit: &Permit) {}
 }
 pub struct DatabaseAdmission(pub PgPool);
+struct PendingPermit {
+    admission: Arc<dyn Admission>,
+    permit: Option<Permit>,
+}
+impl PendingPermit {
+    fn take(mut self) -> Permit {
+        self.permit.take().expect("pending permit exists")
+    }
+}
+impl Drop for PendingPermit {
+    fn drop(&mut self) {
+        if let Some(permit) = self.permit.take() {
+            let admission = self.admission.clone();
+            tokio::spawn(async move {
+                let _ = admission.release(&permit).await;
+            });
+        }
+    }
+}
 #[async_trait]
 impl Admission for DatabaseAdmission {
     async fn acquire(&self, class: Class, holder: Uuid) -> Result<Option<Permit>, AdmissionError> {
@@ -73,6 +97,8 @@ struct App {
     upstream_url: reqwest::Url,
     upstream_authorization: header::HeaderValue,
     admission_wait: Duration,
+    background_waiters: Arc<Semaphore>,
+    interactive_waiters: Arc<Semaphore>,
 }
 #[derive(Debug)]
 pub struct ConfigurationError;
@@ -91,7 +117,7 @@ pub fn router(config: Config, admission: Arc<dyn Admission>) -> Result<Router, C
         || config.upstream_timeout.is_zero()
         || config.upstream_timeout > Duration::from_secs(3600)
         || config.admission_wait.is_zero()
-        || config.admission_wait > Duration::from_secs(30)
+        || config.admission_wait > Duration::from_secs(900)
     {
         return Err(ConfigurationError);
     }
@@ -130,6 +156,8 @@ pub fn router(config: Config, admission: Arc<dyn Admission>) -> Result<Router, C
         upstream_url,
         upstream_authorization: authorization,
         admission_wait: config.admission_wait,
+        background_waiters: Arc::new(Semaphore::new(BACKGROUND_WAITERS)),
+        interactive_waiters: Arc::new(Semaphore::new(INTERACTIVE_WAITERS)),
     };
     let authenticated = Router::new()
         .route("/v1/chat/completions", post(completions))
@@ -179,6 +207,14 @@ fn error(status: StatusCode, message: &'static str) -> Response {
         Json(json!({"error":{"message":message,"type":"proxy_error"}})),
     )
         .into_response()
+}
+fn rate_limit(source: &'static str) -> Response {
+    let mut response = error(StatusCode::TOO_MANY_REQUESTS, "model capacity unavailable");
+    response.headers_mut().insert(
+        "x-agent-rate-limit-source",
+        header::HeaderValue::from_static(source),
+    );
+    response
 }
 fn validate_request(value: &Value) -> bool {
     const ALLOWED: &[&str] = &[
@@ -233,26 +269,47 @@ async fn completions(
         .get("stream")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    // Bound pending admission separately by class so background work cannot
+    // consume the interactive waiting budget. These are not GPU permits.
+    let waiters = match class {
+        Class::Interactive => &app.interactive_waiters,
+        Class::Background => &app.background_waiters,
+    };
+    let Ok(waiter) = waiters.clone().try_acquire_owned() else {
+        return rate_limit("local_queue");
+    };
     let holder = Uuid::new_v4();
     let admission_deadline = Instant::now() + app.admission_wait;
     let permit = loop {
-        match tokio::time::timeout_at(admission_deadline, app.admission.acquire(class, holder))
-            .await
-        {
-            Ok(Ok(Some(permit))) => break permit,
-            Ok(Ok(None)) if Instant::now() < admission_deadline => {
+        // A DB statement can commit after the caller times out or disconnects.
+        // The detached acquisition releases any late permit if the waiter is gone.
+        let admission = app.admission.clone();
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let result = admission.acquire(class, holder).await.map(|result| {
+                result.map(|permit| PendingPermit {
+                    admission,
+                    permit: Some(permit),
+                })
+            });
+            let _ = sender.send(result);
+        });
+        match tokio::time::timeout_at(admission_deadline, receiver).await {
+            Ok(Ok(Ok(Some(permit)))) => break permit.take(),
+            Ok(Ok(Ok(None))) if Instant::now() < admission_deadline => {
                 tokio::time::sleep(
-                    Duration::from_millis(100)
+                    Duration::from_millis(500)
                         .min(admission_deadline.saturating_duration_since(Instant::now())),
                 )
                 .await;
             }
-            Ok(Ok(None)) | Err(_) => {
-                return error(StatusCode::TOO_MANY_REQUESTS, "admission queue full");
+            Ok(Ok(Ok(None))) | Err(_) => return rate_limit("local_queue"),
+            Ok(Ok(Err(_))) | Ok(Err(_)) => {
+                return error(StatusCode::SERVICE_UNAVAILABLE, "admission unavailable");
             }
-            Ok(Err(_)) => return error(StatusCode::SERVICE_UNAVAILABLE, "admission unavailable"),
         }
     };
+    drop(waiter);
     // Dispatch and draining belong to this detached task. Dropping the HTTP
     // handler, browser socket, or response receiver cannot cancel upstream work.
     let (headers_tx, headers_rx) = tokio::sync::oneshot::channel();
@@ -271,6 +328,7 @@ async fn completions(
             );
             response
         }
+        Ok(Err(StatusCode::TOO_MANY_REQUESTS)) => rate_limit("upstream"),
         Ok(Err(status)) => error(status, "upstream request failed"),
         Err(_) => error(StatusCode::BAD_GATEWAY, "upstream unavailable"),
     }

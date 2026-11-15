@@ -138,6 +138,7 @@ pub async fn admit(
         serde_json::from_value(row.get("request")).map_err(|_| Error::Invalid)?;
     input.validate()?;
     let new_run = NewRun {
+        noninteractive: true,
         kind: RunKind::Research,
         profile: input.profile,
         brief: format!(

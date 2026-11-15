@@ -79,6 +79,7 @@ assert status == 200 and progress['revision'] == 2 and progress['phase'] == 'res
 assert progress['counts'] == {'planned':4,'active':1,'completed':1}, progress
 assert progress['max_concurrency'] == 14 and progress['wrapping_up'] is False, progress
 assert progress['latest_artifact'] is None, progress
+assert progress['clock_started'] is True and progress['research_started_at'] is None, 'legacy elapsed fallback missing'
 assert progress['tasks'] == [{'label':'First task','status':'completed','type':'research'},{'label':'First task','status':'planned','type':'research'},{'label':'Second task','status':'active','type':'research'},{'label':'Third task','status':'planned','type':'research'}], progress
 assert 'private finding' not in json.dumps(progress) and 'Stale task' not in json.dumps(progress)
 assert request('/runs/' + run_id)[1]['state'] == state
@@ -190,3 +191,108 @@ assert request('/memories')[1] == [], 'retry must not resurrect deleted memory'
 sql(f"UPDATE runs SET state=jsonb_set(state,'{{status}}','\"failed\"') WHERE id='{run_id}'")
 assert request('/runs/' + run_id)[1]['state']['artifact_id'] is None
 assert request('/artifacts/' + draft_id)[1]['kind'] == 'draft', 'failed run must retain readable unpublished drafts'
+
+# Planner questions are owner-scoped, revision-fenced, and answered once even
+# when concurrent HTTP retries race the same durable signal.
+clarify_status, clarify_run = request('/runs', {'kind':'research','brief':'Clarification fixture'}, 'clarify-run')
+assert clarify_status == 201
+clarify_run_id = clarify_run['id']
+clarify_base = '/runs/' + clarify_run_id + '/clarification'
+assert request(clarify_base) == (200, None)
+assert request('/runs/' + clarify_run_id + '/progress')[1]['clock_started'] is False
+question_id = '66666666-0000-4000-8000-000000000001'
+questions = ['What conditioned floor area should the comparison use?', 'Which garage baseline should stay constant?']
+question_json = json.dumps(questions).replace("'", "''")
+sql(f"UPDATE runs SET state=jsonb_set(state,'{{status}}','\"running\"') WHERE id='{clarify_run_id}'")
+sql(f"INSERT INTO research_clarifications(id,run_id,revision,questions) VALUES ('{question_id}','{clarify_run_id}',1,'{question_json}'::jsonb)")
+status, pending = request(clarify_base)
+assert status == 200 and pending['id'] == question_id and pending['revision'] == 1 and pending['questions'] == questions
+assert request(clarify_base, owner='someone-else')[0] == 401
+assert request('/runs/' + foreign_id + '/clarification')[0] == 404
+status, progress = request('/runs/' + clarify_run_id + '/progress')
+assert status == 200 and progress['phase'] == 'clarify' and progress['awaiting_input'] is True
+assert progress['clock_started'] is False and progress['research_started_at'] is None
+sql(f"INSERT INTO research_phase_receipts(run_id,idempotency_key,request,response) VALUES ('{clarify_run_id}','preflight','{{\"phase\":\"clarify\",\"cycle\":1,\"brief\":{{\"revision\":1}}}}','{{}}')")
+assert questions[0] not in json.dumps(progress), 'questions are fetched through their scoped endpoint'
+assert request('/runs/' + clarify_run_id)[1]['awaiting_input'] is True
+assert next(r for r in request('/runs')[1] if r['id'] == clarify_run_id)['awaiting_input'] is True
+answer_path = clarify_base + '/' + question_id
+assert request(answer_path, {'answer':''}, 'empty-answer')[0] == 400
+assert request(answer_path, {'answer':'x'*65537}, 'oversized-answer')[0] == 400
+assert request(answer_path, {'answer':'No access'}, 'wrong-answer-owner', owner='someone-else')[0] == 401
+assert request('/runs/' + foreign_id + '/clarification/' + question_id, {'answer':'No access'}, 'wrong-answer-run')[0] == 404
+assert request(clarify_base + '/66666666-0000-4000-8000-000000000099', {'answer':'Wrong question'}, 'wrong-question')[0] == 404
+answer = {'answer':'Use 2400 conditioned square feet and the same oversized attached garage in both cases.'}
+with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
+    answers = list(executor.map(lambda _: request(answer_path, answer, 'same-answer'), range(8)))
+assert all(status == 200 and body['state']['revision'] == 2 for status, body in answers), answers
+assert request(clarify_base) == (200, None)
+assert request('/runs/' + clarify_run_id)[1]['awaiting_input'] is False
+assert request('/runs/' + clarify_run_id + '/progress')[1]['awaiting_input'] is False
+assert request('/runs/' + clarify_run_id + '/progress')[1]['clock_started'] is False
+sql(f"INSERT INTO research_phase_receipts(run_id,idempotency_key,request,response) VALUES ('{clarify_run_id}','scoped-plan','{{\"phase\":\"plan\",\"cycle\":1,\"brief\":{{\"revision\":2}}}}','{{\"tasks\":[]}}')")
+assert request('/runs/' + clarify_run_id + '/progress')[1]['clock_started'] is False, 'old-revision preflight marker lost'
+sql(f"INSERT INTO run_events(run_id,kind,payload,created_at) VALUES ('{clarify_run_id}','research_started','{{\"revision\":2}}','2026-01-01T00:10:00Z')")
+clock = request('/runs/' + clarify_run_id + '/progress')[1]
+assert clock['clock_started'] is True and clock['started_at'] == clock['research_started_at'] and clock['started_at'].startswith('2026-01-01 00:10:00')
+sql(f"DO $$ BEGIN IF (SELECT count(*) FROM outbox WHERE run_id='{clarify_run_id}' AND operation='command') <> 1 OR (SELECT count(*) FROM commands WHERE run_id='{clarify_run_id}') <> 1 OR NOT (SELECT answered_at IS NOT NULL AND answer IS NOT NULL FROM research_clarifications WHERE id='{question_id}') THEN RAISE EXCEPTION 'answer dispatch duplicated or incomplete'; END IF; END $$")
+assert request(answer_path, {'answer':'A different answer'}, 'different-answer')[0] == 409
+assert request('/runs/' + clarify_run_id + '/commands', {'type':'instruct','text':'Keep the original finish quality'}, 'later-instruction')[0] == 200
+assert request(answer_path, answer, 'answer-recovery-after-revision')[1]['state']['revision'] == 3
+sql(f"INSERT INTO run_events(run_id,kind,payload,created_at) VALUES ('{clarify_run_id}','research_started','{{\"revision\":3}}','2026-01-01T00:20:00Z')")
+assert request('/runs/' + clarify_run_id + '/progress')[1]['research_started_at'] == clock['research_started_at'], 'later revision restarted elapsed clock'
+# A question superseded by another owner instruction cannot revise the new brief.
+stale_question = '66666666-0000-4000-8000-000000000002'
+sql(f"INSERT INTO research_clarifications(id,run_id,revision,questions) VALUES ('{stale_question}','{clarify_run_id}',2,'[\"Superseded question\"]')")
+assert request(clarify_base) == (200, None)
+assert request(clarify_base + '/' + stale_question, {'answer':'Too late'}, 'stale-question')[0] == 409
+# Two different answers must not both commit, even with distinct request keys.
+race_question = '66666666-0000-4000-8000-000000000003'
+sql(f"INSERT INTO research_clarifications(id,run_id,revision,questions) VALUES ('{race_question}','{clarify_run_id}',3,'[\"Choose one scenario\"]')")
+with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+    raced = list(executor.map(lambda n: request(clarify_base + '/' + race_question, {'answer':f'Scenario {n}'}, f'race-answer-{n}'), [1,2]))
+assert sorted(status for status, _ in raced) == [200,409], raced
+assert request('/runs/' + clarify_run_id)[1]['state']['revision'] == 4
+# A reused command key cannot answer a fresh question or silently advance state.
+collision_question = '66666666-0000-4000-8000-000000000004'
+sql(f"INSERT INTO research_clarifications(id,run_id,revision,questions) VALUES ('{collision_question}','{clarify_run_id}',4,'[\"Another question\"]')")
+assert request(clarify_base + '/' + collision_question, {'answer':'New answer'}, 'later-instruction')[0] == 409
+assert request('/runs/' + clarify_run_id + '/commands', {'type':'cancel'}, 'cancel-clarification')[0] == 200
+assert request(clarify_base + '/' + collision_question, {'answer':'After cancel'}, 'cancelled-answer')[0] == 409
+# Recovery of an already committed answer remains safe after cancellation.
+assert request(answer_path, answer, 'recover-cancelled')[1]['state']['revision'] == 4
+
+# Search uses the existing owner-filtered full-text index, excludes unconfirmed
+# and expired entries, caps results, and never auto-injects them into a run.
+for index in range(10):
+    status, memory = request('/memories', {'content':f'Solar preference fixture {index}', 'scope':'private', 'provenance':{'source':'integration'}}, key=f'search-memory-{index}')
+    assert status == 201
+    assert request('/memories/' + memory['id'] + '/confirm', {}, key=f'search-confirm-{index}', method='POST')[0] == 204
+status, unconfirmed = request('/memories', {'content':'Solar unconfirmed private fixture', 'scope':'private', 'provenance':{}}, key='search-unconfirmed')
+assert status == 201
+sql("INSERT INTO memories(id,owner,scope,content,provenance,confirmed,expires_at) VALUES ('55555555-0000-4000-8000-000000000001','another-owner','private','Solar foreign owner','{}',true,NULL),('55555555-0000-4000-8000-000000000002','test-owner','private','Solar expired fixture','{}',false,now()-interval '1 second')")
+status, matches = request('/memories/search?q=solar')
+assert status == 200 and len(matches) == 8 and all(m['confirmed'] and m['scope'] == 'private' for m in matches), matches
+assert all('foreign' not in m['content'] and 'expired' not in m['content'] and 'unconfirmed' not in m['content'] for m in matches)
+assert request('/memories/search?q=solar', owner='another-owner')[0] == 401
+assert request('/memories/search?q=')[0] == 400
+assert request('/memories/search?q=' + 'x'*513)[0] == 400
+assert request('/memories/search?q=unmatched')[1] == []
+assert request('/runs/' + clarify_run_id)[1]['state']['instructions'][-1] in ['Scenario 1','Scenario 2'], 'memory search modified instructions'
+print('Clarification and memory-search integration passed: concurrency, stale answers, recovery, owner isolation, bounded explicit context.')
+
+# Failed scheduled preflights carry an actionable owner-scoped reason and the
+# exact unresolved questions. A newer old-revision event must not replace it.
+schedule_id = '44444444-0000-4000-8000-000000000001'
+sql(f"UPDATE runs SET state=jsonb_set(state,'{{status}}','\"failed\"') WHERE id='{clarify_run_id}'")
+sql(f"INSERT INTO proactive_schedules(id,owner,create_key,request,name,interval_seconds,state) VALUES ('{schedule_id}','test-owner','inbox-clarification','{{}}','Needs detail',3600,'paused')")
+sql(f"INSERT INTO proactive_inbox(id,owner,schedule_id,run_id,title,status,test_only) VALUES ('{clarify_run_id}','test-owner','{schedule_id}','{clarify_run_id}','Needs detail','failed',false)")
+sql(f"INSERT INTO run_events(run_id,kind,payload) VALUES ('{clarify_run_id}','failed','{{\"revision\":4,\"reason\":\"clarification_required\"}}'),('{clarify_run_id}','failed','{{\"revision\":3,\"reason\":\"wrong_revision\"}}')")
+status, inbox = request('/inbox')
+assert status == 200 and len(inbox) == 1 and inbox[0]['reason'] == 'clarification_required', inbox
+assert inbox[0]['clarification']['id'] == collision_question and inbox[0]['clarification']['questions'] == ['Another question'], inbox
+assert inbox[0]['artifact_id'] is None and inbox[0]['status'] == 'failed'
+assert request('/inbox', owner='another-owner')[0] == 401
+assert request(clarify_base)[1]['id'] == collision_question, 'failed run lost owner-visible unresolved questions'
+assert request(clarify_base + '/' + collision_question, {'answer':'Cannot resume failed run'}, 'failed-answer')[0] == 409
+print('Research clock and scheduled clarification inbox passed: preflight has no clock, legacy fallback, stable start across revisions, scoped reason/questions.')
