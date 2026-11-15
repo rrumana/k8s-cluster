@@ -288,6 +288,24 @@ def capture_checkpoint(stack, run_id, slice_no, release=True):
     return checkpoint_id
 
 
+def planner_normalization_case(stack):
+    status, body = request(stack, '/runs', 'POST', {
+        'kind':'research', 'brief':'E2E_PLAN_NORMALIZE: explain the fixture evidence.',
+        'profile':{'fanout':1,'budget_seconds':300,'review_cycles':1}, 'incremental':True,
+    }, key=str(uuid.uuid4()))
+    assert status == 201, (status, body)
+    run_id = str(uuid.UUID(body['id']))
+    final = wait_for('normalized planner publication', lambda: (s if (s := run_state(stack, run_id))['status'] in ('completed','failed') else None), seconds=180)
+    assert final['status'] == 'completed', final
+    assert final.get('artifact_id'), final
+    assert db_value(stack, f"SELECT count(*) FROM research_phase_receipts WHERE run_id='{run_id}' AND request->>'phase'='plan' AND response->'normalizations' ? 'packet_label_from_id' AND response->'normalizations' ? 'redundant_closing_brace' AND response->'work_packets'->0->>'task'='work 1'") == '1'
+    assert db_value(stack, f"SELECT count(*) FROM agent_operations WHERE run_id='{run_id}' AND step_key LIKE '%-planner-retry-1'") == '0'
+    assert db_value(stack, f"SELECT count(*) FROM agent_operations WHERE run_id='{run_id}' AND status NOT IN ('completed','cancelled','failed')") == '0'
+    events = [e for e in control(stack)['events'] if e['run_id'] == run_id]
+    assert sum(e['phase']=='plan' for e in events) == 1, events
+    assert any(e['phase']=='research' for e in events), events
+
+
 def incremental_deadline_case(stack):
     status, body = request(stack, '/runs', 'POST', {
         'kind':'research', 'brief':'E2E_SLICE_DEADLINE: retain a sourced fixture checkpoint.',

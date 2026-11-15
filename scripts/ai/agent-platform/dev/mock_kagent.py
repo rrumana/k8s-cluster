@@ -164,6 +164,8 @@ class Fixture:
                             if 'E2E_TYPED_REVIEW' in payload and prompt.get('cycle', 1) > 1:
                                 answer['rewrite_required'] = True
                             for packet in packets: packet['requirement_ids'] = ['core_question']
+                            if 'E2E_PLAN_NORMALIZE' in payload:
+                                del packets[0]['task']
                 if prompt.get('prompt_version', 0) >= 6 and prompt.get('phase') == 'research':
                     answer = {'slice_state':'complete','finding':'Fixture finding with a traceable source.','stop_reason':'The narrow fixture question is answered.','next_action':''}
                     if any(marker in payload for marker in ('E2E_CHECKPOINT_DAG','E2E_FALLBACK','E2E_SLICE_DEADLINE')) and prompt.get('work_packet',{}).get('id') == 'base' and prompt.get('slice') == 0:
@@ -193,7 +195,7 @@ class Fixture:
                 # Structured fixture metadata only: never store prompt/thought text.
                 self.events.append({'run_id':run_id, 'phase':'plan_audit' if is_plan_reviewer else prompt.get('phase'), 'revision':recursive(prompt.get('brief', {}),'revision'), 'agent':agent, 'packet_id':work.get('id'), 'depends_on':work.get('depends_on', []), 'prerequisite_findings':len(prompt.get('findings', [])), 'owner_clarifications':len(prompt.get('owner_clarifications', [])), 'search_limit':prompt.get('search_limit'), 'planner_retry':bool(prompt.get('validation_feedback')), 'has_artifact':answer is not None, 'scope_feedback_received':SCOPE_FEEDBACK in json.dumps(prompt.get('validation_feedback', {})), 'audit_approved':answer.get('approved') if is_plan_reviewer else None, 'audit_questions':len(answer.get('questions', [])) if is_plan_reviewer else 0, 'prompt_version':prompt.get('prompt_version'), 'review_action':prompt.get('review_action'), 'review_issues':prompt.get('review_issues',[]), 'review_issue_ids':[i.get('id') for i in prompt.get('review_issues',[])]})
                 task_id = 'task-' + msgid
-                self.tasks[task_id] = {'session': sid, 'answer': answer, 'held': 'checkpoint' if prompt.get('phase') == 'research' and any(marker in payload for marker in ('E2E_CHECKPOINT_DAG','E2E_FALLBACK','E2E_SLICE_DEADLINE')) and prompt.get('work_packet',{}).get('id') == 'base' else ('cancel' if 'E2E_CANCEL' in payload and prompt.get('phase') != 'clarify' else ('review' if 'E2E_HOLD' in payload and 'review' in agent and not is_plan_reviewer else '')), 'agent': agent, 'cancelled': False, 'message_id': msgid}
+                self.tasks[task_id] = {'session': sid, 'answer': answer, 'extra_plan_brace': 'E2E_PLAN_NORMALIZE' in payload and prompt.get('phase') == 'plan', 'held': 'checkpoint' if prompt.get('phase') == 'research' and any(marker in payload for marker in ('E2E_CHECKPOINT_DAG','E2E_FALLBACK','E2E_SLICE_DEADLINE')) and prompt.get('work_packet',{}).get('id') == 'base' else ('cancel' if 'E2E_CANCEL' in payload and prompt.get('phase') != 'clarify' else ('review' if 'E2E_HOLD' in payload and 'review' in agent and not is_plan_reviewer else '')), 'agent': agent, 'cancelled': False, 'message_id': msgid}
                 if is_plan_reviewer and ('E2E_AUDIT_AMBIGUOUS' in payload or 'E2E_AUDIT_HOLD' in payload):
                     self.tasks[task_id]['held'] = 'audit'
                 if is_plan_reviewer and 'E2E_AUDIT_AMBIGUOUS' in payload and msgid not in self.dropped_audits:
@@ -214,7 +216,7 @@ class Fixture:
         t = self.tasks[task_id]
         state = 5 if t['cancelled'] else (2 if t['held'] in ('cancel', 'audit', 'checkpoint') or (t['held'] == 'review' and not self.release) else 3)
         status = field(1, state)
-        artifact = field(4, field(1, 'fixture-result') + field(4, field(1, json.dumps(t['answer'])))) if t['answer'] is not None else b''
+        artifact = field(4, field(1, 'fixture-result') + field(4, field(1, json.dumps(t['answer']) + ('}' if t['extra_plan_brace'] else '')))) if t['answer'] is not None else b''
         message = field(1, t['message_id']) + field(2, t['session'])
         return field(1, task_id) + field(2, t['session']) + field(3, status) + artifact + field(5, message)
 

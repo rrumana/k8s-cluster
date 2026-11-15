@@ -185,7 +185,7 @@ class Stack:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--case', choices=['all','planner-retry','scope-audit','scope-lifecycle','incremental','incremental-deadline'], default='all', help='Run the full suite or a focused case')
+    parser.add_argument('--case', choices=['all','planner-retry','scope-audit','scope-lifecycle','incremental','incremental-deadline','planner-normalization'], default='all', help='Run the full suite or a focused case')
     parser.add_argument('--keep', action='store_true', help='keep the isolated stack running after tests until Ctrl-C')
     args = parser.parse_args()
     stack = Stack(); success = False
@@ -202,6 +202,7 @@ def main():
             elif args.case == 'scope-lifecycle': module.scope_lifecycle_cases(stack)
             elif args.case == 'incremental': module.incremental_case(stack)
             elif args.case == 'incremental-deadline': module.incremental_deadline_case(stack)
+            elif args.case == 'planner-normalization': module.planner_normalization_case(stack)
             else: module.run(stack)
         finally:
             signal.alarm(0)
