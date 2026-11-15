@@ -198,6 +198,26 @@ class Tests(unittest.TestCase):
         passage['end']=5
         self.assertEqual(benchmark.evaluate_evidence(value)['passage_offset_failures'],1)
 
+    def test_reported_usage_and_coverage_are_not_reserved_tokens_or_truth(self):
+        value={'packet_operations':[{'operation_id':'op','run_id':'r','revision':1,'cycle':1,'packet_id':'a'}],
+               'budgets':[{'run_id':'r','revision':1,'cycle':1,'packet_id':'a','searches_used':2,'turns_used':3,'tokens_reserved':4000}],
+               'tool_outcomes':[{'operation_id':'op','tool':'open_document','outcome':'error'}],
+               'reviews':[{'created_at':'1','approved':True,'coverage':[{'requirement_id':'cost','status':'unanswered','evidence_claim_ids':[],'explanation':'Saved quote is not a total'}]}],
+               'phase_receipts':[{'request':{'phase':'review','cycle':1,'adaptive_research':True},'response':{'approved':True,'review_action':'accept'}}]}
+        progress={'stop_reason':'no_actionable_work','evidence':{'coverage':{'requirements':[{'id':'cost','priority':'core'}]}}}
+        result=benchmark.usage_and_routing(value,progress)
+        self.assertIsNone(result['provider_reported_tokens'])
+        self.assertEqual(result['review_assessed_core_answered'],0)
+        self.assertEqual(result['per_packet'][0]['tool_outcomes'],{'open_document:error':1})
+        value['turn_usage']=[{'operation_id':'op','prompt_tokens':100,'output_tokens':20,'total_tokens':120}]
+        result=benchmark.usage_and_routing(value,progress)
+        self.assertEqual(result['provider_reported_tokens']['total_tokens'],120)
+        self.assertEqual(result['budget_charge_tokens'],4000)
+        self.assertEqual(result['routing'][0]['review_action'],'accept')
+        self.assertEqual(result['workflow_stop_reason'],'no_actionable_work')
+        value['reviews'][0]['coverage']=None
+        self.assertIsNone(benchmark.usage_and_routing(value,progress)['review_assessed_core_answered'])
+
 
 if __name__ == '__main__':
     unittest.main()

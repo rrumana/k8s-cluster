@@ -236,6 +236,42 @@ def evaluate_arithmetic(checkpoints):
             'scope':'Exact arithmetic and declared references only. Source prices, units, comparability and cross-checkpoint ownership still require human review.'}
 
 
+def usage_and_routing(value, progress=None):
+    usage = value.get('turn_usage')
+    reported = None
+    if usage:
+        reported = {field:sum(row[field] for row in usage) for field in ('prompt_tokens','output_tokens','total_tokens')}
+    operations = {row['operation_id']:row for row in value.get('packet_operations',[])}
+    packets = []
+    for budget in value.get('budgets',[]):
+        ids = {identifier for identifier,op in operations.items() if all(op[key] == budget[key] for key in ('run_id','revision','cycle','packet_id'))}
+        settled = [row for row in usage or [] if row['operation_id'] in ids]
+        outcomes = [row for row in value.get('tool_outcomes',[]) if row['operation_id'] in ids]
+        packets.append({'packet_id':budget['packet_id'],'revision':budget['revision'],'cycle':budget['cycle'],
+            'searches_used':budget['searches_used'],'turns_reserved':budget['turns_used'],'budget_charge_tokens':budget['tokens_reserved'],
+            'provider_reported_total_tokens':sum(row['total_tokens'] for row in settled) if settled else None,'settled_turns':len(settled),
+            'tool_outcomes':dict(sorted(Counter(row['tool']+':'+row['outcome'] for row in outcomes).items()))})
+    reviews = sorted(value.get('reviews',[]),key=lambda row:row.get('created_at',''))
+    coverage = reviews[-1].get('coverage') if reviews else None
+    coverage = coverage if coverage else None
+    requirements = ((progress or {}).get('evidence') or {}).get('coverage') or {}
+    core = {row['id'] for row in requirements.get('requirements',[]) if row.get('priority') == 'core'}
+    routes = []
+    for phase in value.get('phase_receipts',[]):
+        request,response = phase['request'],phase.get('response') or {}
+        routes.append({'phase':request['phase'],'cycle':request.get('cycle'),'adaptive_research':request.get('adaptive_research',False),
+            'review_action':response.get('review_action'),'approved':response.get('approved'),
+            'research_packets':len(response.get('work_packets',[])),'edit_jobs':len(response.get('edit_tasks',[])),
+            'coverage':response.get('coverage') or None,'slice_state':response.get('slice_state'),'stop_reason':response.get('stop_reason')})
+    return {'settled_turns':len(usage or []),'provider_reported_tokens':reported,'provider_usage_qualification':'Runtime-forwarded provider metadata; not independent billing verification. Missing usage is unknown, not zero.',
+            'budget_charge_tokens':sum(row['tokens_reserved'] for row in value.get('budgets',[])),
+            'turns_reserved':sum(row['turns_used'] for row in value.get('budgets',[])),
+            'per_packet':packets,'review_assessed_coverage':coverage,
+            'review_assessed_core_answered':sum(row['status']=='answered' and row['requirement_id'] in core for row in coverage) if coverage is not None and core else None,
+            'core_requirement_count':len(core) if core else None,'routing':routes,
+            'workflow_stop_reason':(progress or {}).get('stop_reason')}
+
+
 def quality_review(prepared, observed, evidence):
     state = observed['run']['state']
     report = next((artifact for artifact in observed['artifacts'] if artifact['id'] == state.get('artifact_id') and artifact['kind'] == 'report'), None)
@@ -257,7 +293,7 @@ def quality_review(prepared, observed, evidence):
         ('delivery','Check first saved evidence/provisional report timing, publication identity and typed stop reason; confirmed cleanup may extend beyond the research deadline.'),
     ]
     return {'schema_version':1,'request_identity_matches':state.get('request') == prepared['request'],
-            'publication_identity_bound':bound,'provenance':evaluate_evidence(evidence),'arithmetic':evaluate_arithmetic(evidence['checkpoints']),
+            'publication_identity_bound':bound,'provenance':evaluate_evidence(evidence),'arithmetic':evaluate_arithmetic(evidence['checkpoints']),'usage_and_routing':usage_and_routing(evidence,observed.get('progress')),
             'manual_review':[{'dimension':name,'status':'not_evaluated','check':check,'notes':[]} for name,check in rubric],
             'verdict':'NOT_ASSESSED','qualification':'No automatic factual-quality or cost-accuracy score. Complete the evidence-based manual review before judging the housing estimate.'}
 
@@ -268,6 +304,7 @@ def capture_evidence(run_id):
     # saved benchmark UUID. No prompt, thought, credential or source text is logged.
     sql = f"""SELECT jsonb_build_object(
       'run_id',r.id,'run_state',r.state,'run_created_at',r.created_at,'research_started_at',(SELECT min(created_at) FROM run_events WHERE run_id=r.id AND kind='research_started'),
+      'phase_receipts',(SELECT coalesce(jsonb_agg(jsonb_build_object('idempotency_key',p.idempotency_key,'request',p.request-'brief','response',p.response,'created_at',p.created_at) ORDER BY p.created_at,p.idempotency_key),'[]'::jsonb) FROM research_phase_receipts p WHERE p.run_id=r.id),
       'operations',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',o.id,'status',o.status,'agent_name',o.agent_name,'instruction_revision',o.instruction_revision,'created_at',o.created_at,'started_at',o.started_at,'updated_at',o.updated_at)),'[]'::jsonb) FROM agent_operations o WHERE o.run_id=r.id),
       'reviews',(SELECT coalesce(jsonb_agg(to_jsonb(v)),'[]'::jsonb) FROM research_reviews v JOIN research_artifacts a ON a.id=v.draft_id WHERE a.run_id=r.id),
       'tool_outcomes',(SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]'::jsonb) FROM research_tool_outcomes t JOIN research_packet_operations o ON o.operation_id=t.operation_id WHERE o.run_id=r.id),
@@ -278,9 +315,13 @@ def capture_evidence(run_id):
       'seals',(SELECT coalesce(jsonb_agg(to_jsonb(s)),'[]'::jsonb) FROM research_snapshot_seals s WHERE s.run_id=r.id),
       'budgets',(SELECT coalesce(jsonb_agg(to_jsonb(b)),'[]'::jsonb) FROM research_packet_budgets b WHERE b.run_id=r.id))
       FROM runs r WHERE r.id='{run_id}' AND r.owner='c582b58e-fc7d-446e-9a18-7c75d97c8801';"""
+    probe = subprocess.run(['kubectl','-n','databases','exec','pg-ai-4','-c','postgres','--','psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d','agent_platform','-c',"SELECT to_regclass('research_turn_usage') IS NOT NULL"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=15)
+    if probe.stdout.strip() == b't':
+        sql = sql.replace("'run_id',r.id", "'turn_usage',(SELECT coalesce(jsonb_agg(to_jsonb(u)),'[]'::jsonb) FROM research_turn_usage u JOIN research_packet_operations o ON o.operation_id=u.operation_id WHERE o.run_id=r.id),'run_id',r.id",1)
     result = subprocess.run(['kubectl','-n','databases','exec','pg-ai-4','-c','postgres','--','psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d','agent_platform','-c',sql], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=45)
     value = json.loads(result.stdout)
     value['evaluation'] = evaluate_evidence(value)
+    value['usage_and_routing'] = usage_and_routing(value)
     return value
 
 

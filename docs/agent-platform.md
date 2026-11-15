@@ -73,23 +73,36 @@ and checkpoint references plus gaps to an immutable ID/digest.
 | Planning | Clarify 120s; Plan 180s; 300s cumulative active Clarify/Plan, excluding owner waiting |
 | Work allocation | At most six initial packets; 56 combined research/edit jobs per round |
 | Renewal | At most three slices per packet; 600s dispatch limit and eight reserved model turns per slice |
-| Packet/run model budget | 24 turns / 1M reserved tokens per packet; 256 turns / 8M per run across revisions |
+| Packet/run model budget | 24 turns / 1M-token budget charge per packet; 256 turns / 8M per run across revisions |
 | Retrieval | 8/24/48 searches per quick/standard/deep packet; 48 external tool admissions per slice |
 | Overall execution | Up to two hours; three final review cycles, plus early provisional review per round |
 
-Reservations conservatively charge input plus output bounds and are not refunded.
-The run search ceiling is `clamp(budget_seconds / 12, 16, 512)`; initial allocation
+Each turn first charges a conservative input-plus-output bound. New reservations
+can settle against valid runtime-forwarded provider usage; missing usage stays
+charged conservatively, and old reservations cannot be settled retroactively.
+Provider-reported tokens and budget charge are displayed separately; provider
+metadata is not independent billing verification. The run search ceiling is `clamp(budget_seconds / 12, 16, 512)`; initial allocation
 uses at most three quarters, retaining room for follow-up. Reads and retries also
 have bounds; reaching a search ceiling does not establish adequate coverage.
 See the [workflow](../apps/agent-platform/crates/workflow/src/lib.rs) and
 [gateway](../apps/agent-platform/crates/research/src/retrieval.rs) for enforced limits.
 
 Evidence snapshots support early provisional drafts while investigation continues.
-The UI separates saved-evidence counts, coverage questions and typed validity-review
-issues; checkpoint presence is not a completion percentage. Provisional drafts are
-explicitly unpublished. Review binds an exact draft and snapshot; finalization must
+The UI separates raw checkpoint presence, reviewer-assessed requirement coverage
+and typed publication-validity issues. Coverage states are answered, partial,
+unanswered or blocked by owner choice; older reviews with no assessment show
+unknown. Neither model assessment nor checkpoint presence is independent factual
+verification or a completion percentage. Provisional drafts are unpublished. Review binds an exact draft and snapshot; finalization must
 confirm remote quiescence and seal that same snapshot before publication. A sealed
 snapshot alone does not approve a draft.
+
+Passing validity review can leave core questions unanswered. Adaptive orchestration
+retains that approved partial as a fallback while pursuing bounded research or edits
+for actionable core gaps, rather than treating validity acceptance as coverage
+completion. Its typed stopping reason is stored separately from the immutable
+approved report: coverage complete, exhausted budgets, synthesis reserve, owner
+block, review limit or no actionable work explain the decision without rewriting
+an earlier snapshot's gaps.
 
 The three-cycle limit counts final review cycles, not every reviewer call: early
 provisional reviews can also occur in each round. Snapshot packaging currently
