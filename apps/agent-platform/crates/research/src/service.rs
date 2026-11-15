@@ -106,6 +106,14 @@ impl Service {
 pub struct ServiceError(pub StatusCode, pub &'static str);
 impl IntoResponse for ServiceError {
     fn into_response(self) -> Response {
+        // Reasons are fixed internal strings, never prompts, tokens or model output.
+        if self.0.is_server_error() {
+            eprintln!(
+                "research activity error: status={} reason={}",
+                self.0.as_u16(),
+                self.1
+            );
+        }
         (self.0, Json(json!({"error":self.1}))).into_response()
     }
 }
@@ -832,26 +840,59 @@ fn is_thought(part: &a2a::Part) -> bool {
         })
 }
 fn task_json(task: &a2a::Task) -> Result<Value> {
-    let text: String = task
+    // Each Kagent artifact can contain an intermediate assistant narration or
+    // tool event. Only the final artifact with answer text is the response;
+    // combining the whole timeline corrupts JSON and can include tool chatter.
+    let text = task
         .artifacts
         .iter()
-        .flat_map(|a| a.parts.iter())
-        // Kagent marks model reasoning summaries on text parts. Never mistake
-        // those for the final response or store them as report content.
-        .filter(|p| !is_thought(p))
-        .filter_map(|p| match &p.content {
-            Some(a2a::part::Content::Text(s)) => Some(s.as_str()),
-            _ => None,
+        .rev()
+        .find_map(|artifact| {
+            let answer: String = artifact
+                .parts
+                .iter()
+                .filter(|part| !is_thought(part))
+                .filter_map(|part| match &part.content {
+                    Some(a2a::part::Content::Text(value)) if !value.is_empty() => {
+                        Some(value.as_str())
+                    }
+                    _ => None,
+                })
+                .collect();
+            (!answer.trim().is_empty()).then_some(answer)
         })
-        .collect();
-    if text.is_empty() || text.len() > 2 * 1024 * 1024 {
+        .ok_or(ServiceError(
+            StatusCode::BAD_GATEWAY,
+            "phase returned no JSON artifact",
+        ))?;
+    if text.len() > 2 * 1024 * 1024 {
         return Err(ServiceError(
             StatusCode::BAD_GATEWAY,
-            "phase returned no bounded JSON artifact",
+            "phase artifact too large",
         ));
     }
-    serde_json::from_str(&text)
-        .map_err(|_| ServiceError(StatusCode::BAD_GATEWAY, "phase artifact must be JSON"))
+    let trimmed = text.trim();
+    // Accept one complete Markdown JSON fence, with no surrounding prose. Do
+    // not search inside arbitrary text or choose an earlier parseable artifact.
+    let candidate = if let Some(rest) = trimmed
+        .strip_prefix("```json\n")
+        .or_else(|| trimmed.strip_prefix("```json\r\n"))
+    {
+        rest.strip_suffix("```")
+            .ok_or(ServiceError(
+                StatusCode::BAD_GATEWAY,
+                "phase artifact has an incomplete JSON fence",
+            ))?
+            .trim()
+    } else {
+        trimmed
+    };
+    serde_json::from_str(candidate).map_err(|_| {
+        ServiceError(
+            StatusCode::BAD_GATEWAY,
+            "phase artifact must be a JSON object",
+        )
+    })
 }
 fn prompt(request: &PhaseRequest, draft: Option<&Draft>, fanout: u8) -> Value {
     let contract = match request.phase {
@@ -934,21 +975,30 @@ mod tests {
         assert_ne!(digest, run.review_digest(b"draft", b"evidence"));
     }
     #[test]
-    fn model_artifact_must_be_bounded_json_without_markdown_wrappers() {
+    fn final_artifact_accepts_only_complete_json_or_one_json_fence() {
+        let text = |s: &str| a2a::Part {
+            content: Some(a2a::part::Content::Text(s.into())),
+            ..Default::default()
+        };
         let mut task = a2a::Task::default();
         assert!(task_json(&task).is_err());
         task.artifacts.push(a2a::Artifact {
-            parts: vec![a2a::Part {
-                content: Some(a2a::part::Content::Text("```json\n{}\n```".into())),
-                ..Default::default()
-            }],
+            parts: vec![text("Intermediate narration")],
             ..Default::default()
         });
-        assert!(task_json(&task).is_err());
-        task.artifacts[0].parts[0].content = Some(a2a::part::Content::Text(
-            "{\"finding\":\"observed\"}".into(),
-        ));
+        task.artifacts.push(a2a::Artifact {
+            parts: vec![text("```json\n{\"finding\":\"observed\"}\n```")],
+            ..Default::default()
+        });
         assert_eq!(task_json(&task).unwrap()["finding"], "observed");
+        task.artifacts[1].parts[0] = text("Prose before ```json\n{}\n```");
+        assert!(task_json(&task).is_err());
+        task.artifacts[1].parts[0] = text("```json\n{}\n``` trailing text");
+        assert!(task_json(&task).is_err());
+        task.artifacts[1].parts[0] = text("```json\n{}");
+        assert!(task_json(&task).is_err());
+        task.artifacts[1].parts[0] = text("{\"finding\":\"plain\"}");
+        assert_eq!(task_json(&task).unwrap()["finding"], "plain");
     }
     #[test]
     fn real_findings_require_bounded_public_source_urls_and_honest_labels() {

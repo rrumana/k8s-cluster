@@ -36,6 +36,7 @@ struct Handler {
 impl EventHandler for Handler {
     async fn ready(&self, _: Context, data: Ready) {
         self.bot_id.store(data.user.id.get(), Ordering::Relaxed);
+        eprintln!("discord gateway ready");
     }
     async fn message(&self, ctx: Context, msg: Message) {
         let bot_id = self.bot_id.load(Ordering::Relaxed);

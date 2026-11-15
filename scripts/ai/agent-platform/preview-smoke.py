@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the preview API. Creates one test run and deletes its test memory.
+"""Exercise the preview API. Creates one bounded research run and deletes its test memory.
 
 Requires kubectl access to port-forward the API and read its bridge Secret. This
 checks the API's bridge/owner authorization, not Open WebUI's user login.
@@ -112,8 +112,13 @@ def main():
         expect(status, {401}, "wrong-owner check")
         status, _ = request(opener, base, "GET", API + "/runs", "not-the-bridge-token", args.owner)
         expect(status, {401}, "wrong-credential check")
+        status, capabilities = request(opener, base, "GET", API + "/capabilities", token, args.owner)
+        expect(status, {200}, "capabilities")
+        mode = capabilities.get("research_mode")
+        if mode not in ("synthetic", "unverified"):
+            raise RuntimeError("research mode is not enabled")
         status, record = request(opener, base, "POST", API + "/runs", token, args.owner,
-                                 {"kind": "research", "brief": "Preview smoke test: create a clearly labelled test-only report.",
+                                 {"kind": "research", "brief": "Owner preview check: in one short research task, explain what Temporal workflow replay means using only official Temporal documentation. Keep the answer under 200 words and state uncertainty.",
                                   "profile": {"fanout": 1, "budget_seconds": 600, "review_cycles": 2}}, str(uuid.uuid4()))
         expect(status, {201}, "run creation")
         run_id = str(uuid.UUID(record["id"]))
@@ -133,8 +138,8 @@ def main():
         artifact_id = str(uuid.UUID(state["artifact_id"]))
         status, artifact = request(opener, base, "GET", API + "/artifacts/" + artifact_id, token, args.owner)
         expect(status, {200}, "report read")
-        if artifact.get("kind") != "report" or artifact.get("test_only") is not True or artifact.get("run_id") != run_id:
-            raise RuntimeError("report was not the expected test-only artifact")
+        if artifact.get("kind") != "report" or artifact.get("test_only") is not (mode == "synthetic") or artifact.get("run_id") != run_id:
+            raise RuntimeError("report mode did not match the advertised capability")
         memory_payload = {"content": "Temporary preview smoke test memory", "scope": "private",
                           "provenance": {"source": "preview-smoke", "run_id": run_id}}
         memory_key = str(uuid.uuid4())
@@ -162,7 +167,7 @@ def main():
         if any(m.get("id") == memory_id for m in memories):
             raise RuntimeError("test memory remains visible after deletion")
         memory_deleted = True
-        print(f"run {run_id}: completed (test-only report); authorization and memory checks passed")
+        print(f"run {run_id}: completed ({mode} report); authorization and memory checks passed")
     finally:
         if memory_id and not memory_deleted:
             try:
