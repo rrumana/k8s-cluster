@@ -501,8 +501,8 @@ async fn reserve_packet_budget(
             if allocated + i64::from(limit) > i64::from((budget_seconds / 12).clamp(16, 512)) {
                 return Err(conflict());
             }
-            sqlx::query("INSERT INTO research_packet_budgets(run_id,revision,cycle,packet_id,search_limit,turn_limit,token_limit) VALUES($1,$2,$3,$4,$5,24,1000000)")
-                .bind(run_id).bind(request.brief.revision as i64).bind(i32::from(request.cycle)).bind(&work.id).bind(limit).execute(&mut **tx).await?;
+            sqlx::query("INSERT INTO research_packet_budgets(run_id,revision,cycle,packet_id,search_limit,turn_limit,token_limit) VALUES($1,$2,$3,$4,$5,$6,1000000)")
+                .bind(run_id).bind(request.brief.revision as i64).bind(i32::from(request.cycle)).bind(&work.id).bind(limit).bind(if request.adaptive_research {48i32} else {24i32}).execute(&mut **tx).await?;
         }
         _ => {}
     }
@@ -646,6 +646,37 @@ pub(super) fn prompt_v6(mut value: Value, request: &PhaseRequest) -> Value {
             );
         }
         _ => {}
+    }
+    if request.adaptive_research {
+        value["adaptive_research"] = json!(true);
+        match request.phase {
+            Phase::Plan => {
+                value["comparison_policy"] = json!(
+                    "Hold every owner-fixed dimension, footprint, program and service requirement constant across like-for-like scenarios. A baseline changes only the requested enhancement set, not the building size or scope. Do not change the garage, basement or room program to make a cheaper baseline. Unknown dimensions remain variables; do not invent a numeric range unless the owner authorized one. Assign evidence ownership for sizing inputs as well as prices: any conclusion requiring load, capacity, utilization or quantity needs a packet to research those inputs. The writer combines inputs but cannot supply missing domain evidence. Keep scopes concise and consolidate overlapping component ownership."
+                );
+            }
+            Phase::Research => {
+                value["slice_limits"] = json!({"target_seconds":300,"max_seconds":600,"model_turns":16,"maximum_slices":3,"acquisition_closes":"turn 10 or 300 seconds; cached document reads remain available","final_extraction":"turn 14 or 480 seconds; save checkpoints and finish","checkpoint_interval":"read and save useful evidence after each small search batch"});
+                value["evidence_loop"] = json!(
+                    "Use a short discovery-to-evidence loop: make at most two or three focused searches, open promising result URLs, read_document on the returned document ID (or find_in_document for relevant passages), then checkpoint one or more supported claims immediately. Search snippets and open_document metadata are not passage receipts. Use passage_id values returned by reads, never doc IDs or URLs, and copy quotes exactly. An empty checkpoint is invalid; when no supported evidence exists, return finding empty, sources empty, and blocked/no_progress with a specific reason. Do not spend the slice enumerating searches. During acquisition closing, finish reading already opened cached documents; during final closing, save existing claims and stop. A continuation must state the next distinct evidence gap and retain prior findings."
+                );
+                value["cost_units"] = json!(
+                    "For research_costs or checkpoint estimates also supply unit_type (per_unit or package), quantity_unit matching unit, and include_in_total. A whole package price has quantity=1, not its kW/kWh/square-foot capacity. Convert quantities into the price's exact unit before multiplying; USD/W × W, not kW. Alternative quotes for one component use the same canonical component ID and include_in_total=false except the deliberately selected estimate. Never sum overlapping quotes or gross and incremental prices for the same component. Unknown quantities stay null."
+                );
+            }
+            Phase::Review => {
+                value["output_contract"]["coverage"] = json!([{"requirement_id":"each answer_contract requirement exactly once","status":"answered|partial|unanswered|blocked_by_owner","evidence_claim_ids":["exact evidence_id values from the snapshot claims (checkpoint:<uuid>#<claim_id>) supporting the substantive answer"],"explanation":"what the draft answers and what material evidence or owner input remains"}]);
+                value["coverage_policy"] = json!(
+                    "Assess every answer requirement exactly once. answered requires an evidence-supported substantive answer, including justified conditional/per-unit answers when quantities are genuinely unknown. Merely listing a gap is unanswered, not answered. partial has useful but materially incomplete coverage. blocked_by_owner applies only to an explicitly recorded missing owner choice; it does not excuse missing researchable unit costs or public facts. Review publication validity separately from usefulness: approved=true can accept an honest partial as a fallback, but the scheduler will commission focused missing-core research while capacity remains. For material gaps emit specific missing_core_answer issues with target requirement IDs and a useful bounded repair; never call the run complete merely because gaps are honestly disclosed. Read quoted evidence and quantitative inputs: verify price unit × quantity unit, kW/W and kWh/Wh conversions, whole-package quantity=1, gross versus incremental bases, footprint consistency and overlapping components. An arithmetic helper's result is not proof that its inputs are correct. Check formulas as well as numeric examples. Do not award coverage based on completed workers or citation count."
+                );
+            }
+            Phase::Draft | Phase::Edit => {
+                value["quantitative_policy"] = json!(
+                    "Keep the owner's comparison footprint and program fixed. Write dimensionally correct equations: a price per W multiplies W, so a kW capacity requires ×1000; a whole-system quote is multiplied by the number of systems, not its capacity. Review any computed checkpoint rows against their units and quoted passage before using them. Alternative quotes are alternatives, not additive components. Do not propagate an erroneous row just because a deterministic calculator evaluated it. Show assumptions and unit conversions beside derived amounts; leave genuinely unknown quantities symbolic and preserve provenance."
+                );
+            }
+            _ => {}
+        }
     }
     value
 }
