@@ -73,6 +73,15 @@ def release_model(server=None, connection=None):
         QUEUE_LOCK.notify_all()
 
 
+def unique_json_object(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError('duplicate JSON field')
+        obj[key] = value
+    return obj
+
+
 def apply_agent_budget(body):
     body = dict(body)
     fields = [f for f in ('max_tokens', 'max_completion_tokens') if body.get(f) is not None]
@@ -234,7 +243,7 @@ class Handler(BaseHTTPRequestHandler):
             raw = self.rfile.read(length)
             if len(raw) != length:
                 return self.reply(400, {"error": "incomplete request body"})
-            body = json.loads(raw)
+            body = json.loads(raw, object_pairs_hook=unique_json_object)
             if not isinstance(body, dict) or body.get("model") != MODEL:
                 return self.reply(403, {"error": "model is not allowed"})
             allowed = {"model", "messages", "tools", "tool_choice", "parallel_tool_calls",
@@ -246,6 +255,14 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body.get("messages"), list):
                 return self.reply(400, {"error": "invalid messages"})
             try:
+                budget_headers = self.headers.get_all("X-Kagent-Thinking-Budget", [])
+                if budget_headers:
+                    if len(budget_headers) != 1 or 'thinking_budget' in body:
+                        raise ValueError('Conflicting thinking budget')
+                    budget = budget_headers[0]
+                    if not budget.isascii() or not budget.isdecimal() or len(budget) > 5:
+                        raise ValueError('Invalid thinking budget header')
+                    body['thinking_budget'] = int(budget)
                 body = apply_agent_budget(body)
             except ValueError as error:
                 return self.reply(400, {'error': str(error)})

@@ -32,7 +32,7 @@ class Upstream(BaseHTTPRequestHandler):
     def do_POST(self):
         global active, max_active
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        received.append((self.path, self.headers["Authorization"], body))
+        received.append((self.path, self.headers["Authorization"], body, self.headers.get("X-Kagent-Thinking-Budget")))
         with active_lock:
             active += 1
             max_active = max(max_active, active)
@@ -75,10 +75,10 @@ class Tests(unittest.TestCase):
         cls.server.server_close()
         cls.upstream.server_close()
 
-    def request(self, body=None, key="synthetic-agent-key", path="/v1/chat/completions", method="POST"):
+    def request(self, body=None, key="synthetic-agent-key", path="/v1/chat/completions", method="POST", headers=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
         conn.request(method, path, body=json.dumps(body or {"model": proxy.MODEL, "messages": []}),
-                     headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
+                     headers={"Authorization": "Bearer " + key, "Content-Type": "application/json", **(headers or {})})
         res = conn.getresponse()
         status, data = res.status, res.read()
         conn.close()
@@ -138,6 +138,42 @@ class Tests(unittest.TestCase):
                        {'max_tokens': 1024, 'thinking_budget': 1024},
                        {'max_tokens': 1024, 'max_completion_tokens': 1024}]:
             self.assertEqual(self.request(dict(model=proxy.MODEL, messages=[], **update))[0], 400)
+
+    def test_private_role_budget_is_validated_and_never_forwarded(self):
+        for total, budget in ((16384, 2048), (8192, 1024)):
+            body = {'model': proxy.MODEL, 'messages': [], 'max_tokens': total}
+            self.assertEqual(self.request(body, headers={'X-Kagent-Thinking-Budget': str(budget)})[0], 200)
+            self.assertEqual(received[-1][2]['thinking_budget'], budget)
+            self.assertEqual(received[-1][2]['reasoning_effort'], 'high')
+            self.assertIsNone(received[-1][3])
+        count = len(received)
+        for budget in ('', '-1', '+1', '1.0', '²', '0', '65536', '99999999999999999999', '1, 2'):
+            self.assertEqual(self.request({'model': proxy.MODEL, 'messages': [], 'max_tokens': 8192},
+                                          headers={'X-Kagent-Thinking-Budget': budget})[0], 400)
+        for value in (1024, None):
+            self.assertEqual(self.request({'model': proxy.MODEL, 'messages': [], 'thinking_budget': value},
+                                          headers={'X-Kagent-Thinking-Budget': '1024'})[0], 400)
+        self.assertEqual(self.request(key='invalid', headers={'X-Kagent-Thinking-Budget': 'broken'})[0], 401)
+        conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
+        body = json.dumps({'model': proxy.MODEL, 'messages': []})
+        conn.putrequest('POST', '/v1/chat/completions')
+        conn.putheader('Authorization', 'Bearer synthetic-agent-key')
+        conn.putheader('Content-Length', str(len(body)))
+        conn.putheader('X-Kagent-Thinking-Budget', '1024')
+        conn.putheader('X-Kagent-Thinking-Budget', '2048')
+        conn.endheaders(body.encode())
+        response = conn.getresponse()
+        self.assertEqual(response.status, 400)
+        response.read()
+        conn.close()
+        conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
+        duplicate = '{"model":"' + proxy.MODEL + '","messages":[],"thinking_budget":1024,"thinking_budget":2048}'
+        conn.request('POST', '/v1/chat/completions', duplicate, {'Authorization': 'Bearer synthetic-agent-key'})
+        response = conn.getresponse()
+        self.assertEqual(response.status, 400)
+        response.read()
+        conn.close()
+        self.assertEqual(len(received), count)
 
     def test_oversized_body_is_refused_before_reading(self):
         conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
