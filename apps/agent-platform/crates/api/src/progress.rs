@@ -140,10 +140,14 @@ pub(crate) async fn read(State(app): State<App>, Path(id): Path<Uuid>) -> Result
             "completed"
         } else {
             match op {
+                Some("running") => "active",
+                Some("prepared") => "queued",
+                Some("submitted" | "uncertain") => "unconfirmed",
+                Some("cancelling") => "cancelling",
+                Some("completed") => "received",
                 Some("failed") => "failed",
                 Some("cancelled") => "cancelled",
-                Some(_) => "active",
-                None => "planned",
+                _ => "pending",
             }
         };
         if let Some(index) = tasks

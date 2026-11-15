@@ -225,3 +225,72 @@ async fn inbox_requires_verified_report_and_projects_once_across_replicas()
     cleanup(db, admin, schema).await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL in TEST_DATABASE_URL"]
+async fn failed_run_without_report_projects_one_owner_inbox_item()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (db, admin, schema) = database().await?;
+    let schedule_id = schedule(&db).await?;
+    let admitted = admit(&db, schedule_id, "failed-occurrence", None, false, ENABLED)
+        .await?
+        .unwrap();
+    let mut run: Run = serde_json::from_value(admitted.state)?;
+    run.apply(Command::Start)?;
+    run.apply(Command::Fail)?;
+    assert!(run.artifact_id.is_none());
+    sqlx::query("UPDATE runs SET state=$2 WHERE id=$1")
+        .bind(admitted.id)
+        .bind(json!(run))
+        .execute(&db)
+        .await?;
+    // Duplicate suppression must not hide unrelated storage/constraint failures.
+    sqlx::query(
+        "ALTER TABLE proactive_inbox ADD CONSTRAINT reject_failed_inbox CHECK(status <> 'failed')",
+    )
+    .execute(&db)
+    .await?;
+    let Error::Database(error) = project_inbox(&db).await.unwrap_err() else {
+        panic!("expected the unrelated database constraint failure");
+    };
+    assert_eq!(
+        error
+            .as_database_error()
+            .and_then(|error| error.code())
+            .as_deref(),
+        Some("23514")
+    );
+    sqlx::query("ALTER TABLE proactive_inbox DROP CONSTRAINT reject_failed_inbox")
+        .execute(&db)
+        .await?;
+    let mut calls = Vec::new();
+    for _ in 0..12 {
+        let db = db.clone();
+        calls.push(tokio::spawn(async move { project_inbox(&db).await }));
+    }
+    let mut inserted = 0;
+    for call in calls {
+        inserted += call.await??;
+    }
+    assert_eq!(inserted, 1);
+    assert_eq!(project_inbox(&db).await?, 0);
+    let rows =
+        sqlx::query("SELECT owner,schedule_id,run_id,status,artifact_id FROM proactive_inbox")
+            .fetch_all(&db)
+            .await?;
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row.get::<String, _>("owner"), "owner");
+    assert_eq!(row.get::<Uuid, _>("schedule_id"), schedule_id);
+    assert_eq!(row.get::<Uuid, _>("run_id"), admitted.id);
+    assert_eq!(row.get::<String, _>("status"), "failed");
+    assert!(row.get::<Option<Uuid>, _>("artifact_id").is_none());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM research_artifacts")
+            .fetch_one(&db)
+            .await?,
+        0
+    );
+    cleanup(db, admin, schema).await?;
+    Ok(())
+}

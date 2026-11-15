@@ -2,6 +2,7 @@ use agent_core::NewRun;
 pub use agent_core::protocol::{Brief, Phase, PhaseRequest, PhaseResponse, ResearchResult};
 use futures::{FutureExt, StreamExt};
 use std::time::Duration;
+use temporalio_common::error::{ApplicationFailure, IncomingError, OutgoingWorkflowError};
 use temporalio_macros::{activities, workflow, workflow_methods};
 use temporalio_sdk::{
     ActivityOptions, SyncWorkflowContext, WorkflowContext, WorkflowContextView, WorkflowResult,
@@ -67,6 +68,9 @@ impl ResearchWorkflow {
                 ctx.execute_activity(ResearchActivities::call, phase, activity_options())
                     .await?;
                 match other {
+                    Stop::Done(Err(error)) if terminal_failure_status(&error).is_some() => Ok(
+                        result(ctx, terminal_failure_status(&error).unwrap(), None, None),
+                    ),
                     Stop::Done(Err(error)) => Err(error),
                     Stop::TimedOut => Ok(result(ctx, "timed_out", None, None)),
                     Stop::Cancelled => Ok(result(ctx, "cancelled", None, None)),
@@ -196,6 +200,7 @@ async fn run_cycle(
         if !checkpoint(ctx, revision).await? {
             return Ok(None);
         }
+        let fail_fast = ctx.patched("invalid-output-fail-fast-v1");
         let futures = batch.iter().map(|task| {
             ctx.execute_activity(
                 ResearchActivities::call,
@@ -203,8 +208,16 @@ async fn run_cycle(
                 activity_options(),
             )
         });
-        for response in futures::future::join_all(futures).await {
-            if let Some(finding) = response?.finding {
+        let responses = if fail_fast {
+            futures::future::try_join_all(futures).await?
+        } else {
+            futures::future::join_all(futures)
+                .await
+                .into_iter()
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        for response in responses {
+            if let Some(finding) = response.finding {
                 ctx.state_mut(|s| s.findings.push(finding));
             }
         }
@@ -271,6 +284,48 @@ async fn run_cycle(
         Some(approved_digest),
     )))
 }
+fn terminal_failure_status(error: &temporalio_sdk::WorkflowTermination) -> Option<&'static str> {
+    if let temporalio_sdk::WorkflowTermination::Failed(OutgoingWorkflowError::ActivityExecution(
+        activity,
+    )) = error
+    {
+        if let Some(IncomingError::Application(failure)) = activity.reason() {
+            if failure.is_non_retryable() {
+                return match failure.type_name() {
+                    Some("INVALID_AGENT_OUTPUT") => Some("invalid_agent_output"),
+                    Some("INVALID_ACTIVITY_RESPONSE") => Some("invalid_activity_response"),
+                    _ => None,
+                };
+            }
+        }
+    }
+    None
+}
+fn terminal_activity_error(kind: &str, message: &'static str) -> ActivityError {
+    ApplicationFailure::builder(std::io::Error::other(message))
+        .type_name(kind.to_owned())
+        .non_retryable(true)
+        .build()
+        .into()
+}
+fn invalid_output_response(status: reqwest::StatusCode, body: &[u8]) -> bool {
+    if status != reqwest::StatusCode::UNPROCESSABLE_ENTITY {
+        return false;
+    }
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return false;
+    };
+    value
+        .get("error")
+        .and_then(|v| v.get("code"))
+        .and_then(|v| v.as_str())
+        == Some("INVALID_AGENT_OUTPUT")
+        && value
+            .get("error")
+            .and_then(|v| v.get("retryable"))
+            .and_then(|v| v.as_bool())
+            == Some(false)
+}
 fn activity_options() -> ActivityOptions {
     ActivityOptions::start_to_close_timeout(Duration::from_secs(120))
 }
@@ -306,25 +361,57 @@ impl ResearchActivities {
             .json(&request)
             .send()
             .await
-            .map_err(ActivityError::from)?
-            .error_for_status()
             .map_err(ActivityError::from)?;
+        let status = response.status();
         const LIMIT: usize = 1_048_576;
         let mut body = Vec::new();
         let mut stream = response.bytes_stream();
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(ActivityError::from)?;
             if body.len().saturating_add(chunk.len()) > LIMIT {
+                if status.is_success() {
+                    return Err(terminal_activity_error(
+                        "INVALID_ACTIVITY_RESPONSE",
+                        "Research activity returned an invalid response",
+                    ));
+                }
                 return Err(std::io::Error::other("activity response too large").into());
             }
             body.extend_from_slice(&chunk);
         }
-        let result: PhaseResponse = serde_json::from_slice(&body).map_err(ActivityError::from)?;
-        if !valid_response(&request.phase, &result) {
-            return Err(std::io::Error::other("invalid research activity response").into());
-        }
-        Ok(result)
+        decode_activity_response(status, &request.phase, &body)
     }
+}
+fn decode_activity_response(
+    status: reqwest::StatusCode,
+    phase: &Phase,
+    body: &[u8],
+) -> Result<PhaseResponse, ActivityError> {
+    if invalid_output_response(status, body) {
+        return Err(terminal_activity_error(
+            "INVALID_AGENT_OUTPUT",
+            "Research agent returned invalid output",
+        ));
+    }
+    if !status.is_success() {
+        return Err(
+            std::io::Error::other(format!("Research activity returned HTTP {status}")).into(),
+        );
+    }
+    decode_activity_success(phase, body)
+}
+fn decode_activity_success(phase: &Phase, body: &[u8]) -> Result<PhaseResponse, ActivityError> {
+    let invalid = || {
+        terminal_activity_error(
+            "INVALID_ACTIVITY_RESPONSE",
+            "Research activity returned an invalid response",
+        )
+    };
+    let result: PhaseResponse = serde_json::from_slice(body).map_err(|_| invalid())?;
+    if !valid_response(phase, &result) {
+        return Err(invalid());
+    }
+    Ok(result)
 }
 fn valid_revision(current: Option<&Brief>, incoming: &Brief) -> bool {
     incoming.revision == incoming.instructions.len() as u64
@@ -378,6 +465,68 @@ mod tests {
             instructions: vec!["changed".into(), "correction".into()],
         };
         assert!(!valid_revision(Some(&first), &rewritten));
+    }
+    #[test]
+    fn only_explicit_invalid_agent_output_is_non_retryable() {
+        let expected = br#"{"error":{"code":"INVALID_AGENT_OUTPUT","retryable":false}}"#;
+        assert!(invalid_output_response(
+            reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+            expected
+        ));
+        for body in [
+            br#"{"error":{"code":"OTHER","retryable":false}}"#.as_slice(),
+            br#"{"error":{"code":"INVALID_AGENT_OUTPUT","retryable":true}}"#,
+            b"not json",
+        ] {
+            assert!(!invalid_output_response(
+                reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+                body
+            ));
+        }
+        assert!(!invalid_output_response(
+            reqwest::StatusCode::BAD_GATEWAY,
+            expected
+        ));
+        assert!(!invalid_output_response(reqwest::StatusCode::OK, expected));
+    }
+    #[test]
+    fn response_mapping_retries_transient_http_failures() {
+        let body = br#"{"error":{"code":"INVALID_AGENT_OUTPUT","retryable":false}}"#;
+        for status in [
+            reqwest::StatusCode::BAD_GATEWAY,
+            reqwest::StatusCode::SERVICE_UNAVAILABLE,
+        ] {
+            match decode_activity_response(status, &Phase::Plan, body).unwrap_err() {
+                ActivityError::Application(failure) => assert!(!failure.is_non_retryable()),
+                _ => panic!("expected retryable application error"),
+            }
+        }
+        match decode_activity_response(
+            reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+            &Phase::Plan,
+            body,
+        )
+        .unwrap_err()
+        {
+            ActivityError::Application(failure) => {
+                assert_eq!(failure.type_name(), Some("INVALID_AGENT_OUTPUT"));
+                assert!(failure.is_non_retryable());
+            }
+            _ => panic!("expected non-retryable application error"),
+        }
+    }
+    #[test]
+    fn malformed_success_has_typed_nonretryable_error() {
+        for body in [b"broken".as_slice(), br#"{}"#] {
+            let error = decode_activity_success(&Phase::Plan, body).unwrap_err();
+            match error {
+                ActivityError::Application(failure) => {
+                    assert_eq!(failure.type_name(), Some("INVALID_ACTIVITY_RESPONSE"));
+                    assert!(failure.is_non_retryable());
+                }
+                _ => panic!("expected application failure"),
+            }
+        }
     }
     #[test]
     fn no_phase_accepts_an_empty_or_unconfirmed_success() {

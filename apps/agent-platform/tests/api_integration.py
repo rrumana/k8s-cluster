@@ -77,6 +77,31 @@ assert progress['counts'] == {'planned':4,'active':1,'completed':1}, progress
 assert progress['tasks'] == [{'label':'First task','status':'completed'},{'label':'First task','status':'planned'},{'label':'Second task','status':'active'},{'label':'Third task','status':'planned'}], progress
 assert 'private finding' not in json.dumps(progress) and 'Stale task' not in json.dumps(progress)
 assert request('/runs/' + run_id)[1]['state'] == state
+# A remote terminal task is only received until its output has a valid receipt.
+# Pending, ambiguous and cancelling operations must not inflate active work.
+for operation_status, visible_status in (
+    ('completed', 'received'), ('uncertain', 'unconfirmed'),
+    ('prepared', 'queued'), ('submitted', 'unconfirmed'),
+    ('cancelling', 'cancelling'), ('failed', 'failed'), ('cancelled', 'cancelled'),
+):
+    sql(f"UPDATE agent_operations SET status='{operation_status}' WHERE run_id='{run_id}' AND step_key='{step}'")
+    status, progress = request('/runs/' + run_id + '/progress')
+    assert status == 200 and progress['tasks'][2] == {'label':'Second task', 'status':visible_status}, progress
+    assert progress['counts'] == {'planned':4,'active':0,'completed':1}, progress
+# A running operation from a superseded instruction revision is not current work.
+sql(f"UPDATE agent_operations SET status='running',instruction_revision=1 WHERE run_id='{run_id}' AND step_key='{step}'")
+status, progress = request('/runs/' + run_id + '/progress')
+assert status == 200 and progress['tasks'][2] == {'label':'Second task','status':'pending'}, progress
+assert progress['counts'] == {'planned':4,'active':0,'completed':1}, progress
+assert 'Stale task' not in json.dumps(progress)
+# A valid phase receipt is authoritative even when the operation projection lags.
+sql(f"UPDATE agent_operations SET status='failed',instruction_revision=2 WHERE run_id='{run_id}' AND step_key='{step}'")
+sql(f"UPDATE research_phase_receipts SET response='{{\"finding\":\"private second finding\"}}'::jsonb WHERE run_id='{run_id}' AND idempotency_key='second'")
+status, progress = request('/runs/' + run_id + '/progress')
+assert status == 200 and progress['tasks'][2] == {'label':'Second task','status':'completed'}, progress
+assert progress['counts'] == {'planned':4,'active':0,'completed':2}, progress
+assert 'private second finding' not in json.dumps(progress)
+assert request('/runs/' + run_id)[1]['state'] == state
 foreign_id = '88888888-0000-4000-8000-000000000001'
 sql(f"INSERT INTO runs(id,owner,idempotency_key,request,state) VALUES ('{foreign_id}','another-owner','foreign','{{}}','{{}}')")
 assert request('/runs/' + foreign_id + '/progress')[0] == 404

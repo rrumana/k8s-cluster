@@ -57,6 +57,7 @@ pub struct Service {
     token_digest: [u8; 32],
     test_mode: bool,
     allow_unverified_reports: bool,
+    repair_role: Option<session::ResourceReference>,
 }
 impl Service {
     pub fn new(
@@ -78,6 +79,7 @@ impl Service {
             token_digest: Sha256::digest(token.as_bytes()).into(),
             test_mode,
             allow_unverified_reports: false,
+            repair_role: None,
         })
     }
     /// Explicitly opt in to reports whose sources are model-reported and unverified.
@@ -89,6 +91,26 @@ impl Service {
             return Err("real unverified reports cannot be enabled in test mode");
         }
         self.allow_unverified_reports = allow;
+        Ok(self)
+    }
+    /// A dedicated tool-free role; never reuse a research or authoring role.
+    pub fn with_repair_role(
+        mut self,
+        role: session::ResourceReference,
+    ) -> std::result::Result<Self, &'static str> {
+        if role.namespace.is_empty()
+            || role.name.is_empty()
+            || [
+                &self.roles.plan,
+                &self.roles.research,
+                &self.roles.draft,
+                &self.roles.review,
+            ]
+            .contains(&&role)
+        {
+            return Err("repair role must be distinct from all research roles");
+        }
+        self.repair_role = Some(role);
         Ok(self)
     }
     pub fn router(self) -> Router {
@@ -113,6 +135,13 @@ impl IntoResponse for ServiceError {
                 self.0.as_u16(),
                 self.1
             );
+        }
+        if self.0 == StatusCode::UNPROCESSABLE_ENTITY && self.1 == "invalid agent output" {
+            return (
+                self.0,
+                Json(json!({"error":{"code":"INVALID_AGENT_OUTPUT","retryable":false}})),
+            )
+                .into_response();
         }
         (self.0, Json(json!({"error":self.1}))).into_response()
     }
@@ -197,9 +226,25 @@ async fn activity(
         _ => {
             let operation = operation.ok_or_else(invalid)?;
             let task = service.finish_operation(&operation).await?;
-            service
-                .interpret(run_id, &run, &request, draft, operation, &task)
-                .await?
+            match service
+                .interpret(
+                    run_id,
+                    &run,
+                    &request,
+                    draft.clone(),
+                    operation.clone(),
+                    &task,
+                )
+                .await
+            {
+                Ok(response) => response,
+                Err(ServiceError(StatusCode::BAD_GATEWAY, _)) => {
+                    service
+                        .repair(run_id, &run, &request, draft, &operation, &task)
+                        .await?
+                }
+                Err(error) => return Err(error),
+            }
         }
     };
     // Publish commits its own response atomically with the artifact/run/event.
@@ -232,7 +277,7 @@ impl Service {
         Option<PhaseResponse>,
     )> {
         let mut tx = self.db.begin().await?;
-        let row = sqlx::query("SELECT state FROM runs WHERE id=$1 FOR UPDATE")
+        let row = sqlx::query("SELECT state, ((created_at AT TIME ZONE 'UTC')::date)::text AS as_of_date FROM runs WHERE id=$1 FOR UPDATE")
             .bind(run_id)
             .fetch_optional(&mut *tx)
             .await?
@@ -295,12 +340,41 @@ impl Service {
             None
         };
         let operation = if let Some(agent) = self.roles.for_phase(request.phase) {
-            let prompt = prompt(request, draft.as_ref(), run.request.profile.fanout);
-            let operation = OperationRequest {
+            let legacy = OperationRequest {
+                run_id,
+                step_key: step_key.into(),
+                agent: agent.clone(),
+                message: serde_json::to_string(&prompt(
+                    request,
+                    draft.as_ref(),
+                    run.request.profile.fanout,
+                ))
+                .map_err(|_| invalid())?,
+            };
+            let updated = OperationRequest {
                 run_id,
                 step_key: step_key.into(),
                 agent,
-                message: serde_json::to_string(&prompt).map_err(|_| invalid())?,
+                message: serde_json::to_string(&prompt_v2(
+                    request,
+                    draft.as_ref(),
+                    run.request.profile.fanout,
+                    &row.get::<String, _>("as_of_date"),
+                ))
+                .map_err(|_| invalid())?,
+            };
+            let old_hash: Option<Vec<u8>> = sqlx::query_scalar(
+                "SELECT request_sha256 FROM agent_operations WHERE run_id=$1 AND step_key=$2",
+            )
+            .bind(run_id)
+            .bind(step_key)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let operation = match old_hash {
+                Some(hash) if hash == request_hash(&legacy) => legacy,
+                Some(hash) if hash == request_hash(&updated) => updated,
+                Some(_) => return Err(conflict()),
+                None => updated,
             };
             if operation.message.len() > 1024 * 1024 {
                 return Err(invalid());
@@ -337,14 +411,129 @@ impl Service {
                 }
                 Progress::Failed | Progress::Cancelled => {
                     return Err(ServiceError(
-                        StatusCode::BAD_GATEWAY,
-                        "phase operation terminated without a result",
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "invalid agent output",
                     ));
                 }
                 _ if Instant::now() >= deadline => {
                     return Err(unavailable("remote operation not yet terminal"));
                 }
                 _ => tokio::time::sleep(Duration::from_millis(200)).await,
+            }
+        }
+    }
+    async fn repair(
+        &self,
+        run_id: Uuid,
+        run: &Run,
+        request: &PhaseRequest,
+        draft: Option<Draft>,
+        original: &OperationRequest,
+        task: &a2a::Task,
+    ) -> Result<PhaseResponse> {
+        let invalid_output =
+            || ServiceError(StatusCode::UNPROCESSABLE_ENTITY, "invalid agent output");
+        let Some(role) = self.repair_role.clone() else {
+            return Err(invalid_output());
+        };
+        // A source-free result cannot be turned into a sourced finding without invention.
+        if request.phase != Phase::Research {
+            return Err(invalid_output());
+        }
+        let text = task_text(task).map_err(|_| invalid_output())?;
+        if text.len() > 65536 || !(text.contains("https://") || text.contains("http://")) {
+            return Err(invalid_output());
+        }
+        // Only repair text with explicit, parseable qualifications; otherwise we
+        // cannot prove that a reformatter retained all of them.
+        let baseline = parse_agent_json(&text).map_err(|_| invalid_output())?;
+        let original_limits = strings(baseline.get("limitations")).ok_or_else(invalid_output)?;
+        let original_sources = baseline
+            .get("sources")
+            .and_then(Value::as_array)
+            .ok_or_else(invalid_output)?;
+        let original_finding = baseline
+            .get("finding")
+            .and_then(Value::as_str)
+            .ok_or_else(invalid_output)?;
+        let repair = OperationRequest {
+            run_id, step_key: format!("{}-repair-1", original.step_key), agent: role,
+            message: serde_json::to_string(&json!({
+                "version":1,
+                "output_contract":{"finding":"exact original finding","sources":[{"url":"exact original URL","title":"exact original title"}],"limitations":["exact original limitations"]},
+                "output_limits":{"sources_max":8,"title_bytes_max":512,"url_bytes_max":2048,"finding_bytes_max":16384,"limitations_max":8,"limitation_bytes_max":4096},
+                "instruction":"Reformat only the supplied artifact into a single JSON object with finding, sources (url and title), and limitations. Do not use tools, look up sources, add facts, change URLs, or invent text. Every output string must appear verbatim in the supplied artifact. Preserve qualifications. If impossible, return {\"unrepairable\":true}.",
+                "original_artifact":text,
+            })).map_err(|_| invalid_output())?,
+        };
+        // Fence creation against commands and cancellation, just like original operations.
+        let mut tx = self.db.begin().await?;
+        let row = sqlx::query("SELECT state FROM runs WHERE id=$1 FOR UPDATE")
+            .bind(run_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        let current: Run = serde_json::from_value(row.get("state"))
+            .map_err(|_| unavailable("invalid stored run"))?;
+        let cancelled: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM research_cancellations WHERE run_id=$1)",
+        )
+        .bind(run_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if cancelled || current.status != Status::Running || !same_brief(&current, request) {
+            return Err(conflict());
+        }
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO agent_operations(id,run_id,step_key,session_request_id,message_id,status,agent_namespace,agent_name,request_sha256,instruction_revision) VALUES($1,$2,$3,$4,$5,'prepared',$6,$7,$8,$9) ON CONFLICT(run_id,step_key) DO NOTHING")
+            .bind(id).bind(run_id).bind(&repair.step_key).bind(format!("session-{id}")).bind(format!("message-{id}"))
+            .bind(&repair.agent.namespace).bind(&repair.agent.name).bind(request_hash(&repair)).bind(request.brief.revision as i64).execute(&mut *tx).await?;
+        let stored: Vec<u8> = sqlx::query_scalar(
+            "SELECT request_sha256 FROM agent_operations WHERE run_id=$1 AND step_key=$2",
+        )
+        .bind(run_id)
+        .bind(&repair.step_key)
+        .fetch_one(&mut *tx)
+        .await?;
+        if stored != request_hash(&repair) {
+            return Err(invalid_output());
+        }
+        tx.commit().await?;
+        let repaired = match self.finish_operation(&repair).await {
+            Err(ServiceError(StatusCode::BAD_GATEWAY, _)) => return Err(invalid_output()),
+            other => other?,
+        };
+        let value = task_json(&repaired).map_err(|_| invalid_output())?;
+        let repaired_limits = strings(value.get("limitations")).ok_or_else(invalid_output)?;
+        let repaired_sources = value
+            .get("sources")
+            .and_then(Value::as_array)
+            .ok_or_else(invalid_output)?;
+        if !repaired_sources.iter().all(|source| {
+            original_sources.iter().any(|prior| {
+                source.get("title") == prior.get("title") && source.get("url") == prior.get("url")
+            })
+        }) || value.get("finding").and_then(Value::as_str) != Some(original_finding)
+            || !original_limits
+                .iter()
+                .all(|prior| repaired_limits.iter().any(|after| after.contains(prior)))
+            || !repair_is_literal(&value, &text)
+        {
+            return Err(invalid_output());
+        }
+        match self
+            .interpret(run_id, run, request, draft, original.clone(), &repaired)
+            .await
+        {
+            Err(ServiceError(StatusCode::BAD_GATEWAY, _)) => Err(invalid_output()),
+            Err(error) => Err(error),
+            Ok(mut response) => {
+                if let Some(finding) = &mut response.finding {
+                    let mut parsed: Value =
+                        serde_json::from_str(finding).map_err(|_| invalid_output())?;
+                    parsed["repair"] = json!({"method":"tool-free reformat; source pairs copied from original artifact", "source_entries_original":original_sources.len(), "source_entries_retained":repaired_sources.len()});
+                    *finding = parsed.to_string();
+                }
+                Ok(response)
             }
         }
     }
@@ -775,17 +964,31 @@ fn sourced_finding(value: &Value) -> Result<String> {
         }
         cleaned.push(json!({"url":url.as_str(), "title":title}));
     }
-    let limitations = strings(value.get("limitations")).ok_or(ServiceError(
+    let mut limitations = strings(value.get("limitations")).ok_or(ServiceError(
         StatusCode::BAD_GATEWAY,
         "limitations array required",
     ))?;
-    if limitations.len() > 8 || limitations.iter().any(|s| s.len() > 4096) {
+    if limitations.len() > 32 || limitations.iter().any(|s| s.len() > 4096) {
         return Err(ServiceError(
             StatusCode::BAD_GATEWAY,
             "limitations too long",
         ));
     }
-    Ok(json!({"finding":claim,"sources":cleaned,"limitations":limitations,"provenance":"model-reported; source content and claim support not independently verified"}).to_string())
+    // Keep every qualification, combining rather than discarding overflow.
+    let limitations_normalized = limitations.len() > 8;
+    while limitations.len() > 8 {
+        let last = limitations.pop().expect("length checked");
+        let prev = limitations.last_mut().expect("length checked");
+        if prev.len() + 1 + last.len() > 4096 {
+            return Err(ServiceError(
+                StatusCode::BAD_GATEWAY,
+                "limitations too long",
+            ));
+        }
+        prev.push('\n');
+        prev.push_str(&last);
+    }
+    Ok(json!({"finding":claim,"sources":cleaned,"limitations":limitations,"limitations_normalized":limitations_normalized,"provenance":"model-reported; source content and claim support not independently verified"}).to_string())
 }
 fn validate_source_findings(findings: &[String]) -> Result<Vec<Value>> {
     if findings.is_empty() || findings.len() > 84 {
@@ -842,7 +1045,7 @@ fn is_thought(part: &a2a::Part) -> bool {
             )
         })
 }
-fn task_json(task: &a2a::Task) -> Result<Value> {
+fn task_text(task: &a2a::Task) -> Result<String> {
     // Each Kagent artifact can contain an intermediate assistant narration or
     // tool event. Only the final artifact with answer text is the response;
     // combining the whole timeline corrupts JSON and can include tool chatter.
@@ -874,28 +1077,82 @@ fn task_json(task: &a2a::Task) -> Result<Value> {
             "phase artifact too large",
         ));
     }
+    Ok(text)
+}
+fn task_json(task: &a2a::Task) -> Result<Value> {
+    parse_agent_json(&task_text(task)?)
+}
+
+fn repair_is_literal(value: &Value, original: &str) -> bool {
+    match value {
+        Value::String(s) => {
+            !s.is_empty()
+                && (original.contains(s)
+                    || serde_json::to_string(s)
+                        .ok()
+                        .is_some_and(|escaped| original.contains(&escaped)))
+        }
+        Value::Array(items) => items.iter().all(|item| repair_is_literal(item, original)),
+        Value::Object(items) => items.values().all(|item| repair_is_literal(item, original)),
+        Value::Null => true,
+        // Research repairs may only copy textual source material.
+        _ => false,
+    }
+}
+
+fn parse_agent_json(text: &str) -> Result<Value> {
     let trimmed = text.trim();
-    // Accept one complete Markdown JSON fence, with no surrounding prose. Do
-    // not search inside arbitrary text or choose an earlier parseable artifact.
-    let candidate = if let Some(rest) = trimmed
-        .strip_prefix("```json\n")
+    let marker = "```json\n";
+    let (candidate, prefix) = if let Some(rest) = trimmed
+        .strip_prefix(marker)
         .or_else(|| trimmed.strip_prefix("```json\r\n"))
     {
-        rest.strip_suffix("```")
-            .ok_or(ServiceError(
+        (
+            rest.strip_suffix("```")
+                .ok_or(ServiceError(
+                    StatusCode::BAD_GATEWAY,
+                    "phase artifact has an incomplete JSON fence",
+                ))?
+                .trim(),
+            None,
+        )
+    } else if let Some((before, rest)) = trimmed.split_once(marker) {
+        // One final complete fence only. Preserve every prefix byte as a limitation.
+        if before.contains("```") || before.len() > 4096 || rest.matches("```").count() != 1 {
+            return Err(ServiceError(
                 StatusCode::BAD_GATEWAY,
-                "phase artifact has an incomplete JSON fence",
-            ))?
-            .trim()
+                "ambiguous phase artifact",
+            ));
+        }
+        (
+            rest.strip_suffix("```")
+                .ok_or(ServiceError(
+                    StatusCode::BAD_GATEWAY,
+                    "phase artifact has an incomplete JSON fence",
+                ))?
+                .trim(),
+            Some(before.trim()),
+        )
     } else {
-        trimmed
+        (trimmed, None)
     };
-    serde_json::from_str(candidate).map_err(|_| {
+    let mut value: Value = serde_json::from_str(candidate).map_err(|_| {
         ServiceError(
             StatusCode::BAD_GATEWAY,
             "phase artifact must be a JSON object",
         )
-    })
+    })?;
+    if let Some(prefix) = prefix.filter(|s| !s.is_empty()) {
+        let limitations = value
+            .get_mut("limitations")
+            .and_then(Value::as_array_mut)
+            .ok_or(ServiceError(
+                StatusCode::BAD_GATEWAY,
+                "cannot preserve artifact prefix",
+            ))?;
+        limitations.push(json!(prefix));
+    }
+    Ok(value)
 }
 fn prompt(request: &PhaseRequest, draft: Option<&Draft>, fanout: u8) -> Value {
     let contract = match request.phase {
@@ -903,7 +1160,9 @@ fn prompt(request: &PhaseRequest, draft: Option<&Draft>, fanout: u8) -> Value {
         Phase::Research => {
             json!({"finding":"concise claim", "sources":[{"url":"https://public.example/source", "title":"source title"}], "limitations":["what remains uncertain"]})
         }
-        Phase::Draft => json!({"markdown":"answer body with inline source references; do not repeat report_envelope"}),
+        Phase::Draft => {
+            json!({"markdown":"answer body with inline source references; do not repeat report_envelope"})
+        }
         Phase::Review => {
             json!({"approved":false,"draft_id":"copy exact draft_id","draft_digest":"copy exact draft_digest","feedback":["specific issues"]})
         }
@@ -919,14 +1178,84 @@ fn prompt(request: &PhaseRequest, draft: Option<&Draft>, fanout: u8) -> Value {
     let envelope = (request.phase == Phase::Draft)
         .then(|| qualify_report("", &request.findings).ok())
         .flatten();
-    let envelope_words = envelope.as_ref().map(|text| text.split_whitespace().count());
+    let envelope_words = envelope
+        .as_ref()
+        .map(|text| text.split_whitespace().count());
     json!({"phase":request.phase,"run_id":request.run_id,"brief":request.brief,"cycle":request.cycle,"task":request.task,"findings":request.findings,"critic_guidance":request.feedback,"draft_id":draft.map(|d|d.id),"draft_digest":draft.map(|d|&d.digest),"draft_markdown":draft.map(|d|&d.content["markdown"]),"report_envelope":envelope,"report_envelope_words":envelope_words,"output_contract":contract,"instruction":instruction})
+}
+
+// Versioned separately: existing operation fingerprints must keep their v1 prompt.
+fn prompt_v2(request: &PhaseRequest, draft: Option<&Draft>, fanout: u8, as_of_date: &str) -> Value {
+    let mut value = prompt(request, draft, fanout);
+    value["prompt_version"] = json!(2);
+    value["run_created_date_utc"] = json!(as_of_date);
+    value["output_limits"] = json!({"sources_max":8,"title_bytes_max":512,"url_bytes_max":2048,"finding_bytes_max":16384,"limitations_max":8,"limitation_bytes_max":4096});
+    value["format_requirements"] = json!(
+        "Return only the JSON object, with no prefix, suffix, or Markdown fence. For research: 1–8 sources with public URLs and titles, each title at most 512 bytes and URL at most 2048 bytes; finding at most 16384 bytes; at most 8 nonempty limitations of at most 4096 bytes each. Preserve all qualifications by combining limitations when needed. The run_created_date_utc is the run date, not necessarily today. Call research_context to obtain the current date; never infer it. If search providers are degraded, respect retry guidance, use observed sources only, never guess URLs, and describe missing evidence explicitly."
+    );
+    value
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use agent_core::{NewRun, Profile, RunKind, protocol::Brief};
+    #[test]
+    fn bounded_normalization_preserves_prefix_and_every_limitation() {
+        let original = json!({"finding":"claim", "sources":[{"url":"https://example.org/a","title":"source"}], "limitations":(0..9).map(|i| format!("caveat {i}")).collect::<Vec<_>>()});
+        let text = format!("Important qualification.\n```json\n{}\n```", original);
+        let value = parse_agent_json(&text).unwrap();
+        let encoded = sourced_finding(&value).unwrap();
+        let normalized: Value = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(normalized["limitations_normalized"], true);
+        let limits = normalized["limitations"].as_array().unwrap();
+        assert_eq!(limits.len(), 8);
+        let joined = limits
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect::<Vec<_>>()
+            .join("\n");
+        for i in 0..9 {
+            assert!(joined.contains(&format!("caveat {i}")));
+        }
+        assert!(joined.contains("Important qualification."));
+        assert!(parse_agent_json(&format!("{} trailing", text)).is_err());
+        assert!(parse_agent_json(&format!("```text\nmisleading\n```\n{}", text)).is_err());
+    }
+    #[test]
+    fn repaired_strings_must_come_from_the_original_artifact() {
+        let original = r#"{"finding":"claim","sources":[{"url":"https://example.org/a","title":"source"}],"limitations":["uncertain"]}"#;
+        let value: Value = serde_json::from_str(original).unwrap();
+        assert!(repair_is_literal(&value, original));
+        let mut changed = value.clone();
+        changed["sources"][0]["url"] = json!("https://invented.example/a");
+        assert!(!repair_is_literal(&changed, original));
+    }
+    #[test]
+    fn versioned_prompt_date_is_stable_and_does_not_change_legacy_prompt() {
+        let req = request();
+        let legacy = prompt(&req, None, 4);
+        let first = prompt_v2(&req, None, 4, "2026-11-15");
+        let replay = prompt_v2(&req, None, 4, "2026-11-15");
+        assert_eq!(first, replay);
+        assert_eq!(first["run_created_date_utc"], "2026-11-15");
+        assert_eq!(first["prompt_version"], 2);
+        assert!(legacy.get("prompt_version").is_none());
+    }
+    #[tokio::test]
+    async fn exhausted_output_failure_is_typed_and_non_sensitive() {
+        let response =
+            ServiceError(StatusCode::UNPROCESSABLE_ENTITY, "invalid agent output").into_response();
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let bytes = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        let value: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            value,
+            json!({"error":{"code":"INVALID_AGENT_OUTPUT","retryable":false}})
+        );
+    }
     fn request() -> PhaseRequest {
         PhaseRequest {
             run_id: Uuid::new_v4().to_string(),
@@ -1040,7 +1369,10 @@ mod tests {
         assert_eq!(report.matches("https://example.org/paper").count(), 1);
         let writer = prompt(&req, None, 1);
         let envelope = writer["report_envelope"].as_str().unwrap();
-        assert_eq!(writer["report_envelope_words"], json!(envelope.split_whitespace().count()));
+        assert_eq!(
+            writer["report_envelope_words"],
+            json!(envelope.split_whitespace().count())
+        );
         assert_eq!(qualify_report("", &req.findings).unwrap(), envelope);
     }
     #[test]

@@ -52,7 +52,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok("false") | Err(_) => false,
         _ => return Err("RESEARCH_ALLOW_UNVERIFIED_REPORTS must be true or false".into()),
     };
-    let service = Service::new(
+    let mut service = Service::new(
         db.clone(),
         Executor::new(db, client),
         roles,
@@ -60,6 +60,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         test_mode,
     )?
     .allow_unverified_reports(allow_unverified)?;
+    if let Ok(name) = std::env::var("RESEARCH_REPAIR_AGENT") {
+        service = service.with_repair_role(ResourceReference {
+            namespace: namespace.clone(),
+            name,
+        })?;
+    }
     let reconciler = service.clone();
     tokio::spawn(async move {
         loop {

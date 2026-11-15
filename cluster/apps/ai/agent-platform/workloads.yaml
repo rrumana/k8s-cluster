@@ -177,6 +177,8 @@ spec:
           value: platform-research-planner
         - name: KAGENT_RESEARCH_AGENT
           value: platform-research-investigator
+        - name: RESEARCH_REPAIR_AGENT
+          value: platform-research-repair
         - name: KAGENT_DRAFT_AGENT
           value: platform-research-writer
         - name: KAGENT_REVIEW_AGENT

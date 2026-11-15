@@ -41,6 +41,12 @@ Defaults are four research tasks, a two-hour budget and three review cycles;
 fanout is capped at fourteen within sixteen shared A2A permits. Review rejection
 starts another bounded cycle; publication requires approval of the exact draft.
 
+Completed findings tolerate bounded formatting differences while preserving
+qualifications. Eligible invalid findings get one durable reformat attempt through
+a separate Agent without research tools; it cannot add sources or facts.
+Unrecoverable output fails the run after confirmed remote cleanup. Transient
+transport/provider errors retain bounded backoff within the run budget.
+
 ```mermaid
 flowchart LR
     plan["Plan"] --> research["Parallel investigators"] --> draft["Write report"] --> review["Review exact draft"]
@@ -178,7 +184,5 @@ and [Storage and backups](storage-backups.md).
 - Initial capacity qualification target: 1–1.5 searches/second and 3 document
   fetches/second with bounded burst queues. This is a projection from four
   investigators to sixteen, not demonstrated provider capacity.
-- Terminal agent output validation needs nonretryable errors or bounded repair;
-  retrying an unchanged malformed final artifact cannot complete a research phase.
 - IPv6 is not deployed: nodes disable RA and Cilium uses IPv4. A stable,
   allowlisted host-egress path needs separate qualification; no IP rotation is planned.

@@ -293,11 +293,15 @@ async fn project_result(
         return Ok(());
     }
     match result.status.as_str() {
-        "cancelled" if run.status == Status::Cancelling => {
+        "cancelled" | "invalid_agent_output" | "invalid_activity_response"
+            if run.status == Status::Cancelling =>
+        {
             run.apply(Command::ConfirmCancelled)?;
             persist_projection(&mut tx, id, &run, "cancelled", "remote_tasks_terminated").await?;
         }
-        "timed_out" | "review_limit" if run.status != Status::Cancelling => {
+        "timed_out" | "review_limit" | "invalid_agent_output" | "invalid_activity_response"
+            if run.status != Status::Cancelling =>
+        {
             run.apply(Command::Fail)?;
             persist_projection(
                 &mut tx,
@@ -306,6 +310,10 @@ async fn project_result(
                 "failed",
                 if result.status == "timed_out" {
                     "budget_exhausted"
+                } else if result.status == "invalid_agent_output" {
+                    "invalid_agent_output"
+                } else if result.status == "invalid_activity_response" {
+                    "invalid_activity_response"
                 } else {
                     "review_limit"
                 },
@@ -352,4 +360,79 @@ async fn persist_projection(
         .execute(&mut **tx)
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agent_core::{Profile, RunKind};
+
+    #[tokio::test]
+    #[ignore = "requires disposable TEST_DATABASE_URL"]
+    async fn confirmed_invalid_output_projects_failed_and_owner_cancel_wins() -> Result<(), Error> {
+        let db = PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&std::env::var("TEST_DATABASE_URL")?)
+            .await?;
+        for sql in [
+            "CREATE TEMP TABLE runs (id uuid PRIMARY KEY, state jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())",
+            "CREATE TEMP TABLE outbox (run_id uuid, delivered_at timestamptz)",
+            "CREATE TEMP TABLE run_events (run_id uuid, kind text, payload jsonb)",
+        ] {
+            sqlx::query(sql).execute(&db).await?;
+        }
+        for (status, cancelling) in [
+            ("invalid_agent_output", false),
+            ("invalid_agent_output", true),
+            ("invalid_activity_response", false),
+            ("invalid_activity_response", true),
+        ] {
+            let id = Uuid::new_v4();
+            let mut run = Run::new(NewRun {
+                kind: RunKind::Research,
+                brief: "projection fixture".into(),
+                profile: Profile::default(),
+            })?;
+            run.apply(Command::Start)?;
+            if cancelling {
+                run.apply(Command::Cancel)?;
+            }
+            sqlx::query("INSERT INTO runs(id,state) VALUES ($1,$2)")
+                .bind(id)
+                .bind(serde_json::to_value(&run)?)
+                .execute(&db)
+                .await?;
+            let outcome = agent_workflow::ResearchResult {
+                status: status.into(),
+                brief: Brief {
+                    revision: run.revision,
+                    instructions: run.instructions.clone(),
+                },
+                cycles: 0,
+                findings: vec![],
+                artifact_id: None,
+                approved_digest: None,
+            };
+            project_result(&db, id, outcome).await?;
+            let row = sqlx::query("SELECT state FROM runs WHERE id=$1")
+                .bind(id)
+                .fetch_one(&db)
+                .await?;
+            let projected: Run = serde_json::from_value(row.get("state"))?;
+            assert_eq!(
+                projected.status,
+                if cancelling {
+                    Status::Cancelled
+                } else {
+                    Status::Failed
+                }
+            );
+            let event: String = sqlx::query_scalar("SELECT kind FROM run_events WHERE run_id=$1")
+                .bind(id)
+                .fetch_one(&db)
+                .await?;
+            assert_eq!(event, if cancelling { "cancelled" } else { "failed" });
+        }
+        Ok(())
+    }
 }

@@ -262,3 +262,109 @@ async fn correction_during_research_discards_stale_work() -> Result<(), Box<dyn 
         })
         .await
 }
+
+#[derive(Clone, Default)]
+struct InvalidOutputActivities(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+#[activities]
+impl InvalidOutputActivities {
+    #[activity(name = "ResearchActivities::call")]
+    async fn call(
+        self: std::sync::Arc<Self>,
+        _ctx: ActivityContext,
+        request: PhaseRequest,
+    ) -> Result<PhaseResponse, ActivityError> {
+        let step = format!(
+            "{:?}:{}",
+            request.phase,
+            request.task.as_deref().unwrap_or("")
+        );
+        self.0.lock().unwrap().push(step);
+        match request.phase {
+            Phase::Plan => Ok(PhaseResponse {
+                tasks: vec!["bad".into(), "slow".into()],
+                ..Default::default()
+            }),
+            Phase::Research if request.task.as_deref() == Some("bad") => Err(
+                temporalio_common::error::ApplicationFailure::builder(std::io::Error::other(
+                    "invalid output",
+                ))
+                .type_name("INVALID_AGENT_OUTPUT".to_owned())
+                .non_retryable(true)
+                .build()
+                .into(),
+            ),
+            Phase::Research => {
+                tokio::time::sleep(Duration::from_secs(8)).await;
+                Ok(PhaseResponse {
+                    finding: Some("late".into()),
+                    ..Default::default()
+                })
+            }
+            Phase::Cancel => Ok(PhaseResponse {
+                approved: true,
+                ..Default::default()
+            }),
+            _ => Err(std::io::Error::other("unexpected phase").into()),
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI; run with TEMPORAL_CLI set"]
+async fn invalid_output_stops_batch_and_confirms_cleanup() -> Result<(), Box<dyn std::error::Error>>
+{
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let options = LocalWorkflowEnvironmentOptions::builder()
+                .server_executable(EphemeralExe::ExistingPath(std::env::var("TEMPORAL_CLI")?))
+                .startup_timeout(Duration::from_secs(30))
+                .build();
+            let env = WorkflowEnvironment::start_local(options).await?;
+            let client = env.client().clone();
+            let runtime = Runtime::from_current_tokio(Default::default())?;
+            let queue = format!("test-{}", uuid::Uuid::new_v4());
+            let activity = InvalidOutputActivities::default();
+            let requests = activity.0.clone();
+            let options = WorkerOptions::new(&queue)
+                .register_workflow::<ResearchWorkflow>()?
+                .register_activities(activity)
+                .build();
+            let mut worker = Worker::new(&runtime, client.clone(), options)?;
+            let shutdown = worker.shutdown_handle();
+            let task = tokio::task::spawn_local(async move { worker.run().await });
+            let handle = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    NewRun {
+                        kind: RunKind::Research,
+                        brief: "test".into(),
+                        profile: Profile::default(),
+                    },
+                    WorkflowStartOptions::new(&queue, uuid::Uuid::new_v4().to_string()).build(),
+                )
+                .await?;
+            let result = tokio::time::timeout(
+                Duration::from_secs(6),
+                handle.get_result(Default::default()),
+            )
+            .await??;
+            assert_eq!(result.status, "invalid_agent_output");
+            let history = requests.lock().unwrap().clone();
+            assert_eq!(
+                history
+                    .iter()
+                    .filter(|s| s.as_str() == "Research:bad")
+                    .count(),
+                1
+            );
+            assert_eq!(
+                history.iter().filter(|s| s.as_str() == "Cancel:").count(),
+                1
+            );
+            shutdown();
+            tokio::time::timeout(Duration::from_secs(10), task).await???;
+            env.shutdown().await?;
+            Ok(())
+        })
+        .await
+}

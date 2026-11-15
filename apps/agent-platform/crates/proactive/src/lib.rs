@@ -185,7 +185,9 @@ pub async fn admit(
 /// Inbox delivery is a local database projection. No email, Discord or external
 /// messages are sent. Immutable reports must match the completed run reference.
 pub async fn project_inbox(db: &PgPool) -> Result<u64, Error> {
-    Ok(sqlx::query("INSERT INTO proactive_inbox(id,owner,schedule_id,run_id,artifact_id,title,status,test_only) SELECT r.id,s.owner,s.id,r.id,a.id,s.name,r.state->>'status',COALESCE(a.test_only,true) FROM proactive_firings f JOIN proactive_schedules s ON s.id=f.schedule_id JOIN runs r ON r.id=f.run_id LEFT JOIN research_artifacts a ON a.run_id=r.id AND a.id::text=r.state->>'artifact_id' AND a.kind='report' AND a.digest=r.state->>'approved_digest' AND a.revision=(r.state->>'revision')::bigint WHERE r.state->>'status' IN ('completed','failed','cancelled') AND (r.state->>'status'<>'completed' OR a.id IS NOT NULL) ON CONFLICT(run_id) DO NOTHING")
+    // id and run_id both equal the run UUID; concurrent inserts can hit either
+    // unique index. Other constraint errors must still propagate.
+    Ok(sqlx::query("INSERT INTO proactive_inbox(id,owner,schedule_id,run_id,artifact_id,title,status,test_only) SELECT r.id,s.owner,s.id,r.id,a.id,s.name,r.state->>'status',COALESCE(a.test_only,true) FROM proactive_firings f JOIN proactive_schedules s ON s.id=f.schedule_id JOIN runs r ON r.id=f.run_id LEFT JOIN research_artifacts a ON a.run_id=r.id AND a.id::text=r.state->>'artifact_id' AND a.kind='report' AND a.digest=r.state->>'approved_digest' AND a.revision=(r.state->>'revision')::bigint WHERE r.state->>'status' IN ('completed','failed','cancelled') AND (r.state->>'status'<>'completed' OR a.id IS NOT NULL) ON CONFLICT DO NOTHING")
         .execute(db).await?.rows_affected())
 }
 
