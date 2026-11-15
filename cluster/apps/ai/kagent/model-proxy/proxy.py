@@ -7,6 +7,8 @@ import os
 import select
 import socket
 import threading
+import time
+from collections import deque
 
 MODEL = "DeepSeek-V4.1-Flash-1017"
 UPSTREAM_HOST = "llm-gateway.ai.svc.cluster.local"
@@ -16,8 +18,48 @@ CLIENT_KEY = os.environ["AGENT_API_KEY"]
 MASTER_KEY = os.environ["GATEWAY_MASTER_KEY"]
 MAX_INFLIGHT = 16
 MODEL_SLOTS = threading.BoundedSemaphore(MAX_INFLIGHT)
+MAX_WAITERS = 14
+MAX_QUEUE_WAIT_SECONDS = 300
+QUEUE = deque()
+QUEUE_LOCK = threading.Condition()
 DEFAULT_OUTPUT = 65536
 MAX_OUTPUT = 131072
+
+
+def admit_model(connection):
+    """FIFO bounded admission; disconnected queued callers never dispatch."""
+    poller = select.poll()
+    poller.register(connection.fileno(), select.POLLHUP | select.POLLERR | getattr(select, 'POLLRDHUP', 0))
+    with QUEUE_LOCK:
+        if not QUEUE and MODEL_SLOTS.acquire(blocking=False):
+            return 'admitted'
+        if len(QUEUE) >= MAX_WAITERS:
+            return 'full'
+        ticket = object()
+        QUEUE.append(ticket)
+        deadline = time.monotonic() + MAX_QUEUE_WAIT_SECONDS
+        try:
+            while True:
+                if poller.poll(0):
+                    return 'disconnected'
+                if QUEUE[0] is ticket and MODEL_SLOTS.acquire(blocking=False):
+                    QUEUE.popleft()
+                    QUEUE_LOCK.notify_all()
+                    return 'admitted'
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return 'timeout'
+                QUEUE_LOCK.wait(min(remaining, 0.25))
+        finally:
+            if ticket in QUEUE:
+                QUEUE.remove(ticket)
+                QUEUE_LOCK.notify_all()
+
+
+def release_model():
+    with QUEUE_LOCK:
+        MODEL_SLOTS.release()
+        QUEUE_LOCK.notify_all()
 
 
 def apply_agent_budget(body):
@@ -122,12 +164,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(401, {"error": "unauthorized"})
         if self.path != "/v1/chat/completions":
             return self.reply(404, {"error": "unknown endpoint"})
-        if not MODEL_SLOTS.acquire(blocking=False):
-            return self.reply(429, {"error": "model concurrency limit reached"})
+        admission = admit_model(self.connection)
+        if admission == 'disconnected':
+            return
+        if admission != 'admitted':
+            return self.reply(429, {"error": "model admission queue unavailable"})
         try:
             self.forward()
         finally:
-            MODEL_SLOTS.release()
+            release_model()
 
     def forward(self):
         try:

@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 import threading
+import time
+import concurrent.futures
 import unittest
 
 os.environ["AGENT_API_KEY"] = "synthetic-agent-key"
@@ -15,6 +17,10 @@ proxy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(proxy)
 received = []
 cancelled = threading.Event()
+upstream_gate = None
+active = 0
+max_active = 0
+active_lock = threading.Lock()
 
 
 class Upstream(BaseHTTPRequestHandler):
@@ -24,8 +30,14 @@ class Upstream(BaseHTTPRequestHandler):
         pass
 
     def do_POST(self):
+        global active, max_active
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         received.append((self.path, self.headers["Authorization"], body))
+        with active_lock:
+            active += 1
+            max_active = max(max_active, active)
+        if upstream_gate is not None:
+            upstream_gate.wait(4)
         if body.get("stream"):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -42,6 +54,8 @@ class Upstream(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+        with active_lock:
+            active -= 1
 
 
 class Tests(unittest.TestCase):
@@ -137,14 +151,65 @@ class Tests(unittest.TestCase):
         conn.close()
 
     def test_concurrency_limit(self):
+        original_wait = proxy.MAX_QUEUE_WAIT_SECONDS
+        proxy.MAX_QUEUE_WAIT_SECONDS = 0.05
         for _ in range(proxy.MAX_INFLIGHT):
             self.assertTrue(proxy.MODEL_SLOTS.acquire(False))
         try:
             self.assertEqual(self.request()[0], 429)
             self.assertEqual(self.request(path='/healthz', method='GET')[0], 200)
         finally:
+            proxy.MAX_QUEUE_WAIT_SECONDS = original_wait
             for _ in range(proxy.MAX_INFLIGHT):
-                proxy.MODEL_SLOTS.release()
+                proxy.release_model()
+
+    def test_nineteen_requests_queue_without_exceeding_sixteen_upstream(self):
+        global upstream_gate, max_active
+        upstream_gate = threading.Event()
+        with active_lock:
+            max_active = 0
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=19) as pool:
+                futures = [pool.submit(self.request) for _ in range(19)]
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    with active_lock:
+                        if active == 16:
+                            break
+                    time.sleep(0.01)
+                with active_lock:
+                    self.assertEqual(active, 16)
+                upstream_gate.set()
+                self.assertEqual([future.result()[0] for future in futures], [200] * 19)
+            self.assertLessEqual(max_active, 16)
+        finally:
+            upstream_gate.set()
+            upstream_gate = None
+
+    def test_disconnected_waiter_is_not_dispatched(self):
+        for _ in range(proxy.MAX_INFLIGHT):
+            self.assertTrue(proxy.MODEL_SLOTS.acquire(False))
+        count = len(received)
+        try:
+            conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=3)
+            conn.request('POST', '/v1/chat/completions', json.dumps({'model':proxy.MODEL,'messages':[]}),
+                         {'Authorization':'Bearer synthetic-agent-key','Content-Type':'application/json'})
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline:
+                with proxy.QUEUE_LOCK:
+                    if proxy.QUEUE: break
+                time.sleep(0.01)
+            conn.close()
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline:
+                with proxy.QUEUE_LOCK:
+                    if not proxy.QUEUE: break
+                time.sleep(0.02)
+            with proxy.QUEUE_LOCK:
+                self.assertFalse(proxy.QUEUE)
+        finally:
+            for _ in range(proxy.MAX_INFLIGHT): proxy.release_model()
+        self.assertEqual(len(received), count)
 
     def test_stream_and_cancellation(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)

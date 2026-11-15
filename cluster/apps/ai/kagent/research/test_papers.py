@@ -81,7 +81,7 @@ class PaperTools(unittest.TestCase):
     def test_unavailable_search_is_retryable_and_does_not_become_empty(self):
         class Response:
             status = 200
-            def read(self, _): return json.dumps({'results':[], 'unresponsive_engines':[['brave','rate limited'],['google','blocked']]}).encode()
+            def read(self, _): return json.dumps({'results':[], 'unresponsive_engines':[['bing','rate limited'],['mwmbl','blocked'],['wikipedia','blocked']]}).encode()
         with patch.object(server.http.client, 'HTTPConnection') as connection, patch.object(papers.random, 'uniform', return_value=0):
             connection.return_value.getresponse.return_value = Response()
             with self.assertRaises(public_fetch.FetchError) as first: server.search('rare subject')
@@ -90,14 +90,14 @@ class PaperTools(unittest.TestCase):
             for error in (first.exception, second.exception):
                 self.assertEqual(error.code, 'SEARCH_UNAVAILABLE')
                 self.assertGreater(error.retry_after, 0)
-                self.assertEqual(error.detail()['unavailable_engines'], [{'name':'brave','reason':'rate limited'},{'name':'google','reason':'blocked'}])
+                self.assertEqual(error.detail()['unavailable_engines'], [{'name':'bing','reason':'rate limited'},{'name':'mwmbl','reason':'blocked'},{'name':'wikipedia','reason':'blocked'}])
                 self.assertIn('do not guess URLs',error.detail()['advice'])
                 self.assertGreaterEqual(error.retry_after,30)
     def test_search_backoff_grows_and_retains_bounded_reasons(self):
         clock=[100.0]
         class Response:
             status=200
-            def read(self,_): return json.dumps({'results':[], 'unresponsive_engines':[['brave','CAPTCHA '+('x'*500)]]}).encode()
+            def read(self,_): return json.dumps({'results':[], 'unresponsive_engines':[['bing','CAPTCHA '+('x'*500)],['mwmbl','blocked'],['wikipedia','blocked']]}).encode()
         with patch.object(papers.time,'monotonic',side_effect=lambda:clock[0]), patch.object(papers.time,'sleep'), patch.object(papers.random,'uniform',return_value=0), patch.object(server.http.client,'HTTPConnection') as conn:
             conn.return_value.getresponse.return_value=Response()
             for expected in (30,60,120,240,480,900):
@@ -109,6 +109,19 @@ class PaperTools(unittest.TestCase):
                 self.assertEqual(again.exception.detail()['unavailable_engines'],first.exception.detail()['unavailable_engines'])
                 clock[0]+=expected+1
             self.assertEqual(conn.call_count,6)
+    def test_empty_partial_does_not_globally_block_healthy_providers(self):
+        class Response:
+            status=200
+            def read(self,_):return json.dumps({'results':[], 'unresponsive_engines':[['bing','parsing error']]}).encode()
+        with patch.object(server.http.client,'HTTPConnection') as conn, patch.object(papers.time,'sleep'):
+            conn.return_value.getresponse.return_value=Response()
+            for query in ('narrow first query','different followup query'):
+                result=server.search(query)
+                self.assertEqual(result['status'],'partial')
+                self.assertEqual(result['results'],[])
+                self.assertEqual(result['unavailable_engines'],[['bing','parsing error']])
+                self.assertIn('do not establish full search coverage',result['notice'])
+            self.assertEqual(conn.call_count,2)
     def test_retry_after_parsing_handles_dates_and_large_values(self):
         parse=public_fetch.retry_after_seconds
         self.assertEqual(parse('9'*10000),2**31-1)

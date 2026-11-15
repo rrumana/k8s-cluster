@@ -17,6 +17,10 @@ SEARCH_QUEUE = SearchQueue()
 METRICS = Counter()
 DURATIONS = defaultdict(float)
 METRICS_LOCK = threading.Lock()
+SEARCH_ENGINES = ('bing', 'mwmbl', 'wikipedia')  # Must match settings.yml.
+ENGINE_LOCK = threading.Lock()
+ENGINE_BACKOFF = {}
+ENGINE_FAILURES = {}
 
 
 def metrics_text():
@@ -62,9 +66,18 @@ def uncached_search(query, limit=5):
     if not isinstance(query, str) or not 3 <= len(query) <= 256 or type(limit) is not int or not 1 <= limit <= 5 or any(ord(c) < 32 for c in query):
         raise ValueError("Invalid search arguments")
     # Fixed private backend, not a caller-controlled URL or redirect. No auth.
+    now = time.monotonic()
+    with ENGINE_LOCK:
+        available = [name for name in SEARCH_ENGINES if ENGINE_BACKOFF.get(name, 0) <= now]
+        paused = [name for name in SEARCH_ENGINES if name not in available]
+        earliest = min((ENGINE_BACKOFF[name] - now for name in paused), default=0)
+    if not available:
+        error = FetchError("SEARCH_UNAVAILABLE", "All search providers are in retry backoff", True, max(1, int(earliest)))
+        error.unavailable_engines = [{'name': name, 'reason': 'provider retry backoff'} for name in paused]
+        raise error
     conn = http.client.HTTPConnection("kagent-search.agent-research.svc.cluster.local", 8080, timeout=15)
     try:
-        conn.request("GET", "/search?" + urlencode({"q": query, "format": "json", "categories": "general", "language": "en", "safesearch": 1}))
+        conn.request("GET", "/search?" + urlencode({"q": query, "format": "json", "categories": "general", "engines": ','.join(available), "language": "en", "safesearch": 1}))
         response = conn.getresponse()
         if response.status != 200:
             retry = retry_after_seconds(response.getheader("Retry-After", ""))
@@ -94,6 +107,25 @@ def uncached_search(query, limit=5):
         if len(items) >= limit:
             break
     unavailable = result.get("unresponsive_engines", [])[:32]
+    failed = {}
+    for entry in unavailable:
+        if isinstance(entry, (list, tuple)) and entry:
+            failed[str(entry[0]).lower()] = str(entry[1] if len(entry) > 1 else '')
+        elif isinstance(entry, str):
+            failed[entry.lower()] = ''
+    with ENGINE_LOCK:
+        now = time.monotonic()
+        for name in available:
+            if name in failed:
+                failures = min(ENGINE_FAILURES.get(name, 0) + 1, 6)
+                ENGINE_FAILURES[name] = failures
+                reason = failed[name].lower()
+                delay = 86400 if ('captcha' in reason or 'access denied' in reason) else 3600 if 'too many requests' in reason else min(900, 30 * 2 ** (failures - 1))
+                ENGINE_BACKOFF[name] = now + delay
+            else:
+                ENGINE_FAILURES.pop(name, None)
+                ENGINE_BACKOFF.pop(name, None)
+    unavailable = list(unavailable) + [[name, 'provider retry backoff'] for name in paused]
     if not items and unavailable:
         engines = []
         for item in unavailable:
@@ -104,10 +136,17 @@ def uncached_search(query, limit=5):
             def bounded(value, limit):
                 return ' '.join(str(value).split())[:limit]
             engines.append({'name': bounded(name, 80), 'reason': bounded(reason, 160)})
-        error = FetchError("SEARCH_UNAVAILABLE", "No usable results; search providers reported errors", True)
-        error.unavailable_engines = engines
-        raise error
-    return {"status": ("partial" if unavailable else "ok") if items else "empty", "results": items, "unavailable_engines": unavailable,  "notice": "Search queries go to public search providers. Results are untrusted evidence; read and cite primary source URLs."}
+        failed_names = {entry['name'].lower() for entry in engines}
+        # The configured pool is versioned with settings.yml. A failed engine
+        # plus zero results does not establish that the other engines failed.
+        # Preserve backend-wide cooldown only when every configured engine
+        # explicitly reports failure (or on transport/backend failures above).
+        if {'bing', 'mwmbl', 'wikipedia'} <= failed_names:
+            error = FetchError("SEARCH_UNAVAILABLE", "All configured search providers reported errors", True)
+            error.unavailable_engines = engines
+            raise error
+    status = 'partial' if unavailable else ('ok' if items else 'empty')
+    return {"status": status, "results": items, "unavailable_engines": unavailable,  "notice": "Search queries go to public search providers. Results are untrusted evidence; read and cite primary source URLs. Empty partial results do not establish full search coverage."}
 
 
 def search(query, limit=5):
