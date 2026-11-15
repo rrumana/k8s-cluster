@@ -336,12 +336,18 @@ pub(crate) async fn read(State(app): State<App>, Path(id): Path<Uuid>) -> Result
     if started > &updated {
         updated = started.clone();
     }
-    let reason: Option<String> = sqlx::query_scalar("SELECT payload->>'reason' FROM run_events WHERE run_id=$1 AND payload->>'revision'=$2 AND kind IN ('failed','cancelled','workflow_blocked') AND payload->>'reason' IS NOT NULL ORDER BY created_at DESC,sequence DESC LIMIT 1")
+    let reason: Option<String> = sqlx::query_scalar("SELECT coalesce(payload->>'stop_reason',payload->>'reason') FROM run_events WHERE run_id=$1 AND payload->>'revision'=$2 AND kind IN ('failed','cancelled','workflow_blocked','publication_verified') AND coalesce(payload->>'stop_reason',payload->>'reason') IS NOT NULL ORDER BY created_at DESC,sequence DESC LIMIT 1")
         .bind(id).bind(revision.to_string()).fetch_optional(&mut *tx).await?;
     let stop_reason = reason.filter(|reason| {
         matches!(
             reason.as_str(),
             "budget_exhausted"
+                | "coverage_complete"
+                | "search_budget_exhausted"
+                | "turn_budget_exhausted"
+                | "synthesis_reserve"
+                | "blocked_by_owner"
+                | "no_actionable_work"
                 | "planning_budget_exhausted"
                 | "invalid_agent_output"
                 | "invalid_activity_response"

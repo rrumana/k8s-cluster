@@ -315,6 +315,12 @@ async fn ready(State(app): State<App>) -> Result<StatusCode> {
     sqlx::query("SELECT id FROM research_artifacts LIMIT 0")
         .execute(&app.db)
         .await?;
+    sqlx::query("SELECT coverage FROM research_reviews LIMIT 0")
+        .execute(&app.db)
+        .await?;
+    sqlx::query("SELECT total_tokens FROM research_turn_usage LIMIT 0")
+        .execute(&app.db)
+        .await?;
     sqlx::query("SELECT id FROM research_snapshots LIMIT 0")
         .execute(&app.db)
         .await?;

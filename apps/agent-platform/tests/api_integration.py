@@ -369,7 +369,7 @@ for index in range(2):
 sql(f"INSERT INTO research_checkpoints(id,operation_id,content,digest) VALUES ('55555555-1111-4000-8000-000000000001','55555555-0000-4000-8000-000000000001','{{\"claims\":[{{\"statement\":\"A supported-quote claim is not independently verified\",\"supports\":[{{\"passage_id\":\"same-passage\",\"quote\":\"Exact copied source text\"}}]}}]}}',repeat('a',64))")
 status, evidence = request(evidence_path)
 assert status == 200 and evidence['counts'] == {'copied_passages':2,'source_urls':1,'checkpoints':1,'claims_with_quote_links':1}, evidence
-assert evidence['packets'] == [{'packet_id':'costs','cycle':1,'searches_used':2,'search_limit':8,'turns_used':3,'turn_limit':10,'tokens_reserved':4000,'token_limit':100000,'slices':2,'checkpoints':1}]
+assert evidence['packets'] == [{'packet_id':'costs','cycle':1,'searches_used':2,'search_limit':8,'turns_used':3,'turn_limit':10,'tokens_reserved':4000,'token_limit':100000,'slices':2,'checkpoints':1,'tokens_actual':None,'settled_turns':0,'provider_reported':None}]
 assert 'Exact copied source text' not in json.dumps(evidence) and 'statement' not in json.dumps(evidence), 'summary leaked raw evidence/model text'
 
 plan_request = {'phase':'plan','cycle':1,'incremental':True,'brief':{'revision':1}}
@@ -407,12 +407,40 @@ review_issue={'id':'claim-1','kind':'unsupported_claim','severity':'blocking','t
 evidence_receipt('evidence-review', {'phase':'review','cycle':1,'incremental':True,'draft_id':provisional_draft,'brief':{'revision':1}}, {'approved':False,'review_action':'unresolved','review_issues':[review_issue]})
 review=request(evidence_path)[1]['review']
 assert review['approved'] is False and review['action'] == 'unresolved' and review['issues'] == [review_issue]
+assert review['coverage'] is None, 'old review does not acquire semantic coverage from checkpoint counts'
+# Persisted coverage is distinct from evidence presence and model validity approval.
+evidence_receipt('evidence-valid-partial-review', {'phase':'review','cycle':1,'incremental':True,'adaptive_research':True,'draft_id':provisional_draft,'brief':{'revision':1}}, {'approved':True,'review_action':'accept','review_issues':[]})
+coverage=[{'requirement_id':'unit_cost','status':'unanswered','evidence_claim_ids':[],'explanation':'One saved quote does not answer the cost question.'}]
+def persisted_review(index, assessment):
+    operation=f'77777777-8888-4000-8000-{index:012d}'
+    sql(f"INSERT INTO agent_operations(id,run_id,step_key,session_request_id,message_id,status,agent_namespace,agent_name,request_sha256,instruction_revision) VALUES ('{operation}','{incremental_id}','coverage-review-{index}','coverage-session-{index}','coverage-message-{index}','completed','kagent','reviewer',decode(repeat('00',32),'hex'),1)")
+    stored='NULL' if assessment is None else "'" + json.dumps(assessment).replace("'","''") + "'"
+    sql(f"INSERT INTO research_reviews(draft_id,review_operation_id,brief_hash,draft_digest,approved,feedback,coverage) VALUES ('{provisional_draft}','{operation}',repeat('a',64),repeat('d',64),true,'[]',{stored})")
+persisted_review(1,None)
+assert request(evidence_path)[1]['review']['coverage'] is None
+persisted_review(2,coverage)
+assert request(evidence_path)[1]['review']['coverage'] == coverage and request(evidence_path)[1]['review']['approved'] is True
+assert request(evidence_path)[1]['coverage']['requirements'][0]['checkpoints'] == 1, 'raw checkpoint presence changed to match reviewer assessment'
+assert request(evidence_path,owner='someone-else')[0] == 401
+# Provider-reported settled usage is not the conservative budget charge. Legacy
+# rows with no usage records remain unknown, including a zero default ledger.
+assert request(evidence_path)[1]['usage']['provider_reported'] is None
+turn='88888888-7777-4000-8000-000000000001'
+sql(f"INSERT INTO research_turn_reservations(operation_id,turn_id,request_hash,response,reserved_tokens,reserved_input,reserved_output) VALUES ('55555555-0000-4000-8000-000000000001','{turn}',decode(repeat('00',32),'hex'),'{{}}',500,400,100)")
+sql(f"INSERT INTO research_turn_usage(operation_id,turn_id,prompt_tokens,output_tokens,total_tokens) VALUES ('55555555-0000-4000-8000-000000000001','{turn}',100,20,120)")
+sql(f"UPDATE research_packet_budgets SET tokens_actual=120 WHERE run_id='{incremental_id}' AND revision=1")
+usage=request(evidence_path)[1]['usage']
+assert usage == {'settled_turns':1,'provider_reported':{'prompt_tokens':100,'output_tokens':20,'total_tokens':120},'budget_charge_tokens':4000,'turns_reserved':3,'searches_used':2}, usage
+assert request(evidence_path)[1]['packets'][0]['tokens_actual'] == 120
 stop_event=json.dumps({'revision':1,'reason':'review_unresolved'})
 sql(f"INSERT INTO run_events(run_id,kind,payload) VALUES ('{incremental_id}','failed','{stop_event}')")
 assert request('/runs/' + incremental_id + '/progress')[1]['stop_reason'] == 'review_unresolved'
 planning_event=json.dumps({'revision':1,'reason':'planning_budget_exhausted'})
 sql(f"INSERT INTO run_events(run_id,kind,payload) VALUES ('{incremental_id}','failed','{planning_event}')")
 assert request('/runs/' + incremental_id + '/progress')[1]['stop_reason'] == 'planning_budget_exhausted'
+publication_event=json.dumps({'revision':1,'stop_reason':'no_actionable_work'})
+sql(f"INSERT INTO run_events(run_id,kind,payload) VALUES ('{incremental_id}','publication_verified','{publication_event}')")
+assert request('/runs/' + incremental_id + '/progress')[1]['stop_reason'] == 'no_actionable_work'
 sql(f"INSERT INTO research_snapshot_seals(run_id,revision,cycle,snapshot_id) VALUES ('{incremental_id}',1,1,'{first_snapshot}')")
 sealed_draft=request('/artifacts/' + provisional_draft)[1]
 assert sealed_draft['provisional'] is False and sealed_draft['kind'] == 'draft' and sealed_draft['partial'] is True, 'sealing is not publication or adequacy'
@@ -420,4 +448,5 @@ sql(f"UPDATE runs SET state=jsonb_set(state,'{{status}}','\"running\"') WHERE id
 assert request('/runs/' + incremental_id + '/commands', {'type':'instruct','text':'New evidence scope'}, 'evidence-new-revision')[0] == 200
 assert request(evidence_path)[1]['counts'] == {'copied_passages':0,'source_urls':0,'checkpoints':0,'claims_with_quote_links':0}, 'older revision evidence leaked into current progress'
 assert request('/runs/' + incremental_id + '/progress')[1]['stop_reason'] is None
+assert request(evidence_path)[1]['review'] is None and request(evidence_path)[1]['usage']['provider_reported'] is None
 print('Incremental evidence summary passed: durable provenance counts, packet budgets, unknown legacy, owner fencing and revision isolation.')
