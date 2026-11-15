@@ -32,6 +32,10 @@ phase/task progress comes from durable records, without a token or tool-output s
 Corrections replan against ordered instructions. Saved drafts are available through
 Run details and controls, labeled as unpublished. Cancellation remains unresolved
 until remote termination is confirmed.
+Clarification questions remain beside their answers across revisions and reloads.
+Planning progress distinguishes plan generation, scope review, correction and
+rechecking. Step elapsed time uses the first dispatch timestamp when available;
+older operations show an unknown start rather than treating a poll as activity.
 
 The Temporal pipeline uses distinct planner, researcher, writer, editor and reviewer
 [Agents](../cluster/apps/ai/kagent/agent-platform-roles/roles.yaml). Only the
@@ -49,6 +53,8 @@ ownership and dependencies before investigators launch. Rejected plans get one
 correction attempt; a second rejection stops the run. Newly discovered owner choices
 return to the same composer. These later questions do not reset or pause the clock.
 Structural bounds are enforced separately; model approval is not a factual guarantee.
+This scope reviewer uses high reasoning with an 8192-token total ceiling and a
+configured 4096-token thinking budget, separate from the report writer/reviewer.
 
 The planner chooses research and editing work from the brief, retained findings,
 current draft and review feedback. Each round permits up to 56 combined jobs;
@@ -146,13 +152,16 @@ Secrets or mutations.
 Public retrieval uses the free Bing, Mwmbl and Wikipedia engines in the
 [SearXNG configuration](../cluster/apps/ai/kagent/research/settings.yml).
 Up to fourteen distinct searches are admitted through a FIFO queue; identical searches are
-cached/coalesced. Provider requests are serialized and start at least one second
-apart; document reads have separate capacity. Engine failures back off independently,
+cached/coalesced. Up to two SearX backend requests can overlap, with sends at least
+one second apart; document reads have separate capacity. Engine failures back off independently,
 so one failed engine does not suspend healthy ones. Empty partial results explicitly
 indicate incomplete coverage.
 Bounded backoff respects `Retry-After`, while unrelated sites can still be read
 independently. These free engines provide no quota or availability guarantee.
 Process-local search caches and cooldowns reset when the research MCP restarts.
+Metrics distinguish complete, partial and empty results, backend latency, and
+engine selection/failure/backoff events. Engine selection is not a provider wire
+request count. Shutdown drains accepted MCP requests for up to 25 seconds.
 
 Eight Substrate workers supply actor placement capacity. The live model proxy
 keeps its sixteen-call ceiling and queues up to fourteen additional callers for
@@ -251,6 +260,10 @@ and [Storage and backups](storage-backups.md).
 - Qualify sustained search throughput and research quality across several briefs;
   the 14-query burst is a short sample, not a provider quota. Free engines have no
   availability guarantee. IPv6 remains separate work; no IP rotation is planned.
+- IPv6 assessment: Eva LAN configuration disables router advertisements and search
+  Pods currently have IPv4-only routing/policy. A dedicated IPv6 egress gateway is
+  a narrower next step than cluster-wide dual stack; either needs explicit routes,
+  public-destination validation and the existing provider pacing/backoff policy.
 - Measure planner latency and scope-review quality with the construction benchmark.
   Short tasks and large plans need separate acceptance cases; a valid packet count
   or budget alone does not establish a useful decomposition.

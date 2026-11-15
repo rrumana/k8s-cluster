@@ -20,7 +20,7 @@ class PaperTools(unittest.TestCase):
     def setUp(self):
         self.clock=patch.object(papers,'now',return_value=NOW);self.clock.start()
         papers._CACHE.clear();papers._CACHE_BYTES=0;papers._LAST.clear();papers._COOLDOWNS.clear();papers._FAILURES.clear();papers._COOLDOWN_CODES.clear();papers._COOLDOWN_ENGINES.clear()
-        server.ENGINE_BACKOFF.clear();server.ENGINE_FAILURES.clear()
+        server.ENGINE_BACKOFF.clear();server.ENGINE_FAILURES.clear();server.BACKEND_LAST_START=0
         public_fetch._NEGATIVE.clear()
     def tearDown(self):self.clock.stop()
     def test_six_calendar_months_and_leap_day(self):
