@@ -73,6 +73,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             name,
         })?;
     }
+    if let Ok(name) = std::env::var("KAGENT_PLAN_REVIEW_AGENT") {
+        service = service.with_plan_review_role(ResourceReference {
+            namespace: namespace.clone(),
+            name,
+        })?;
+    }
     let retrieval = if let Ok(name) = std::env::var("KAGENT_SCOPED_RESEARCH_AGENT") {
         service = service.with_scoped_research_role(ResourceReference {
             namespace: namespace.clone(),

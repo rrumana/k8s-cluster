@@ -62,6 +62,7 @@ pub struct Service {
     repair_role: Option<session::ResourceReference>,
     editor_role: Option<session::ResourceReference>,
     scoped_research_role: Option<session::ResourceReference>,
+    plan_review_role: Option<session::ResourceReference>,
 }
 impl Service {
     pub fn new(
@@ -86,6 +87,7 @@ impl Service {
             repair_role: None,
             editor_role: None,
             scoped_research_role: None,
+            plan_review_role: None,
         })
     }
     /// Explicitly opt in to reports whose sources are model-reported and unverified.
@@ -114,6 +116,7 @@ impl Service {
             ]
             .contains(&&role)
             || self.editor_role.as_ref() == Some(&role)
+            || self.plan_review_role.as_ref() == Some(&role)
         {
             return Err("repair role must be distinct from all research roles");
         }
@@ -134,6 +137,7 @@ impl Service {
             ]
             .contains(&&role)
             || self.repair_role.as_ref() == Some(&role)
+            || self.plan_review_role.as_ref() == Some(&role)
         {
             return Err("editor role must be distinct from research and repair roles");
         }
@@ -165,10 +169,34 @@ impl Service {
             .contains(&&role)
             || self.editor_role.as_ref() == Some(&role)
             || self.repair_role.as_ref() == Some(&role)
+            || self.plan_review_role.as_ref() == Some(&role)
         {
             return Err("scoped investigator must be a distinct role in the research namespace");
         }
         self.scoped_research_role = Some(role);
+        Ok(self)
+    }
+    /// An independent, tool-free reviewer for v5 scoped plans.
+    pub fn with_plan_review_role(
+        mut self,
+        role: session::ResourceReference,
+    ) -> std::result::Result<Self, &'static str> {
+        if role.namespace != self.roles.research.namespace
+            || role.name.is_empty()
+            || [
+                &self.roles.plan,
+                &self.roles.research,
+                &self.roles.draft,
+                &self.roles.review,
+            ]
+            .contains(&&role)
+            || self.editor_role.as_ref() == Some(&role)
+            || self.repair_role.as_ref() == Some(&role)
+            || self.scoped_research_role.as_ref() == Some(&role)
+        {
+            return Err("plan reviewer must be a distinct role in the research namespace");
+        }
+        self.plan_review_role = Some(role);
         Ok(self)
     }
 }
@@ -320,13 +348,43 @@ async fn activity(
                     )
                     .await
                 {
-                    Ok(response) => Ok(response),
+                    Ok(response) => {
+                        match service
+                            .audit_scoped_plan(run_id, &request, &operation, &response)
+                            .await?
+                        {
+                            planning::AuditOutcome::Feedback(feedback) => {
+                                service
+                                    .retry_planner(
+                                        run_id,
+                                        &run,
+                                        &request,
+                                        draft,
+                                        &operation,
+                                        ("scope audit rejected plan", Some(&feedback)),
+                                    )
+                                    .await
+                            }
+                            planning::AuditOutcome::Questions(questions) => Ok(PhaseResponse {
+                                questions,
+                                ..Default::default()
+                            }),
+                            planning::AuditOutcome::Approved => Ok(response),
+                        }
+                    }
                     Err(ServiceError(StatusCode::BAD_GATEWAY, reason))
                         if request.scoped_planning
                             && matches!(request.phase, Phase::Clarify | Phase::Plan) =>
                     {
                         service
-                            .retry_planner(run_id, &run, &request, draft, &operation, reason)
+                            .retry_planner(
+                                run_id,
+                                &run,
+                                &request,
+                                draft,
+                                &operation,
+                                (reason, None),
+                            )
                             .await
                     }
                     Err(ServiceError(StatusCode::BAD_GATEWAY, _)) => {
@@ -534,14 +592,17 @@ impl Service {
             } else {
                 Vec::new()
             };
+            let mut previous_scoped = None;
             let updated = OperationRequest {
                 run_id,
                 step_key: step_key.into(),
-                agent,
+                agent: agent.clone(),
                 message: serde_json::to_string(&if request.scoped_planning {
                     let answers: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_object('questions',questions,'answer',answer) FROM research_clarifications WHERE run_id=$1 AND revision < $2 AND answered_at IS NOT NULL ORDER BY revision")
                         .bind(run_id).bind(request.brief.revision as i64).fetch_all(&mut *tx).await?;
-                    planning::prompt_v4(&expanded, draft.as_ref(), run.request.profile.fanout, &row.get::<String, _>("as_of_date"), self.test_mode, &proposals, &answers)?
+                    let value = planning::prompt_v4(&expanded, draft.as_ref(), run.request.profile.fanout, &row.get::<String, _>("as_of_date"), self.test_mode, &proposals, &answers)?;
+                    previous_scoped = Some(OperationRequest { run_id, step_key: step_key.into(), agent: agent.clone(), message: value.to_string() });
+                    planning::prompt_v5(value)
                 } else if request.evidence_refs {
                     prompt_v3(
                         &expanded,
@@ -571,6 +632,13 @@ impl Service {
             let operation = match old_hash {
                 Some(hash) if hash == request_hash(&legacy) => legacy,
                 Some(hash) if hash == request_hash(&updated) => updated,
+                Some(hash)
+                    if previous_scoped
+                        .as_ref()
+                        .is_some_and(|old| hash == request_hash(old)) =>
+                {
+                    previous_scoped.expect("matched existing scoped prompt")
+                }
                 Some(_) => return Err(conflict()),
                 None => updated,
             };
@@ -1285,7 +1353,7 @@ impl Service {
             persisted.searches_used =
                 Some(u16::try_from(used).map_err(|_| unavailable("invalid search usage"))?);
         }
-        if request.phase == Phase::Clarify && !response.questions.is_empty() {
+        if matches!(request.phase, Phase::Clarify | Phase::Plan) && !response.questions.is_empty() {
             let id = Uuid::new_v4();
             sqlx::query("INSERT INTO research_clarifications(id,run_id,revision,questions) VALUES($1,$2,$3,$4) ON CONFLICT(run_id,revision) DO NOTHING")
                 .bind(id).bind(run_id).bind(request.brief.revision as i64).bind(json!(response.questions)).execute(&mut *tx).await?;
@@ -1495,6 +1563,9 @@ impl Service {
             role_names.push(role.name.clone());
         }
         if let Some(role) = &self.scoped_research_role {
+            role_names.push(role.name.clone());
+        }
+        if let Some(role) = &self.plan_review_role {
             role_names.push(role.name.clone());
         }
         let rows = sqlx::query("SELECT id,agent_namespace,agent_name FROM agent_operations WHERE run_id=$1 AND (instruction_revision IS NULL OR instruction_revision <= $2) AND agent_namespace=$3 AND agent_name=ANY($4) AND status NOT IN ('completed','cancelled','failed')")
@@ -2699,5 +2770,53 @@ mod tests {
         assert!(roles.validate());
         roles.review = roles.draft.clone();
         assert!(!roles.validate());
+    }
+    #[tokio::test]
+    async fn plan_auditor_is_distinct_and_in_finalization_namespace() {
+        let agent = |namespace: &str, name: &str| session::ResourceReference {
+            namespace: namespace.into(),
+            name: name.into(),
+        };
+        let db = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgresql://127.0.0.1/test")
+            .unwrap();
+        let client = agent_kagent::Client::new(agent_kagent::Config {
+            endpoint: "http://127.0.0.1:1".into(),
+            token_path: "/unused".into(),
+            ca_cert_path: None,
+            request_timeout: Duration::from_secs(1),
+        })
+        .unwrap();
+        let roles = Roles {
+            plan: agent("agents", "plan"),
+            research: agent("agents", "research"),
+            draft: agent("agents", "draft"),
+            review: agent("agents", "review"),
+        };
+        let service = Service::new(
+            db.clone(),
+            Executor::new(db, client),
+            roles,
+            &"x".repeat(32),
+            false,
+        )
+        .unwrap();
+        assert!(
+            service
+                .clone()
+                .with_plan_review_role(agent("elsewhere", "audit"))
+                .is_err()
+        );
+        assert!(
+            service
+                .clone()
+                .with_plan_review_role(agent("agents", "draft"))
+                .is_err()
+        );
+        assert!(
+            service
+                .with_plan_review_role(agent("agents", "audit"))
+                .is_ok()
+        );
     }
 }

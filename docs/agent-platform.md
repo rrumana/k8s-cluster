@@ -44,6 +44,12 @@ composer. Answering continues the existing run; the research clock starts after
 this initial clarification. The planner must preserve supplied dimensions and
 comparison scope instead of inventing estimates.
 
+A separate tool-free plan reviewer checks owner constraints, coverage, cost
+ownership and dependencies before investigators launch. Rejected plans get one
+correction attempt; a second rejection stops the run. Newly discovered owner choices
+return to the same composer. These later questions do not reset or pause the clock.
+Structural bounds are enforced separately; model approval is not a factual guarantee.
+
 The planner chooses research and editing work from the brief, retained findings,
 current draft and review feedback. Each round permits up to 56 combined jobs;
 the default concurrency ceiling is fourteen within sixteen shared A2A permits.
@@ -94,9 +100,11 @@ transport/provider errors retain bounded backoff within the run budget.
 
 ```mermaid
 flowchart LR
-    clarify["Clarify missing owner choices"] --> plan["Plan remaining work"]
-    plan --> research["Investigate missing evidence"] --> draft["Write or edit current draft"] --> review["Review exact draft"]
-    plan -->|"Existing evidence is sufficient"| draft
+    clarify["Clarify missing owner choices"] --> plan["Plan remaining work"] --> audit["Check scope and ownership"]
+    audit -->|"Approved"| research["Investigate missing evidence"] --> draft["Write or edit current draft"] --> review["Review exact draft"]
+    audit -->|"Existing evidence is sufficient"| draft
+    audit -->|"Missing owner choice"| clarify
+    audit -->|"One correction attempt"| plan
     review -->|"Approved"| publish["Publish / inbox"]
     review -->|"Targeted feedback; cycles remain"| plan
 ```
@@ -233,6 +241,9 @@ and [Storage and backups](storage-backups.md).
 - Qualify sustained search throughput and research quality across several briefs;
   the 14-query burst is a short sample, not a provider quota. Free engines have no
   availability guarantee. IPv6 remains separate work; no IP rotation is planned.
+- Measure planner latency and scope-review quality with the construction benchmark.
+  Short tasks and large plans need separate acceptance cases; a valid packet count
+  or budget alone does not establish a useful decomposition.
 - Next Assistant increment: reuse native Open WebUI conversations with owner-scoped
   tools for confirmed memory search, own runs/inbox and a research-brief proposal.
   Show selected context before handing it to public research. Keep current inbox,

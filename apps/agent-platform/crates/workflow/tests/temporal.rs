@@ -1136,12 +1136,20 @@ impl ScopedActivities {
             Phase::Clarify
                 if request.brief.revision == 1
                     && request.brief.instructions[0] != "over budget"
-                    && request.brief.instructions[0] != "budget revision" =>
+                    && request.brief.instructions[0] != "budget revision"
+                    && request.brief.instructions[0] != "audit question" =>
             {
                 response.clarification_id = Some("question-1".into());
                 response.questions = vec!["Which location?".into()];
             }
             Phase::Clarify => (),
+            Phase::Plan
+                if request.brief.instructions[0] == "audit question"
+                    && request.brief.revision == 1 =>
+            {
+                response.questions = vec!["Which baseline?".into()];
+                response.clarification_id = Some("audit-question-1".into());
+            }
             Phase::Plan => {
                 let packet = |id: &str, deps: Vec<&str>| WorkPacket {
                     id: id.into(),
@@ -1397,6 +1405,84 @@ async fn scoped_clarification_and_dependencies_gate_execution()
                 plan_remaining,
                 Some(368),
                 "a revision must not reset the initial search allocation"
+            );
+            let audit_id = format!("audit-question-{}", uuid::Uuid::new_v4());
+            let audit = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    NewRun {
+                        kind: RunKind::Research,
+                        brief: "audit question".into(),
+                        profile: Profile::default(),
+                        noninteractive: false,
+                    },
+                    WorkflowStartOptions::new(&queue, audit_id.clone()).build(),
+                )
+                .await?;
+            tokio::time::timeout(Duration::from_secs(20), async {
+                while !records
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r.run_id == audit_id && r.phase == Phase::Plan)
+                {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            })
+            .await?;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(
+                !records
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r.run_id == audit_id && r.phase == Phase::Research)
+            );
+            audit
+                .signal(
+                    ResearchWorkflow::revise_brief,
+                    Brief {
+                        revision: 2,
+                        instructions: vec!["audit question".into(), "same baseline".into()],
+                    },
+                    WorkflowSignalOptions::default(),
+                )
+                .await?;
+            let output = tokio::time::timeout(
+                Duration::from_secs(20),
+                audit.get_result(Default::default()),
+            )
+            .await??;
+            assert_eq!(output.status, "completed");
+            let audit_records = records.lock().unwrap().clone();
+            assert!(audit_records.iter().any(|r| r.run_id == audit_id
+                && r.phase == Phase::Clarify
+                && r.brief.revision == 2));
+            let scheduled_audit_id = format!("scheduled-audit-{}", uuid::Uuid::new_v4());
+            let scheduled_audit = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    NewRun {
+                        kind: RunKind::Research,
+                        brief: "audit question".into(),
+                        profile: Profile::default(),
+                        noninteractive: true,
+                    },
+                    WorkflowStartOptions::new(&queue, scheduled_audit_id.clone()).build(),
+                )
+                .await?;
+            let output = tokio::time::timeout(
+                Duration::from_secs(20),
+                scheduled_audit.get_result(Default::default()),
+            )
+            .await??;
+            assert_eq!(output.status, "clarification_required");
+            assert!(
+                !records
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r.run_id == scheduled_audit_id && r.phase == Phase::Research)
             );
             shutdown();
             task.await??;

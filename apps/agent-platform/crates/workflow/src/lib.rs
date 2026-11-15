@@ -408,10 +408,9 @@ fn request_v2(
         if matches!(
             phase,
             Phase::Draft | Phase::Edit | Phase::Assemble | Phase::Review | Phase::Publish
-        ) {
-            if let Some(cycle) = s.finalized_cycle {
-                value.cycle = cycle;
-            }
+        ) && let Some(cycle) = s.finalized_cycle
+        {
+            value.cycle = cycle;
         }
     });
     ensure_v2_request_size(&value)?;
@@ -738,6 +737,16 @@ async fn run_cycle_v2(
         };
         if ctx.state(|s| s.scoped) {
             if let Some(plan) = plan {
+                if !plan.questions.is_empty() {
+                    if ctx.state(|s| s.noninteractive) {
+                        return Ok(Some(result(ctx, "clarification_required", None, None)));
+                    }
+                    ctx.wait_condition(|s| {
+                        s.cancelled || s.brief.as_ref().is_some_and(|b| b.revision != revision)
+                    })
+                    .await?;
+                    return Ok(None);
+                }
                 edit_tasks = plan.edit_tasks.clone();
                 rewrite_required = plan.rewrite_required;
                 let dependency_gaps =
@@ -1249,7 +1258,21 @@ fn valid_response_inner(
                 && (value.questions.is_empty() || present(&value.clarification_id))
         }
         Phase::Plan => {
-            (allow_empty_plan || !value.tasks.is_empty() || !value.work_packets.is_empty())
+            let questions = !value.questions.is_empty()
+                && value.questions.len() <= 4
+                && value
+                    .questions
+                    .iter()
+                    .all(|q| !q.trim().is_empty() && q.len() <= 1000)
+                && present(&value.clarification_id)
+                && value.tasks.is_empty()
+                && value.work_packets.is_empty()
+                && value.edit_tasks.is_empty();
+            (questions
+                || (value.questions.is_empty()
+                    && (allow_empty_plan
+                        || !value.tasks.is_empty()
+                        || !value.work_packets.is_empty())))
                 && value.tasks.len().max(value.work_packets.len()) + value.edit_tasks.len()
                     <= MAX_PLANNED_TASKS
                 && value.tasks.iter().chain(value.edit_tasks.iter()).all(|s| {
