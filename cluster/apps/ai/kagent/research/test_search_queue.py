@@ -37,13 +37,13 @@ class SearchQueueTests(unittest.TestCase):
         with concurrent.futures.ThreadPoolExecutor(max_workers=14) as pool:
             results = list(pool.map(client, range(14)))
         self.assertEqual(sorted(results), list(range(14)))
-        self.assertEqual(peak, 1)
+        self.assertEqual(peak, 2)
         counts, depth, _ = queue.snapshot()
         self.assertEqual((counts['admitted'], counts['rejected'], depth), (14, 0, 0))
         self.assertEqual(len(starts), 14)
 
     def test_unique_jobs_follow_fifo_admission_order(self):
-        queue=SearchQueue(capacity=14,wait_seconds=5); release=threading.Event();entered=threading.Event();order=[]
+        queue=SearchQueue(capacity=14,wait_seconds=5,max_inflight=1); release=threading.Event();entered=threading.Event();order=[]
         def client(i):
             def upstream():
                 order.append(i)
@@ -102,7 +102,7 @@ class SearchQueueTests(unittest.TestCase):
         self.assertEqual(queue.snapshot()[0]['coalesced'], 13)
 
     def test_capacity_and_timeout_release_waiters_without_bypassing_the_head(self):
-        queue = SearchQueue(capacity=2, wait_seconds=.15)
+        queue = SearchQueue(capacity=2, wait_seconds=.15, max_inflight=1)
         entered=threading.Event();release=threading.Event()
         def held(): entered.set();release.wait(2);return 'done'
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:

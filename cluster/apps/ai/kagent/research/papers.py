@@ -19,8 +19,9 @@ ATOM = '{http://www.w3.org/2005/Atom}'
 PAPER_ID = re.compile(r'(?:\d{4}\.\d{4,5}|[a-z][a-z.\-]*/\d{7})(?:v[1-9]\d{0,2})?\Z')
 _CACHE = OrderedDict()
 _LOCK = threading.Lock()
-_GATES = {'arxiv': threading.Lock(), 'huggingface': threading.Lock(), 'web': threading.Lock(), 'search': threading.Lock()}
+_GATES = {'arxiv': threading.Lock(), 'huggingface': threading.Lock(), 'web': threading.Lock(), 'search': threading.BoundedSemaphore(2)}
 _GATES.update({f'web:{i}': threading.Lock() for i in range(16)})
+_SEARCH_START = threading.Condition()
 _LAST = {}
 _COOLDOWNS = {}
 _FAILURES = {}
@@ -98,39 +99,72 @@ def cached(key, ttl, provider, factory):
             if item and fresh(item):
                 _CACHE.move_to_end(key)
                 return item[1]
-        remaining = _COOLDOWNS.get(provider, 0) - time.monotonic()
-        if remaining > 0:
-            error = FetchError(_COOLDOWN_CODES.get(provider,'RATE_LIMITED'), 'Source is in retry backoff; use another source or resume after the retry interval', True, math.ceil(remaining))
-            if provider in _COOLDOWN_ENGINES:
-                error.unavailable_engines = _COOLDOWN_ENGINES[provider]
-            raise error
-        interval = 3 if provider == 'arxiv' else 1
-        pause = max(0, _LAST.get(provider, 0) + interval - time.monotonic())
-        if pause:
-            time.sleep(pause)
         if provider == 'search':
-            # Fixed start-to-start pacing; the one-at-a-time gate still bounds
-            # concurrency and no failed call is retried automatically.
-            _LAST[provider] = time.monotonic()
+            # A condition releases the lock while waiting so another in-flight
+            # response can install a cooldown before the next start.
+            with _SEARCH_START:
+                while True:
+                    with _LOCK:
+                        item = _CACHE.get(key)
+                        if item and fresh(item):
+                            _CACHE.move_to_end(key)
+                            return item[1]
+                    remaining = _COOLDOWNS.get(provider, 0) - time.monotonic()
+                    if remaining > 0:
+                        error = FetchError(_COOLDOWN_CODES.get(provider,'RATE_LIMITED'), 'Source is in retry backoff; use another source or resume after the retry interval', True, math.ceil(remaining))
+                        if provider in _COOLDOWN_ENGINES:
+                            error.unavailable_engines = _COOLDOWN_ENGINES[provider]
+                        raise error
+                    pause = max(0, _LAST.get(provider, 0) + 1 - time.monotonic())
+                    if not pause:
+                        started = time.monotonic()
+                        _LAST[provider] = started
+                        break
+                    _SEARCH_START.wait(pause)
+        else:
+            remaining = _COOLDOWNS.get(provider, 0) - time.monotonic()
+            if remaining > 0:
+                error = FetchError(_COOLDOWN_CODES.get(provider,'RATE_LIMITED'), 'Source is in retry backoff; use another source or resume after the retry interval', True, math.ceil(remaining))
+                if provider in _COOLDOWN_ENGINES:
+                    error.unavailable_engines = _COOLDOWN_ENGINES[provider]
+                raise error
+            interval = 3 if provider == 'arxiv' else 1
+            pause = max(0, _LAST.get(provider, 0) + interval - time.monotonic())
+            if pause:
+                time.sleep(pause)
         try:
             value = factory()
-            _FAILURES.pop(provider,None)
-            _COOLDOWN_ENGINES.pop(provider,None)
+            if provider == 'search':
+                with _SEARCH_START:
+                    # A later in-flight failure wins over this older success.
+                    if _COOLDOWNS.get(provider, 0) <= started:
+                        _FAILURES.pop(provider,None)
+                        _COOLDOWN_ENGINES.pop(provider,None)
+            else:
+                _FAILURES.pop(provider,None)
+                _COOLDOWN_ENGINES.pop(provider,None)
         except FetchError as error:
-            if error.retryable and not page:
-                failures=min(_FAILURES.get(provider,0)+1,6);_FAILURES[provider]=failures
-                if error.code == 'SEARCH_UNAVAILABLE':
-                    base = max(min(900, 30 * 2 ** (failures - 1)), error.retry_after or 0)
+            if error.retryable and not page and not getattr(error, 'already_backed_off', False):
+                def record_failure():
+                    failures=min(_FAILURES.get(provider,0)+1,6);_FAILURES[provider]=failures
+                    if error.code == 'SEARCH_UNAVAILABLE':
+                        base = max(min(900, 30 * 2 ** (failures - 1)), error.retry_after or 0)
+                    else:
+                        base=error.retry_after if error.retry_after is not None else 30 if error.code=='RATE_LIMITED' else min(60,2**failures)
+                    pause=min(MAX_RETRY_AFTER, max(1, base) + random.uniform(0,1))
+                    error.retry_after=math.ceil(pause)
+                    _COOLDOWNS[provider] = max(_COOLDOWNS.get(provider, 0), time.monotonic() + pause)
+                    _COOLDOWN_CODES[provider]=error.code
+                    if hasattr(error, 'unavailable_engines'):
+                        _COOLDOWN_ENGINES[provider] = error.unavailable_engines
+                    else:
+                        _COOLDOWN_ENGINES.pop(provider, None)
+                if provider == 'search':
+                    with _SEARCH_START:
+                        record_failure()
+                        _SEARCH_START.notify_all()
                 else:
-                    base=error.retry_after if error.retry_after is not None else 30 if error.code=='RATE_LIMITED' else min(60,2**failures)
-                pause=min(MAX_RETRY_AFTER, max(1, base) + random.uniform(0,1))
-                error.retry_after=math.ceil(pause)
-                _COOLDOWNS[provider] = time.monotonic() + pause
-                _COOLDOWN_CODES[provider]=error.code
-                if hasattr(error, 'unavailable_engines'):
-                    _COOLDOWN_ENGINES[provider] = error.unavailable_engines
-                else:
-                    _COOLDOWN_ENGINES.pop(provider, None)
+                    record_failure()
             raise
         finally:
             if provider != 'search':

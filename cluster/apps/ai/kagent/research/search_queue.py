@@ -22,15 +22,16 @@ class _Job:
 
 
 class SearchQueue:
-    def __init__(self, capacity=14, wait_seconds=35.0):
-        if capacity < 1 or wait_seconds <= 0:
+    def __init__(self, capacity=14, wait_seconds=35.0, max_inflight=2):
+        if capacity < 1 or wait_seconds <= 0 or not 1 <= max_inflight <= capacity:
             raise ValueError('Invalid search queue limits')
         self.capacity = capacity
         self.wait_seconds = wait_seconds
+        self.max_inflight = max_inflight
         self._cv = threading.Condition()
         self._queue = deque()
         self._jobs = {}
-        self._running = False
+        self._running = 0
         self._counts = {'admitted': 0, 'coalesced': 0, 'rejected': 0, 'timed_out': 0, 'cache_hit': 0}
         self._wait_seconds = 0.0
 
@@ -75,11 +76,12 @@ class SearchQueue:
                     if error is not None:
                         raise error
                     return result
-                if not job.running and not self._running and self._queue[0] is job:
+                if not job.running and self._running < self.max_inflight and self._queue[0] is job:
                     self._queue.popleft()
-                    self._running = True
+                    self._running += 1
                     job.running = True
                     self._wait_seconds += time.monotonic() - started
+                    self._cv.notify_all()
                     break
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -95,7 +97,7 @@ class SearchQueue:
         with self._cv:
             job.result, job.error, job.done = result, error, True
             job.running = False
-            self._running = False
+            self._running -= 1
             self._leave(job)
             self._cv.notify_all()
         if error is not None:
