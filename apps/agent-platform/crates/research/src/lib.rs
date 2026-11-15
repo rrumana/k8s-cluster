@@ -473,4 +473,6 @@ fn request_hash(req: &Request) -> Vec<u8> {
 }
 
 pub mod retrieval;
+mod evidence;
+mod quantitative;
 pub mod service;

@@ -79,31 +79,58 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             name,
         })?;
     }
+    let incremental_name = std::env::var("KAGENT_INCREMENTAL_RESEARCH_AGENT").ok();
+    let test_upstream = std::env::var("RETRIEVAL_TEST_UPSTREAM_URL").ok();
+    if test_upstream.is_some() && !test_mode {
+        return Err("retrieval test upstream requires TEST_MODE=true".into());
+    }
     let retrieval = if let Ok(name) = std::env::var("KAGENT_SCOPED_RESEARCH_AGENT") {
         service = service.with_scoped_research_role(ResourceReference {
             namespace: namespace.clone(),
             name: name.clone(),
         })?;
-        Some(
-            Retrieval::new(
-                db,
-                RetrievalConfig {
-                    issuer: required("RETRIEVAL_JWT_ISSUER")?,
-                    audience: required("RETRIEVAL_JWT_AUDIENCE")?,
-                    ca_pem: std::fs::read(required("RETRIEVAL_CA_PATH")?)?,
-                    atespace: required("RETRIEVAL_ATESPACE")?,
-                    namespace: namespace.clone(),
-                    agent: name,
-                    upstream: "http://kagent-research.agent-research.svc.cluster.local:8000/mcp"
-                        .into(),
-                },
-            )
-            .await
-            .map_err(|_| "retrieval identity initialization failed")?,
+        let mut retrieval = Retrieval::new(
+            db,
+            RetrievalConfig {
+                issuer: required("RETRIEVAL_JWT_ISSUER")?,
+                audience: required("RETRIEVAL_JWT_AUDIENCE")?,
+                ca_pem: std::fs::read(required("RETRIEVAL_CA_PATH")?)?,
+                atespace: required("RETRIEVAL_ATESPACE")?,
+                namespace: namespace.clone(),
+                agent: name,
+                upstream: test_upstream.clone().unwrap_or_else(|| {
+                    "http://kagent-research.agent-research.svc.cluster.local:8000/mcp".into()
+                }),
+                allow_loopback_test_upstream: test_mode && test_upstream.is_some(),
+            },
         )
+        .await
+        .map_err(|_| "retrieval identity initialization failed")?;
+        if let Some(name) = incremental_name {
+            service = service.with_incremental_research_role(ResourceReference {
+                namespace: namespace.clone(),
+                name: name.clone(),
+            })?;
+            retrieval = retrieval.with_incremental_agent(name)?;
+        }
+        Some(retrieval)
     } else {
+        if incremental_name.is_some() {
+            return Err("incremental research requires scoped retrieval configuration".into());
+        }
         None
     };
+    let optional_role = |key: &str| {
+        std::env::var(key).ok().map(|name| ResourceReference {
+            namespace: namespace.clone(),
+            name,
+        })
+    };
+    service = service.with_incremental_synthesis_roles(
+        optional_role("KAGENT_INCREMENTAL_DRAFT_AGENT"),
+        optional_role("KAGENT_INCREMENTAL_REVIEW_AGENT"),
+        optional_role("KAGENT_INCREMENTAL_EDIT_AGENT"),
+    )?;
     let reconciler = service.clone();
     tokio::spawn(async move {
         loop {

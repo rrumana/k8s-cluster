@@ -62,6 +62,10 @@ pub struct Service {
     repair_role: Option<session::ResourceReference>,
     editor_role: Option<session::ResourceReference>,
     scoped_research_role: Option<session::ResourceReference>,
+    incremental_research_role: Option<session::ResourceReference>,
+    incremental_draft_role: Option<session::ResourceReference>,
+    incremental_review_role: Option<session::ResourceReference>,
+    incremental_edit_role: Option<session::ResourceReference>,
     plan_review_role: Option<session::ResourceReference>,
 }
 impl Service {
@@ -87,6 +91,10 @@ impl Service {
             repair_role: None,
             editor_role: None,
             scoped_research_role: None,
+            incremental_research_role: None,
+            incremental_draft_role: None,
+            incremental_review_role: None,
+            incremental_edit_role: None,
             plan_review_role: None,
         })
     }
@@ -199,6 +207,68 @@ impl Service {
         self.plan_review_role = Some(role);
         Ok(self)
     }
+    pub fn with_incremental_research_role(
+        mut self,
+        role: session::ResourceReference,
+    ) -> std::result::Result<Self, &'static str> {
+        if role.namespace != self.roles.research.namespace
+            || role.name.trim().is_empty()
+            || [
+                &self.roles.plan,
+                &self.roles.research,
+                &self.roles.draft,
+                &self.roles.review,
+            ]
+            .contains(&&role)
+            || self.scoped_research_role.as_ref() == Some(&role)
+            || self.plan_review_role.as_ref() == Some(&role)
+            || self.editor_role.as_ref() == Some(&role)
+            || self.repair_role.as_ref() == Some(&role)
+            || self.scoped_research_role.is_none()
+        {
+            return Err(
+                "incremental investigator must be a distinct role in the research namespace",
+            );
+        }
+        self.incremental_research_role = Some(role);
+        Ok(self)
+    }
+    pub fn with_incremental_synthesis_roles(
+        mut self,
+        draft: Option<session::ResourceReference>,
+        review: Option<session::ResourceReference>,
+        edit: Option<session::ResourceReference>,
+    ) -> std::result::Result<Self, &'static str> {
+        let mut roles = vec![
+            &self.roles.plan,
+            &self.roles.research,
+            &self.roles.draft,
+            &self.roles.review,
+        ];
+        roles.extend(self.scoped_research_role.iter());
+        roles.extend(self.incremental_research_role.iter());
+        roles.extend(self.repair_role.iter());
+        roles.extend(self.editor_role.iter());
+        roles.extend(self.plan_review_role.iter());
+        for role in [draft.as_ref(), review.as_ref(), edit.as_ref()]
+            .into_iter()
+            .flatten()
+        {
+            if role.namespace != self.roles.research.namespace
+                || role.name.trim().is_empty()
+                || roles.contains(&role)
+            {
+                return Err(
+                    "incremental synthesis roles must be distinct in the research namespace",
+                );
+            }
+            roles.push(role);
+        }
+        self.incremental_draft_role = draft;
+        self.incremental_review_role = review;
+        self.incremental_edit_role = edit;
+        Ok(self)
+    }
 }
 #[derive(Debug)]
 pub struct ServiceError(pub StatusCode, pub &'static str);
@@ -230,6 +300,13 @@ impl IntoResponse for ServiceError {
             return (
                 self.0,
                 Json(json!({"error":{"code":"INVALID_AGENT_OUTPUT","retryable":false}})),
+            )
+                .into_response();
+        }
+        if self.0 == StatusCode::UNPROCESSABLE_ENTITY && self.1 == "planning budget exhausted" {
+            return (
+                self.0,
+                Json(json!({"error":{"code":"PLANNING_BUDGET_EXHAUSTED","retryable":false}})),
             )
                 .into_response();
         }
@@ -327,6 +404,7 @@ async fn activity(
     let mut response = match request.phase {
         Phase::Cancel => service.cancel_run(run_id).await?,
         Phase::Finalize => service.finalize(run_id, &request).await?,
+        Phase::Snapshot => service.snapshot(run_id, &request).await?,
         Phase::Assemble => {
             service
                 .assemble(run_id, key, &request, draft.ok_or_else(invalid)?)
@@ -365,10 +443,19 @@ async fn activity(
                                     )
                                     .await
                             }
-                            planning::AuditOutcome::Questions(questions) => Ok(PhaseResponse {
-                                questions,
-                                ..Default::default()
-                            }),
+                            planning::AuditOutcome::Questions(questions) => {
+                                if request.incremental {
+                                    Ok(PhaseResponse {
+                                        questions,
+                                        ..response
+                                    })
+                                } else {
+                                    Ok(PhaseResponse {
+                                        questions,
+                                        ..Default::default()
+                                    })
+                                }
+                            }
                             planning::AuditOutcome::Approved => Ok(response),
                         }
                     }
@@ -426,6 +513,81 @@ struct Draft {
     test_only: bool,
 }
 impl Service {
+    fn planning_role_names(&self) -> Vec<String> {
+        let mut names = vec![self.roles.plan.name.clone()];
+        if let Some(role) = &self.plan_review_role {
+            names.push(role.name.clone());
+        }
+        names
+    }
+    pub(super) async fn ensure_planning_admission(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        run_id: Uuid,
+        incremental: bool,
+    ) -> Result<()> {
+        if !incremental {
+            return Ok(());
+        }
+        let (elapsed,active):(f64,bool)=sqlx::query_as("SELECT COALESCE(sum(GREATEST(0,EXTRACT(EPOCH FROM ((CASE WHEN status IN ('completed','failed','cancelled') THEN updated_at ELSE now() END)-started_at)))),0)::float8,COALESCE(bool_or(status NOT IN ('completed','failed','cancelled')),false) FROM agent_operations WHERE run_id=$1 AND agent_namespace=$2 AND agent_name=ANY($3) AND started_at IS NOT NULL")
+            .bind(run_id).bind(&self.roles.plan.namespace).bind(self.planning_role_names()).fetch_one(&mut **tx).await?;
+        if elapsed >= 300.0 {
+            return if active {
+                Err(unavailable("planning budget cleanup pending"))
+            } else {
+                Err(ServiceError(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "planning budget exhausted",
+                ))
+            };
+        }
+        Ok(())
+    }
+    async fn enforce_running_planning_budget(&self, request: &OperationRequest) -> Result<()> {
+        if request.agent.namespace != self.roles.plan.namespace
+            || !self.planning_role_names().contains(&request.agent.name)
+        {
+            return Ok(());
+        }
+        let incremental: Option<bool> = sqlx::query_scalar(
+            "SELECT (state->'request'->>'incremental')::bool FROM runs WHERE id=$1",
+        )
+        .bind(request.run_id)
+        .fetch_optional(&self.db)
+        .await?
+        .flatten();
+        if incremental != Some(true) {
+            return Ok(());
+        }
+        let elapsed:f64=sqlx::query_scalar("SELECT COALESCE(sum(GREATEST(0,EXTRACT(EPOCH FROM ((CASE WHEN status IN ('completed','failed','cancelled') THEN updated_at ELSE now() END)-started_at)))),0)::float8 FROM agent_operations WHERE run_id=$1 AND agent_namespace=$2 AND agent_name=ANY($3) AND started_at IS NOT NULL")
+            .bind(request.run_id).bind(&self.roles.plan.namespace).bind(self.planning_role_names()).fetch_one(&self.db).await?;
+        if elapsed < 300.0 {
+            return Ok(());
+        }
+        let active=sqlx::query("SELECT id,agent_namespace,agent_name FROM agent_operations WHERE run_id=$1 AND agent_namespace=$2 AND agent_name=ANY($3) AND status NOT IN ('completed','failed','cancelled')")
+            .bind(request.run_id).bind(&self.roles.plan.namespace).bind(self.planning_role_names()).fetch_all(&self.db).await?;
+        let mut terminal = true;
+        for row in active {
+            let agent = session::ResourceReference {
+                namespace: row.get("agent_namespace"),
+                name: row.get("agent_name"),
+            };
+            let result = self.executor.cancel(row.get("id"), &agent).await?;
+            if !matches!(
+                result,
+                Progress::Completed | Progress::Failed | Progress::Cancelled
+            ) {
+                terminal = false;
+            }
+        }
+        if !terminal {
+            return Err(unavailable("planning budget cleanup pending"));
+        }
+        Err(ServiceError(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "planning budget exhausted",
+        ))
+    }
     async fn prepare(
         &self,
         run_id: Uuid,
@@ -471,6 +633,27 @@ impl Service {
         {
             return Err(conflict());
         }
+        if matches!(request.phase, Phase::Clarify | Phase::Plan)
+            && let Err(error) = self
+                .ensure_planning_admission(&mut tx, run_id, request.incremental)
+                .await
+        {
+            tx.rollback().await?;
+            if error.1 == "planning budget cleanup pending" {
+                let sentinel = OperationRequest {
+                    run_id,
+                    step_key: String::new(),
+                    agent: self.roles.plan.clone(),
+                    message: String::new(),
+                };
+                return Err(self
+                    .enforce_running_planning_budget(&sentinel)
+                    .await
+                    .err()
+                    .unwrap_or(error));
+            }
+            return Err(error);
+        }
         if request.evidence_refs && matches!(request.phase, Phase::Plan | Phase::Research) {
             let fenced: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_finalizations WHERE run_id=$1 AND revision=$2 AND cycle=$3)")
                 .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).fetch_one(&mut *tx).await?;
@@ -497,6 +680,36 @@ impl Service {
         }
         sqlx::query("INSERT INTO research_phase_receipts(run_id,idempotency_key,request) VALUES($1,$2,$3) ON CONFLICT DO NOTHING")
             .bind(run_id).bind(key).bind(payload).execute(&mut *tx).await?;
+        let snapshot = if request.incremental
+            && matches!(
+                request.phase,
+                Phase::Draft | Phase::Edit | Phase::Assemble | Phase::Review | Phase::Publish
+            ) {
+            let id = Uuid::parse_str(request.snapshot_id.as_deref().ok_or_else(invalid)?)
+                .map_err(|_| invalid())?;
+            let row = sqlx::query("SELECT content,digest FROM research_snapshots WHERE id=$1 AND run_id=$2 AND revision=$3")
+                .bind(id).bind(run_id).bind(request.brief.revision as i64).fetch_optional(&mut *tx).await?.ok_or_else(conflict)?;
+            let content: Value = row.get("content");
+            let digest: String = row.get("digest");
+            if request.snapshot_digest.as_deref() != Some(digest.as_str())
+                || content.get("brief") != Some(&json!(request.brief))
+                || content.get("cycle") != Some(&json!(request.cycle))
+                || content.get("findings") != Some(&json!(request.findings))
+                || content.get("gaps") != Some(&json!(request.gaps))
+            {
+                return Err(conflict());
+            }
+            if request.phase == Phase::Publish {
+                let sealed: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_snapshot_seals WHERE run_id=$1 AND revision=$2 AND cycle=$3 AND snapshot_id=$4)")
+                    .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i32).bind(id).fetch_one(&mut *tx).await?;
+                if !sealed {
+                    return Err(conflict());
+                }
+            }
+            Some(content)
+        } else {
+            None
+        };
         if request.evidence_refs
             && matches!(
                 request.phase,
@@ -506,8 +719,12 @@ impl Service {
             if request.findings.is_empty() || (!request.partial && !request.gaps.is_empty()) {
                 return Err(conflict());
             }
-            let accepted: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_phase_receipts r WHERE r.run_id=$1 AND r.request->>'phase'='finalize' AND r.request->'brief'=$2 AND (r.request->>'cycle')::int=$3 AND r.response->>'approved'='true' AND r.response->'findings'=$4 AND COALESCE(r.response->'gaps','[]'::jsonb)=$5)")
-                .bind(run_id).bind(json!(request.brief)).bind(request.cycle as i32).bind(json!(request.findings)).bind(json!(request.gaps)).fetch_one(&mut *tx).await?;
+            let accepted: bool = if request.incremental {
+                snapshot.is_some()
+            } else {
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_phase_receipts r WHERE r.run_id=$1 AND r.request->>'phase'='finalize' AND r.request->'brief'=$2 AND (r.request->>'cycle')::int=$3 AND r.response->>'approved'='true' AND r.response->'findings'=$4 AND COALESCE(r.response->'gaps','[]'::jsonb)=$5)")
+                .bind(run_id).bind(json!(request.brief)).bind(request.cycle as i32).bind(json!(request.findings)).bind(json!(request.gaps)).fetch_one(&mut *tx).await?
+            };
             if !accepted {
                 return Err(conflict());
             }
@@ -527,6 +744,10 @@ impl Service {
             let content: Value = row.get("content");
             let digest: String = row.get("digest");
             if content.get("brief") != Some(&json!(request.brief))
+                || (request.incremental
+                    && matches!(request.phase, Phase::Review | Phase::Publish)
+                    && (content.get("snapshot_id") != Some(&json!(request.snapshot_id))
+                        || content.get("snapshot_digest") != Some(&json!(request.snapshot_digest))))
                 || (request.evidence_refs
                     && request.base_digest.as_deref() != Some(digest.as_str()))
                 || (matches!(request.phase, Phase::Review | Phase::Publish)
@@ -548,13 +769,38 @@ impl Service {
         } else {
             if request.evidence_refs
                 && (matches!(request.phase, Phase::Edit | Phase::Assemble)
-                    || request.base_digest.is_some())
+                    || (request.base_digest.is_some()
+                        && !(request.incremental
+                            && request.phase == Phase::Finalize
+                            && request.fallback)))
             {
                 return Err(invalid());
             }
             None
         };
-        let agent = if request.scoped_planning && request.phase == Phase::Research {
+        let agent = if request.incremental && request.phase == Phase::Draft {
+            Some(
+                self.incremental_draft_role
+                    .clone()
+                    .unwrap_or_else(|| self.roles.draft.clone()),
+            )
+        } else if request.incremental && request.phase == Phase::Review {
+            Some(
+                self.incremental_review_role
+                    .clone()
+                    .unwrap_or_else(|| self.roles.review.clone()),
+            )
+        } else if request.incremental && request.phase == Phase::Edit {
+            self.incremental_edit_role
+                .clone()
+                .or_else(|| self.editor_role.clone())
+        } else if request.incremental && request.phase == Phase::Research {
+            Some(
+                self.incremental_research_role
+                    .clone()
+                    .ok_or_else(|| unavailable("incremental investigator is not configured"))?,
+            )
+        } else if request.scoped_planning && request.phase == Phase::Research {
             Some(
                 self.scoped_research_role
                     .clone()
@@ -593,16 +839,48 @@ impl Service {
                 Vec::new()
             };
             let mut previous_scoped = None;
+            let checkpoint_evidence = if let Some(value) = snapshot.as_ref() {
+                Some(Self::resolve_checkpoint_evidence(&mut tx, run_id, value).await?)
+            } else if request.incremental
+                && request.phase == Phase::Research
+                && request.checkpoint.is_some()
+            {
+                let id = request
+                    .checkpoint
+                    .as_deref()
+                    .and_then(|s| s.strip_prefix("checkpoint:"))
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(invalid)?;
+                Some(
+                    Self::resolve_checkpoint_evidence(
+                        &mut tx,
+                        run_id,
+                        &json!({"checkpoints":[id]}),
+                    )
+                    .await?,
+                )
+            } else {
+                None
+            };
             let updated = OperationRequest {
                 run_id,
                 step_key: step_key.into(),
                 agent: agent.clone(),
-                message: serde_json::to_string(&if request.scoped_planning {
+                message: serde_json::to_string(&{ let mut prompt_value = if request.scoped_planning {
                     let answers: Vec<Value> = sqlx::query_scalar("SELECT jsonb_build_object('questions',questions,'answer',answer) FROM research_clarifications WHERE run_id=$1 AND revision < $2 AND answered_at IS NOT NULL ORDER BY revision")
                         .bind(run_id).bind(request.brief.revision as i64).fetch_all(&mut *tx).await?;
                     let value = planning::prompt_v4(&expanded, draft.as_ref(), run.request.profile.fanout, &row.get::<String, _>("as_of_date"), self.test_mode, &proposals, &answers)?;
                     previous_scoped = Some(OperationRequest { run_id, step_key: step_key.into(), agent: agent.clone(), message: value.to_string() });
-                    planning::prompt_v5(value)
+                    let mut value = planning::prompt_v5(value);
+                    if request.incremental {
+                        value = planning::prompt_v6(value, &expanded);
+                        if request.phase == Phase::Plan {
+                            let candidate: Option<Value> = sqlx::query_scalar("SELECT response FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='plan' AND (request->'brief'->>'revision')::bigint<$2 AND response IS NOT NULL AND response->'answer_contract' IS NOT NULL ORDER BY (request->'brief'->>'revision')::bigint DESC,created_at DESC LIMIT 1")
+                                .bind(run_id).bind(request.brief.revision as i64).fetch_optional(&mut *tx).await?.flatten();
+                            if let Some(candidate) = candidate { value["candidate_plan"] = candidate; }
+                        }
+                    }
+                    value
                 } else if request.evidence_refs {
                     prompt_v3(
                         &expanded,
@@ -619,6 +897,9 @@ impl Service {
                         run.request.profile.fanout,
                         &row.get::<String, _>("as_of_date"),
                     )
+                };
+                    if let Some(evidence) = checkpoint_evidence { prompt_value["checkpoint_evidence"] = evidence; }
+                    prompt_value
                 })
                 .map_err(|_| evidence_context_limit())?,
             };
@@ -679,6 +960,56 @@ impl Service {
         tx.commit().await?;
         Ok((run, draft, operation, None))
     }
+    async fn resolve_checkpoint_evidence(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        run_id: Uuid,
+        snapshot: &Value,
+    ) -> Result<Value> {
+        let checkpoints = snapshot
+            .get("checkpoints")
+            .and_then(Value::as_array)
+            .ok_or_else(conflict)?;
+        let mut result = Vec::new();
+        for checkpoint in checkpoints {
+            let id = checkpoint
+                .as_str()
+                .and_then(|s| Uuid::parse_str(s).ok())
+                .ok_or_else(conflict)?;
+            let row = sqlx::query("SELECT c.content,c.operation_id FROM research_checkpoints c JOIN research_packet_operations p ON p.operation_id=c.operation_id WHERE c.id=$1 AND p.run_id=$2")
+                .bind(id).bind(run_id).fetch_optional(&mut **tx).await?.ok_or_else(conflict)?;
+            let content: Value = row.get("content");
+            let operation: Uuid = row.get("operation_id");
+            let mut passages = Vec::new();
+            for claim in content
+                .get("claims")
+                .and_then(Value::as_array)
+                .ok_or_else(conflict)?
+            {
+                for support in claim
+                    .get("supports")
+                    .and_then(Value::as_array)
+                    .ok_or_else(conflict)?
+                {
+                    let id = support
+                        .get("passage_id")
+                        .and_then(Value::as_str)
+                        .ok_or_else(conflict)?;
+                    let matching: Vec<Value> = sqlx::query_scalar("SELECT p.passage FROM research_passages p JOIN research_packet_operations source ON source.operation_id=p.operation_id JOIN research_packet_operations current_op ON current_op.operation_id=$1 WHERE source.run_id=current_op.run_id AND source.revision=current_op.revision AND source.cycle=current_op.cycle AND source.packet_id=current_op.packet_id AND source.slice<=current_op.slice AND p.passage_id=$2 ORDER BY source.slice")
+                        .bind(operation).bind(id).fetch_all(&mut **tx).await?;
+                    let first = matching.first().ok_or_else(conflict)?;
+                    if matching.iter().any(|v| v != first) {
+                        return Err(conflict());
+                    }
+                    passages.push(first.clone());
+                }
+            }
+            result.push(json!({"checkpoint":content,"passages":passages}));
+            if serde_json::to_vec(&result).map_err(|_| invalid())?.len() > 7 * 1024 * 1024 {
+                return Err(evidence_context_limit());
+            }
+        }
+        Ok(json!(result))
+    }
     async fn resolve_findings(
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         run_id: Uuid,
@@ -688,6 +1019,75 @@ impl Service {
         let mut seen = std::collections::HashSet::new();
         let mut bytes = 0usize;
         for token in &request.findings {
+            if request.incremental && token.starts_with("checkpoint:") {
+                let id = token
+                    .strip_prefix("checkpoint:")
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(conflict)?;
+                if !seen.insert(id) {
+                    return Err(conflict());
+                }
+                let snapshot =
+                    Uuid::parse_str(request.snapshot_id.as_deref().ok_or_else(conflict)?)
+                        .map_err(|_| conflict())?;
+                let allowed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_snapshots WHERE id=$1 AND run_id=$2 AND revision=$3 AND digest=$4 AND content->'checkpoints' ? $5)")
+                    .bind(snapshot).bind(run_id).bind(request.brief.revision as i64).bind(request.snapshot_digest.as_deref().ok_or_else(conflict)?).bind(id.to_string()).fetch_one(&mut **tx).await?;
+                if !allowed {
+                    return Err(conflict());
+                }
+                let context =
+                    Self::resolve_checkpoint_evidence(tx, run_id, &json!({"checkpoints":[id]}))
+                        .await?;
+                let item = context
+                    .as_array()
+                    .and_then(|a| a.first())
+                    .ok_or_else(conflict)?;
+                let claims = item
+                    .pointer("/checkpoint/claims")
+                    .and_then(Value::as_array)
+                    .ok_or_else(conflict)?;
+                let mut statements = Vec::new();
+                for claim in claims {
+                    statements.push(
+                        claim
+                            .get("statement")
+                            .and_then(Value::as_str)
+                            .ok_or_else(conflict)?
+                            .to_owned(),
+                    );
+                }
+                let mut sources = Vec::new();
+                let mut urls = std::collections::HashSet::new();
+                for passage in item
+                    .get("passages")
+                    .and_then(Value::as_array)
+                    .ok_or_else(conflict)?
+                {
+                    let url = passage
+                        .get("source_url")
+                        .and_then(Value::as_str)
+                        .ok_or_else(conflict)?;
+                    if urls.insert(url.to_owned()) {
+                        sources.push(json!({"url":url,"title":"Retrieved public passage"}));
+                    }
+                }
+                let mut limitations=vec!["Exact quotation provenance was recorded; claim entailment and source accuracy require review.".to_string()];
+                if let Some(extra) = item.pointer("/checkpoint/limitations") {
+                    limitations.extend(strings(Some(extra)).ok_or_else(conflict)?);
+                }
+                let finding = sourced_finding_with_limits(
+                    &json!({"finding":statements.join("\n"),"sources":sources,"limitations":limitations}),
+                    true,
+                )?;
+                bytes = bytes
+                    .checked_add(finding.len())
+                    .ok_or_else(evidence_context_limit)?;
+                if bytes > 7 * 1024 * 1024 {
+                    return Err(evidence_context_limit());
+                }
+                result.push(finding);
+                continue;
+            }
             let id = token
                 .strip_prefix("finding:")
                 .and_then(|s| Uuid::parse_str(s).ok())
@@ -819,6 +1219,7 @@ impl Service {
     async fn finish_operation(&self, request: &OperationRequest) -> Result<a2a::Task> {
         let deadline = Instant::now() + Duration::from_secs(18);
         loop {
+            self.enforce_running_planning_budget(request).await?;
             let progress = self.executor.execute(request).await?;
             match progress {
                 Progress::Completed => {
@@ -998,6 +1399,23 @@ impl Service {
         task: &a2a::Task,
     ) -> Result<PhaseResponse> {
         let value = match task_json(task) {
+            Err(_) if request.incremental && request.phase == Phase::Research => {
+                let op = self
+                    .executor
+                    .operation_id(run_id, &operation.step_key)
+                    .await?
+                    .ok_or_else(invalid)?;
+                let saved: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM research_checkpoints WHERE operation_id=$1)",
+                )
+                .bind(op)
+                .fetch_one(&self.db)
+                .await?;
+                if !saved {
+                    return Err(invalid());
+                }
+                json!({"slice_state":"blocked","finding":"","stop_reason":"terminal_summary_invalid","next_action":""})
+            }
             Err(ServiceError(StatusCode::BAD_GATEWAY, "phase artifact too large"))
                 if request.evidence_refs =>
             {
@@ -1011,83 +1429,159 @@ impl Service {
                 if !request.scoped_planning {
                     return Err(invalid());
                 }
-                response.questions = planning::questions(&value)?;
+                response.questions = if request.incremental {
+                    planning::questions_limited(&value, 8)?
+                } else {
+                    planning::questions(&value)?
+                };
             }
             Phase::Plan => {
-                let tasks = if request.scoped_planning {
-                    response.work_packets = planning::packets(&value, request)?;
-                    response
-                        .work_packets
-                        .iter()
-                        .map(|w| w.task.clone())
-                        .collect()
+                if request.incremental {
+                    response = planning::parse_incremental_plan(&value, request)?;
                 } else {
-                    strings(value.get("tasks"))
-                        .ok_or(ServiceError(StatusCode::BAD_GATEWAY, "invalid plan result"))?
-                };
-                let edits = if request.evidence_refs {
-                    match value.get("edit_tasks") {
-                        Some(v) => strings(Some(v))
-                            .ok_or(ServiceError(StatusCode::BAD_GATEWAY, "invalid edit plan"))?,
-                        None => Vec::new(),
-                    }
-                } else {
-                    Vec::new()
-                };
-                let rewrite = if request.evidence_refs {
-                    match value.get("rewrite_required") {
-                        Some(v) => v.as_bool().ok_or(ServiceError(
+                    let tasks = if request.scoped_planning {
+                        response.work_packets = planning::packets(&value, request)?;
+                        response
+                            .work_packets
+                            .iter()
+                            .map(|w| w.task.clone())
+                            .collect()
+                    } else {
+                        strings(value.get("tasks"))
+                            .ok_or(ServiceError(StatusCode::BAD_GATEWAY, "invalid plan result"))?
+                    };
+                    let edits = if request.evidence_refs {
+                        match value.get("edit_tasks") {
+                            Some(v) => strings(Some(v)).ok_or(ServiceError(
+                                StatusCode::BAD_GATEWAY,
+                                "invalid edit plan",
+                            ))?,
+                            None => Vec::new(),
+                        }
+                    } else {
+                        Vec::new()
+                    };
+                    let rewrite = if request.evidence_refs {
+                        match value.get("rewrite_required") {
+                            Some(v) => v.as_bool().ok_or(ServiceError(
+                                StatusCode::BAD_GATEWAY,
+                                "invalid rewrite decision",
+                            ))?,
+                            None => false,
+                        }
+                    } else {
+                        false
+                    };
+                    let limit = if request.evidence_refs {
+                        request.max_tasks.unwrap_or(56)
+                    } else {
+                        run.request.profile.fanout
+                    } as usize;
+                    if tasks.len() + edits.len() > limit
+                        || (tasks.is_empty() && (!request.evidence_refs || draft.is_none()))
+                        || (draft.is_none() && (!edits.is_empty() || rewrite))
+                    {
+                        return Err(ServiceError(
                             StatusCode::BAD_GATEWAY,
-                            "invalid rewrite decision",
-                        ))?,
-                        None => false,
+                            "invalid plan task count",
+                        ));
                     }
-                } else {
-                    false
-                };
-                let limit = if request.evidence_refs {
-                    request.max_tasks.unwrap_or(56)
-                } else {
-                    run.request.profile.fanout
-                } as usize;
-                if tasks.len() + edits.len() > limit
-                    || (tasks.is_empty() && (!request.evidence_refs || draft.is_none()))
-                    || (draft.is_none() && (!edits.is_empty() || rewrite))
-                {
-                    return Err(ServiceError(
-                        StatusCode::BAD_GATEWAY,
-                        "invalid plan task count",
-                    ));
+                    if request.evidence_refs
+                        && tasks
+                            .iter()
+                            .chain(edits.iter())
+                            .any(|task| task.len() > 512 || task.chars().any(char::is_control))
+                    {
+                        return Err(evidence_context_limit());
+                    }
+                    response.tasks = tasks;
+                    response.edit_tasks = edits;
+                    response.rewrite_required = rewrite;
                 }
-                if request.evidence_refs
-                    && tasks
-                        .iter()
-                        .chain(edits.iter())
-                        .any(|task| task.len() > 512 || task.chars().any(char::is_control))
-                {
-                    return Err(evidence_context_limit());
-                }
-                response.tasks = tasks;
-                response.edit_tasks = edits;
-                response.rewrite_required = rewrite;
             }
             Phase::Research => {
-                response.finding = Some(if self.test_mode {
-                    nonempty_text(value.get("finding"))?
-                } else {
-                    let operation_id = self
+                if request.incremental {
+                    use agent_core::protocol::SliceState;
+                    let mut state: SliceState = serde_json::from_value(
+                        value.get("slice_state").cloned().ok_or_else(invalid)?,
+                    )
+                    .map_err(|_| invalid())?;
+                    let reason = value
+                        .get("stop_reason")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty() && s.len() <= 2048)
+                        .ok_or_else(invalid)?;
+                    let next = value
+                        .get("next_action")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if next.len() > 2048
+                        || (state == SliceState::Continue && next.trim().is_empty())
+                    {
+                        return Err(invalid());
+                    }
+                    let op = self
                         .executor
                         .operation_id(run_id, &operation.step_key)
                         .await?
                         .ok_or_else(invalid)?;
-                    let mut finding: Value = serde_json::from_str(&sourced_finding_with_limits(
-                        &value,
-                        request.evidence_refs,
-                    )?)
-                    .map_err(|_| invalid())?;
-                    finding["source_operation_id"] = json!(operation_id);
-                    finding.to_string()
-                });
+                    let mut health_tx = self.db.begin().await?;
+                    let (blocked, _) = crate::retrieval::slice_block_reason(&mut health_tx, op)
+                        .await
+                        .map_err(|_| unavailable("research health unavailable"))?;
+                    health_tx.commit().await?;
+                    if blocked.is_some() {
+                        state = SliceState::Blocked;
+                    }
+                    let checkpoint: Option<Uuid> = sqlx::query_scalar("SELECT id FROM research_checkpoints WHERE operation_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1").bind(op).fetch_optional(&self.db).await?;
+                    if state == SliceState::Continue && checkpoint.is_none() {
+                        return Err(invalid());
+                    }
+                    response.slice_state = Some(state);
+                    response.checkpoint = checkpoint.map(|id| format!("checkpoint:{id}"));
+                    response.stop_reason = Some(blocked.unwrap_or(reason).to_owned());
+                    response.next_action = (state == SliceState::Continue
+                        && !next.trim().is_empty())
+                    .then(|| next.to_owned());
+                }
+                let has_finding = value
+                    .get("finding")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.trim().is_empty());
+                if !request.incremental || has_finding {
+                    let parsed = if self.test_mode {
+                        nonempty_text(value.get("finding"))?
+                    } else {
+                        let operation_id = self
+                            .executor
+                            .operation_id(run_id, &operation.step_key)
+                            .await?
+                            .ok_or_else(invalid)?;
+                        let canonical = sourced_finding_with_limits(&value, request.evidence_refs);
+                        if request.incremental
+                            && canonical.is_err()
+                            && response.checkpoint.is_some()
+                        {
+                            response.stop_reason = Some("terminal_summary_invalid".into());
+                            String::new()
+                        } else {
+                            let mut finding: Value =
+                                serde_json::from_str(&canonical?).map_err(|_| invalid())?;
+                            finding["source_operation_id"] = json!(operation_id);
+                            finding.to_string()
+                        }
+                    };
+                    if !parsed.is_empty() {
+                        response.finding = Some(parsed);
+                    }
+                }
+                if request.incremental
+                    && response.slice_state == Some(agent_core::protocol::SliceState::Complete)
+                    && response.finding.is_none()
+                    && response.checkpoint.is_none()
+                {
+                    return Err(invalid());
+                }
             }
             Phase::Edit => {
                 if !request.evidence_refs {
@@ -1212,6 +1706,10 @@ impl Service {
                     content["base_draft_id"] = json!(request.draft_id);
                     content["base_digest"] = json!(request.base_digest);
                 }
+                if request.incremental {
+                    content["snapshot_id"] = json!(request.snapshot_id);
+                    content["snapshot_digest"] = json!(request.snapshot_digest);
+                }
                 sqlx::query("INSERT INTO research_artifacts(id,run_id,revision,kind,content,digest,test_only) VALUES($1,$2,$3,'draft',$4,$5,$6) ON CONFLICT DO NOTHING")
                     .bind(id).bind(run_id).bind(request.brief.revision as i64).bind(&content).bind(&digest).bind(self.test_mode).execute(&self.db).await?;
                 let row = sqlx::query("SELECT digest,content FROM research_artifacts WHERE id=$1")
@@ -1250,24 +1748,76 @@ impl Service {
                     StatusCode::BAD_GATEWAY,
                     "review feedback must be an array",
                 ))?;
+                let (action, issues) = if request.incremental {
+                    use agent_core::protocol::{ReviewAction, ReviewIssue, ReviewSeverity};
+                    let action: ReviewAction = serde_json::from_value(
+                        value.get("review_action").cloned().ok_or_else(invalid)?,
+                    )
+                    .map_err(|_| invalid())?;
+                    let issues: Vec<ReviewIssue> = serde_json::from_value(
+                        value.get("review_issues").cloned().ok_or_else(invalid)?,
+                    )
+                    .map_err(|_| invalid())?;
+                    let mut ids = std::collections::HashSet::new();
+                    if issues.len() > 32
+                        || issues.iter().any(|issue| {
+                            !ids.insert(&issue.id)
+                                || [
+                                    &issue.id,
+                                    &issue.target,
+                                    &issue.description,
+                                    &issue.repair,
+                                    &issue.acceptance,
+                                ]
+                                .iter()
+                                .any(|s| s.trim().is_empty() || s.len() > 2048)
+                        })
+                        || (approved != matches!(action, ReviewAction::Accept))
+                        || (approved
+                            && issues
+                                .iter()
+                                .any(|i| i.severity == ReviewSeverity::Blocking))
+                        || (!approved && feedback.is_empty())
+                    {
+                        return Err(ServiceError(
+                            StatusCode::BAD_GATEWAY,
+                            "invalid typed review",
+                        ));
+                    }
+                    (Some(action), issues)
+                } else {
+                    (None, Vec::new())
+                };
                 let operation_id = self
                     .executor
                     .operation_id(run_id, &operation.step_key)
                     .await?
                     .ok_or_else(invalid)?;
-                sqlx::query("INSERT INTO research_reviews(draft_id,review_operation_id,brief_hash,draft_digest,approved,feedback) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING")
-                    .bind(draft.id).bind(operation_id).bind(brief_hash(request)).bind(&draft.digest).bind(approved).bind(json!(feedback)).execute(&self.db).await?;
-                let saved = sqlx::query("SELECT approved,feedback,brief_hash,draft_digest FROM research_reviews WHERE draft_id=$1 AND review_operation_id=$2")
+                sqlx::query("INSERT INTO research_reviews(draft_id,review_operation_id,brief_hash,draft_digest,approved,feedback,review_action,review_issues) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING")
+                    .bind(draft.id).bind(operation_id).bind(brief_hash(request)).bind(&draft.digest).bind(approved).bind(json!(feedback)).bind(action.map(|a|serde_json::to_value(a).expect("review action serializes").as_str().expect("string enum").to_owned())).bind(request.incremental.then(||json!(issues))).execute(&self.db).await?;
+                let saved = sqlx::query("SELECT approved,feedback,brief_hash,draft_digest,review_action,review_issues FROM research_reviews WHERE draft_id=$1 AND review_operation_id=$2")
                     .bind(draft.id).bind(operation_id).fetch_one(&self.db).await?;
                 if saved.get::<bool, _>("approved") != approved
                     || saved.get::<Value, _>("feedback") != json!(feedback)
                     || saved.get::<String, _>("brief_hash") != brief_hash(request)
                     || saved.get::<String, _>("draft_digest") != draft.digest
+                    || saved.get::<Option<String>, _>("review_action")
+                        != action.map(|a| {
+                            serde_json::to_value(a)
+                                .expect("review action serializes")
+                                .as_str()
+                                .expect("string enum")
+                                .to_owned()
+                        })
+                    || saved.get::<Option<Value>, _>("review_issues")
+                        != request.incremental.then(|| json!(issues))
                 {
                     return Err(conflict());
                 }
                 response.approved = approved;
                 response.feedback = feedback;
+                response.review_action = action;
+                response.review_issues = issues;
                 response.draft_id = Some(draft.id.to_string());
                 if approved {
                     response.approved_digest = Some(draft.digest);
@@ -1387,25 +1937,30 @@ impl Service {
             let step_key = format!("phase-{:x}", Sha256::digest(key.as_bytes()));
             let operation_id: Uuid = sqlx::query_scalar("SELECT id FROM agent_operations WHERE run_id=$1 AND step_key=$2 AND instruction_revision=$3 AND status='completed'")
                 .bind(run_id).bind(step_key).bind(request.brief.revision as i64).fetch_optional(&mut *tx).await?.ok_or_else(conflict)?;
-            let raw = response.finding.as_deref().ok_or_else(invalid)?;
-            let finding: Value = if self.test_mode {
-                json!(raw)
+            if response.finding.is_none() && request.incremental {
+                // A terminal slice can stop without fabricating a finding; any
+                // previously committed checkpoint remains independently usable.
             } else {
-                serde_json::from_str(raw).map_err(|_| invalid())?
-            };
-            let task = request.task.as_deref().ok_or_else(invalid)?;
-            sqlx::query("INSERT INTO research_findings(operation_id,run_id,revision,cycle,task,finding) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING")
+                let raw = response.finding.as_deref().ok_or_else(invalid)?;
+                let finding: Value = if self.test_mode {
+                    json!(raw)
+                } else {
+                    serde_json::from_str(raw).map_err(|_| invalid())?
+                };
+                let task = request.task.as_deref().ok_or_else(invalid)?;
+                sqlx::query("INSERT INTO research_findings(operation_id,run_id,revision,cycle,task,finding) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING")
                 .bind(operation_id).bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).bind(task).bind(&finding).execute(&mut *tx).await?;
-            let saved = sqlx::query("SELECT run_id,revision,cycle,task,finding FROM research_findings WHERE operation_id=$1").bind(operation_id).fetch_one(&mut *tx).await?;
-            if saved.get::<Uuid, _>("run_id") != run_id
-                || saved.get::<i64, _>("revision") != request.brief.revision as i64
-                || saved.get::<i16, _>("cycle") != request.cycle as i16
-                || saved.get::<String, _>("task") != task
-                || saved.get::<Value, _>("finding") != finding
-            {
-                return Err(conflict());
+                let saved = sqlx::query("SELECT run_id,revision,cycle,task,finding FROM research_findings WHERE operation_id=$1").bind(operation_id).fetch_one(&mut *tx).await?;
+                if saved.get::<Uuid, _>("run_id") != run_id
+                    || saved.get::<i64, _>("revision") != request.brief.revision as i64
+                    || saved.get::<i16, _>("cycle") != request.cycle as i16
+                    || saved.get::<String, _>("task") != task
+                    || saved.get::<Value, _>("finding") != finding
+                {
+                    return Err(conflict());
+                }
+                persisted.finding = Some(format!("finding:{operation_id}"));
             }
-            persisted.finding = Some(format!("finding:{operation_id}"));
         }
         let encoded = json!(persisted);
         sqlx::query("UPDATE research_phase_receipts SET response=$4 WHERE run_id=$1 AND idempotency_key=$2 AND request=$3 AND response IS NULL")
@@ -1525,6 +2080,110 @@ impl Service {
     }
     /// Freeze this cycle before observing/cancelling work; no global tombstone is
     /// created, so accepted evidence can still be reviewed and published.
+    async fn snapshot(&self, run_id: Uuid, request: &PhaseRequest) -> Result<PhaseResponse> {
+        if !request.incremental || !request.evidence_refs || request.cycle == 0 {
+            return Err(invalid());
+        }
+        let mut tx = self.db.begin().await?;
+        let row = sqlx::query("SELECT state FROM runs WHERE id=$1 FOR UPDATE")
+            .bind(run_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        let run: Run = serde_json::from_value(row.get("state"))
+            .map_err(|_| unavailable("invalid stored run"))?;
+        let cancelled: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM research_cancellations WHERE run_id=$1)",
+        )
+        .bind(run_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if cancelled || run.status != Status::Running || !same_brief(&run, request) {
+            return Err(conflict());
+        }
+        let operations: Vec<Uuid> = sqlx::query_scalar("SELECT f.operation_id FROM research_findings f WHERE f.run_id=$1 AND f.revision=$2 AND f.cycle<=$3 AND EXISTS(SELECT 1 FROM research_phase_receipts r WHERE r.run_id=f.run_id AND r.request->>'phase'='research' AND r.request->'brief'=$4 AND r.response->>'finding'='finding:' || f.operation_id::text) ORDER BY f.cycle,f.created_at,f.operation_id")
+            .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).bind(json!(request.brief)).fetch_all(&mut *tx).await?;
+        let mut findings: Vec<String> = operations
+            .iter()
+            .map(|id| format!("finding:{id}"))
+            .collect();
+        let checkpoints: Vec<Uuid> = sqlx::query_scalar("SELECT c.id FROM research_checkpoints c JOIN research_packet_operations p ON p.operation_id=c.operation_id WHERE p.run_id=$1 AND p.revision=$2 AND p.cycle<=$3 ORDER BY p.cycle,p.packet_id,p.slice,c.created_at,c.id")
+            .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i32).fetch_all(&mut *tx).await?;
+        findings.extend(checkpoints.iter().map(|id| format!("checkpoint:{id}")));
+        if findings.len() > 168 || checkpoints.len() > 4096 {
+            return Err(evidence_context_limit());
+        }
+        let mut gaps = request.gaps.clone();
+        let plans: Vec<Value> = sqlx::query_scalar("SELECT response FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='plan' AND request->'brief'=$2 AND (request->>'cycle')::int<=$3 AND response IS NOT NULL ORDER BY (request->>'cycle')::int,created_at")
+            .bind(run_id).bind(json!(request.brief)).bind(request.cycle as i32).fetch_all(&mut *tx).await?;
+        for plan in plans {
+            for packet in plan
+                .get("work_packets")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let id = packet
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(conflict)?;
+                let task = packet
+                    .get("task")
+                    .and_then(Value::as_str)
+                    .ok_or_else(conflict)?;
+                let complete:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='research' AND request->'brief'=$2 AND request->'work'->>'id'=$3 AND response->>'slice_state'='complete' AND (response->>'finding' IS NOT NULL OR response->>'checkpoint' IS NOT NULL))")
+                    .bind(run_id).bind(json!(request.brief)).bind(id).fetch_one(&mut *tx).await?;
+                if !complete {
+                    let gap = format!("Unfinished research: {task}");
+                    if !gaps.contains(&gap) {
+                        gaps.push(gap);
+                    }
+                }
+            }
+        }
+        let invalid_summaries:Vec<String>=sqlx::query_scalar("SELECT DISTINCT request->>'task' FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='research' AND request->'brief'=$2 AND (request->>'cycle')::int<=$3 AND response->>'stop_reason'='terminal_summary_invalid' AND request->>'task' IS NOT NULL ORDER BY 1")
+            .bind(run_id).bind(json!(request.brief)).bind(request.cycle as i32).fetch_all(&mut *tx).await?;
+        for task in invalid_summaries {
+            let gap =
+                format!("Terminal summary invalid; saved checkpoint evidence retained: {task}");
+            if !gaps.contains(&gap) {
+                gaps.push(gap);
+            }
+        }
+        if gaps.len() > 168 || gaps.iter().any(|g| g.len() > 600) {
+            return Err(evidence_context_limit());
+        }
+        let content = json!({"brief":request.brief,"cycle":request.cycle,"findings":findings,"checkpoints":checkpoints,"gaps":gaps});
+        let digest = format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&content).map_err(|_| invalid())?)
+        );
+        let id = Uuid::new_v5(
+            &Uuid::NAMESPACE_OID,
+            format!("snapshot-{run_id}-{digest}").as_bytes(),
+        );
+        sqlx::query("INSERT INTO research_snapshots(id,run_id,revision,content,digest) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING")
+            .bind(id).bind(run_id).bind(request.brief.revision as i64).bind(&content).bind(&digest).execute(&mut *tx).await?;
+        let saved: (Value, String) = sqlx::query_as(
+            "SELECT content,digest FROM research_snapshots WHERE id=$1 AND run_id=$2",
+        )
+        .bind(id)
+        .bind(run_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if saved != (content, digest.clone()) {
+            return Err(conflict());
+        }
+        tx.commit().await?;
+        Ok(PhaseResponse {
+            approved: true,
+            findings,
+            gaps,
+            snapshot_id: Some(id.to_string()),
+            snapshot_digest: Some(digest),
+            ..Default::default()
+        })
+    }
+
     async fn finalize(&self, run_id: Uuid, request: &PhaseRequest) -> Result<PhaseResponse> {
         if !request.evidence_refs || request.cycle == 0 {
             return Err(invalid());
@@ -1545,9 +2204,33 @@ impl Service {
         if cancelled || run.status != Status::Running || !same_brief(&run, request) {
             return Err(conflict());
         }
+        if request.incremental && request.fallback {
+            let active=sqlx::query("SELECT id,agent_namespace,agent_name FROM agent_operations WHERE run_id=$1 AND status NOT IN ('completed','cancelled','failed')")
+                .bind(run_id).fetch_all(&mut *tx).await?;
+            if !active.is_empty() {
+                sqlx::query("INSERT INTO research_finalizations(run_id,revision,cycle) VALUES($1,$2,$3) ON CONFLICT DO NOTHING")
+                    .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).execute(&mut *tx).await?;
+                tx.commit().await?;
+                for row in active {
+                    let agent = session::ResourceReference {
+                        namespace: row.get("agent_namespace"),
+                        name: row.get("agent_name"),
+                    };
+                    // Never mark a permit released based on a cancellation request.
+                    // The executor reconciles confirmed terminal state.
+                    let _ = self.executor.cancel(row.get("id"), &agent).await?;
+                }
+                return Err(unavailable("fallback waiting for remote termination"));
+            }
+        }
         let existing: Option<Value> = sqlx::query_scalar("SELECT response FROM research_finalization_manifests WHERE run_id=$1 AND revision=$2 AND cycle=$3")
             .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).fetch_optional(&mut *tx).await?;
         if let Some(value) = existing {
+            if request.incremental && request.fallback {
+                let fallback = Self::seal_approved_snapshot(&mut tx, run_id, request).await?;
+                tx.commit().await?;
+                return Ok(fallback);
+            }
             let response = serde_json::from_value(value)
                 .map_err(|_| unavailable("invalid finalization manifest"))?;
             tx.commit().await?;
@@ -1563,6 +2246,9 @@ impl Service {
             role_names.push(role.name.clone());
         }
         if let Some(role) = &self.scoped_research_role {
+            role_names.push(role.name.clone());
+        }
+        if let Some(role) = &self.incremental_research_role {
             role_names.push(role.name.clone());
         }
         if let Some(role) = &self.plan_review_role {
@@ -1627,6 +2313,15 @@ impl Service {
                 .entry((row.get("cycle"), row.get("task")))
                 .or_default() += 1;
         }
+        if request.incremental {
+            let completed_checkpoints=sqlx::query("SELECT (r.request->>'cycle')::smallint AS cycle,r.request->>'task' AS task FROM research_phase_receipts r WHERE r.run_id=$1 AND r.request->'brief'=$2 AND r.request->>'phase'='research' AND (r.request->>'cycle')::int<=$3 AND r.response->>'slice_state'='complete' AND r.response->>'finding' IS NULL AND EXISTS(SELECT 1 FROM research_checkpoints c JOIN research_packet_operations p ON p.operation_id=c.operation_id JOIN agent_operations o ON o.id=c.operation_id WHERE p.run_id=r.run_id AND o.status='completed' AND 'checkpoint:'||c.id::text=r.response->>'checkpoint')")
+                .bind(run_id).bind(json!(request.brief)).bind(request.cycle as i32).fetch_all(&mut *tx).await?;
+            for row in completed_checkpoints {
+                *completed
+                    .entry((row.get("cycle"), row.get("task")))
+                    .or_default() += 1;
+            }
+        }
         if findings.len() > 168 {
             return Err(evidence_context_limit());
         }
@@ -1659,6 +2354,17 @@ impl Service {
                 None => gaps.push(format!("Research plan for cycle {cycle} did not complete.")),
             }
         }
+        if request.incremental {
+            let invalid_summaries:Vec<String>=sqlx::query_scalar("SELECT DISTINCT request->>'task' FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='research' AND request->'brief'=$2 AND (request->>'cycle')::int<=$3 AND response->>'stop_reason'='terminal_summary_invalid' AND request->>'task' IS NOT NULL ORDER BY 1")
+                .bind(run_id).bind(json!(request.brief)).bind(request.cycle as i32).fetch_all(&mut *tx).await?;
+            for task in invalid_summaries {
+                let gap =
+                    format!("Terminal summary invalid; saved checkpoint evidence retained: {task}");
+                if !gaps.contains(&gap) {
+                    gaps.push(gap);
+                }
+            }
+        }
         if gaps.len() > 168 || gaps.iter().any(|gap| gap.len() > 600) {
             return Err(evidence_context_limit());
         }
@@ -1673,19 +2379,105 @@ impl Service {
         } else {
             None
         };
-        let response = PhaseResponse {
+        let mut response = PhaseResponse {
             approved: true,
             searches_used,
             findings,
             gaps,
             ..Default::default()
         };
+        if request.incremental {
+            let checkpoints: Vec<Uuid> = sqlx::query_scalar("SELECT c.id FROM research_checkpoints c JOIN research_packet_operations p ON p.operation_id=c.operation_id WHERE p.run_id=$1 AND p.revision=$2 AND p.cycle<=$3 ORDER BY p.cycle,p.packet_id,p.slice,c.created_at,c.id")
+                .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i32).fetch_all(&mut *tx).await?;
+            if checkpoints.len() > 4096 {
+                return Err(evidence_context_limit());
+            }
+            response
+                .findings
+                .extend(checkpoints.iter().map(|id| format!("checkpoint:{id}")));
+            if response.findings.len() > 168 {
+                return Err(evidence_context_limit());
+            }
+            let content = json!({"brief":request.brief,"cycle":request.cycle,"findings":response.findings,"checkpoints":checkpoints,"gaps":response.gaps});
+            let digest = format!(
+                "{:x}",
+                Sha256::digest(serde_json::to_vec(&content).map_err(|_| invalid())?)
+            );
+            let id = Uuid::new_v5(
+                &Uuid::NAMESPACE_OID,
+                format!("snapshot-{run_id}-{digest}").as_bytes(),
+            );
+            sqlx::query("INSERT INTO research_snapshots(id,run_id,revision,content,digest) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING")
+                .bind(id).bind(run_id).bind(request.brief.revision as i64).bind(&content).bind(&digest).execute(&mut *tx).await?;
+            let saved: (Value, String) = sqlx::query_as(
+                "SELECT content,digest FROM research_snapshots WHERE id=$1 AND run_id=$2",
+            )
+            .bind(id)
+            .bind(run_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if saved != (content, digest.clone()) {
+                return Err(conflict());
+            }
+            sqlx::query("INSERT INTO research_snapshot_seals(run_id,revision,cycle,snapshot_id) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING")
+                .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i32).bind(id).execute(&mut *tx).await?;
+            response.snapshot_id = Some(id.to_string());
+            response.snapshot_digest = Some(digest);
+        }
         sqlx::query("INSERT INTO research_finalization_manifests(run_id,revision,cycle,response) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING")
             .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).bind(json!(response)).execute(&mut *tx).await?;
         let saved: Value = sqlx::query_scalar("SELECT response FROM research_finalization_manifests WHERE run_id=$1 AND revision=$2 AND cycle=$3")
             .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).fetch_one(&mut *tx).await?;
+        let fallback = if request.incremental && request.fallback {
+            Some(Self::seal_approved_snapshot(&mut tx, run_id, request).await?)
+        } else {
+            None
+        };
         tx.commit().await?;
-        serde_json::from_value(saved).map_err(|_| unavailable("invalid finalization manifest"))
+        if let Some(response) = fallback {
+            Ok(response)
+        } else {
+            serde_json::from_value(saved).map_err(|_| unavailable("invalid finalization manifest"))
+        }
+    }
+    async fn seal_approved_snapshot(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        run_id: Uuid,
+        request: &PhaseRequest,
+    ) -> Result<PhaseResponse> {
+        let snapshot_id = Uuid::parse_str(request.snapshot_id.as_deref().ok_or_else(invalid)?)
+            .map_err(|_| invalid())?;
+        let draft_id = Uuid::parse_str(request.draft_id.as_deref().ok_or_else(invalid)?)
+            .map_err(|_| invalid())?;
+        let row=sqlx::query("SELECT s.content,s.digest FROM research_snapshots s JOIN research_artifacts d ON d.id=$4 AND d.run_id=s.run_id AND d.revision=s.revision AND d.kind='draft' WHERE s.id=$1 AND s.run_id=$2 AND s.revision=$3 AND d.digest=$5 AND d.content->'brief'=$6 AND d.content->>'snapshot_id'=s.id::text AND d.content->>'snapshot_digest'=s.digest AND d.content->'partial'='true'::jsonb AND jsonb_array_length(d.content->'gaps')>0 AND d.content->'gaps'=s.content->'gaps' AND d.content->'findings'=s.content->'findings' AND EXISTS(SELECT 1 FROM research_reviews r WHERE r.draft_id=d.id AND r.draft_digest=d.digest AND r.approved=true)")
+            .bind(snapshot_id).bind(run_id).bind(request.brief.revision as i64).bind(draft_id).bind(request.base_digest.as_deref().ok_or_else(invalid)?).bind(json!(request.brief)).fetch_optional(&mut **tx).await?.ok_or_else(conflict)?;
+        let content: Value = row.get("content");
+        let digest: String = row.get("digest");
+        if request.snapshot_digest.as_deref() != Some(digest.as_str())
+            || content.get("cycle") != Some(&json!(request.cycle))
+            || !request.partial
+        {
+            return Err(conflict());
+        }
+        let findings: Vec<String> =
+            serde_json::from_value(content.get("findings").cloned().ok_or_else(conflict)?)
+                .map_err(|_| conflict())?;
+        let gaps: Vec<String> =
+            serde_json::from_value(content.get("gaps").cloned().ok_or_else(conflict)?)
+                .map_err(|_| conflict())?;
+        if gaps.is_empty() {
+            return Err(conflict());
+        }
+        sqlx::query("INSERT INTO research_snapshot_seals(run_id,revision,cycle,snapshot_id) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING")
+            .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i32).bind(snapshot_id).execute(&mut **tx).await?;
+        Ok(PhaseResponse {
+            approved: true,
+            findings,
+            gaps,
+            snapshot_id: Some(snapshot_id.to_string()),
+            snapshot_digest: Some(digest),
+            ..Default::default()
+        })
     }
     async fn cancel_run(&self, run_id: Uuid) -> Result<PhaseResponse> {
         let rows = sqlx::query(
@@ -1765,7 +2557,11 @@ impl Service {
             &Uuid::NAMESPACE_OID,
             format!("assemble-{run_id}-{key}").as_bytes(),
         );
-        let content = json!({"markdown":markdown,"model_body":revised,"brief":request.brief,"findings":request.findings,"critic_guidance":request.feedback,"brief_hash":brief_hash(request),"partial":request.partial,"gaps":request.gaps,"proposals":request.proposals,"base_draft_id":base.id.to_string(),"base_digest":base.digest,"qualification":if self.test_mode {"test-only; source evidence not semantically validated"} else {"model-generated; source references not independently verified; reviewer approval is not factual verification"}});
+        let mut content = json!({"markdown":markdown,"model_body":revised,"brief":request.brief,"findings":request.findings,"critic_guidance":request.feedback,"brief_hash":brief_hash(request),"partial":request.partial,"gaps":request.gaps,"proposals":request.proposals,"base_draft_id":base.id.to_string(),"base_digest":base.digest,"qualification":if self.test_mode {"test-only; source evidence not semantically validated"} else {"model-generated; source references not independently verified; reviewer approval is not factual verification"}});
+        if request.incremental {
+            content["snapshot_id"] = json!(request.snapshot_id);
+            content["snapshot_digest"] = json!(request.snapshot_digest);
+        }
         sqlx::query("INSERT INTO research_artifacts(id,run_id,revision,kind,content,digest,test_only) VALUES($1,$2,$3,'draft',$4,$5,$6) ON CONFLICT DO NOTHING")
             .bind(id).bind(run_id).bind(request.brief.revision as i64).bind(&content).bind(&digest).bind(self.test_mode).execute(&mut *tx).await?;
         let saved =
@@ -1831,6 +2627,10 @@ impl Service {
             test_only: row.get("test_only"),
         };
         if draft.test_only != self.test_mode
+            || (request.incremental
+                && (draft.content.get("snapshot_id") != Some(&json!(request.snapshot_id))
+                    || draft.content.get("snapshot_digest")
+                        != Some(&json!(request.snapshot_digest))))
             || draft.content.get("brief") != Some(&json!(request.brief))
             || draft.content.get("findings") != Some(&json!(request.findings))
             || draft.content.get("critic_guidance") != Some(&json!(request.feedback))
@@ -1870,6 +2670,10 @@ impl Service {
             content["gaps"] = json!(request.gaps);
             content["proposals"] = json!(request.proposals);
         }
+        if request.incremental {
+            content["snapshot_id"] = json!(request.snapshot_id);
+            content["snapshot_digest"] = json!(request.snapshot_digest);
+        }
         sqlx::query("INSERT INTO research_artifacts(id,run_id,revision,kind,content,digest,test_only) VALUES($1,$2,$3,'report',$4,$5,$6)")
             .bind(artifact_id).bind(run_id).bind(request.brief.revision as i64).bind(content).bind(&draft.digest).bind(self.test_mode).execute(&mut *tx).await?;
         run.apply(Command::Approve {
@@ -1906,6 +2710,9 @@ fn fits_model_context(message: &str) -> bool {
     serde_json::to_vec(message).is_ok_and(|wire| wire.len() <= 7 * 1024 * 1024)
 }
 fn digest_evidence(request: &PhaseRequest) -> Result<Vec<u8>> {
+    if request.incremental {
+        return serde_json::to_vec(&json!({"findings":request.findings,"partial":request.partial,"gaps":request.gaps,"proposals":request.proposals,"base_draft_id":request.draft_id,"base_digest":request.base_digest,"snapshot_id":request.snapshot_id,"snapshot_digest":request.snapshot_digest})).map_err(|_| invalid());
+    }
     if request.evidence_refs {
         serde_json::to_vec(&json!({"findings":request.findings,"partial":request.partial,"gaps":request.gaps,"proposals":request.proposals,"base_draft_id":request.draft_id,"base_digest":request.base_digest}))
     } else { serde_json::to_vec(&request.findings) }.map_err(|_| invalid())
@@ -1917,9 +2724,21 @@ fn render_draft(
     test_mode: bool,
 ) -> Result<String> {
     let text = if request.evidence_refs && request.partial {
-        if request.gaps.is_empty() {
+        if request.gaps.is_empty() && request.incremental {
+            format!("> **Partial report.** Research coverage may be incomplete.\n\n{body}")
+        } else if request.gaps.is_empty() {
             format!(
                 "> **Partial report.** Research was finalized at the soft deadline; coverage may be incomplete.\n\n{body}"
+            )
+        } else if request.incremental {
+            format!(
+                "> **Partial report.** The following research was incomplete when this evidence snapshot was taken:\n\n{}\n\n{body}",
+                request
+                    .gaps
+                    .iter()
+                    .map(|gap| format!("- {gap}"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
             )
         } else {
             format!(
@@ -2745,6 +3564,16 @@ mod tests {
             scoped_planning: false,
             work: None,
             search_budget_remaining: None,
+            incremental: false,
+            fallback: false,
+            slice: 0,
+            checkpoint: None,
+            snapshot_id: None,
+            snapshot_digest: None,
+            answer_contract: None,
+            review_issues: Vec::new(),
+            review_action: None,
+            next_action: None,
         }
     }
     #[test]
@@ -2754,6 +3583,145 @@ mod tests {
         assert_eq!(output["findings"], json!(["source finding"]));
         assert_eq!(output["critic_guidance"], json!(["clarify caveat"]));
         assert!(output["draft_id"].is_null());
+    }
+    #[tokio::test]
+    #[ignore = "requires an isolated empty PostgreSQL database in DATABASE_URL"]
+    async fn fallback_seals_only_previously_approved_partial_snapshot() {
+        let db = sqlx::postgres::PgPoolOptions::new()
+            .connect(&std::env::var("DATABASE_URL").unwrap())
+            .await
+            .unwrap();
+        sqlx::raw_sql("CREATE TABLE research_snapshots(id uuid PRIMARY KEY,run_id uuid NOT NULL,revision bigint NOT NULL,content jsonb NOT NULL,digest text NOT NULL); CREATE TABLE research_artifacts(id uuid PRIMARY KEY,run_id uuid NOT NULL,revision bigint NOT NULL,kind text NOT NULL,content jsonb NOT NULL,digest text NOT NULL); CREATE TABLE research_reviews(draft_id uuid NOT NULL,draft_digest text NOT NULL,approved boolean NOT NULL); CREATE TABLE research_snapshot_seals(run_id uuid NOT NULL,revision bigint NOT NULL,cycle integer NOT NULL,snapshot_id uuid NOT NULL,PRIMARY KEY(run_id,revision,cycle,snapshot_id));").execute(&db).await.unwrap();
+        let run = Uuid::new_v4();
+        let snapshot = Uuid::new_v4();
+        let draft = Uuid::new_v4();
+        let checkpoint = Uuid::new_v4();
+        let operation = Uuid::new_v4();
+        let mut req = request();
+        req.incremental = true;
+        req.fallback = true;
+        req.partial = true;
+        req.phase = Phase::Finalize;
+        req.cycle = 1;
+        req.snapshot_id = Some(snapshot.to_string());
+        req.snapshot_digest = Some("a".repeat(64));
+        req.draft_id = Some(draft.to_string());
+        req.base_digest = Some("b".repeat(64));
+        let gaps = json!(["unfinished packet"]);
+        let findings = json!([format!("checkpoint:{checkpoint}")]);
+        req.findings = vec![format!("checkpoint:{checkpoint}")];
+        let snap = json!({"brief":req.brief,"cycle":1,"findings":findings,"gaps":gaps,"checkpoints":[checkpoint]});
+        let artifact = json!({"brief":req.brief,"partial":true,"gaps":gaps,"findings":findings,"snapshot_id":snapshot.to_string(),"snapshot_digest":"a".repeat(64)});
+        sqlx::query("INSERT INTO research_snapshots VALUES($1,$2,$3,$4,$5)")
+            .bind(snapshot)
+            .bind(run)
+            .bind(req.brief.revision as i64)
+            .bind(snap)
+            .bind("a".repeat(64))
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO research_artifacts VALUES($1,$2,$3,'draft',$4,$5)")
+            .bind(draft)
+            .bind(run)
+            .bind(req.brief.revision as i64)
+            .bind(artifact)
+            .bind("b".repeat(64))
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::raw_sql("CREATE TABLE research_packet_operations(operation_id uuid PRIMARY KEY,run_id uuid,revision bigint,cycle integer,packet_id text,slice integer); CREATE TABLE research_checkpoints(id uuid PRIMARY KEY,operation_id uuid,content jsonb); CREATE TABLE research_passages(operation_id uuid,passage_id text,passage jsonb)").execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO research_packet_operations VALUES($1,$2,$3,1,'packet',0)")
+            .bind(operation)
+            .bind(run)
+            .bind(req.brief.revision as i64)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO research_checkpoints VALUES($1,$2,$3)").bind(checkpoint).bind(operation).bind(json!({"claims":[{"id":"a","statement":"Evidence claim","supports":[{"passage_id":"pass_1","quote":"quoted"}]}]})).execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO research_passages VALUES($1,'pass_1',$2)").bind(operation).bind(json!({"source_url":"https://example.org/source","untrusted_source_text":"quoted text"})).execute(&db).await.unwrap();
+        let mut tx = db.begin().await.unwrap();
+        let resolved = Service::resolve_findings(&mut tx, run, &req).await.unwrap();
+        assert!(resolved[0].contains("Evidence claim"));
+        assert!(resolved[0].contains("https://example.org/source"));
+        req.snapshot_digest = Some("c".repeat(64));
+        assert!(Service::resolve_findings(&mut tx, run, &req).await.is_err());
+        req.snapshot_digest = Some("a".repeat(64));
+        tx.rollback().await.unwrap();
+        let mut tx = db.begin().await.unwrap();
+        assert!(
+            Service::seal_approved_snapshot(&mut tx, run, &req)
+                .await
+                .is_err()
+        );
+        tx.rollback().await.unwrap();
+        sqlx::raw_sql("CREATE TABLE agent_operations(run_id uuid NOT NULL,agent_namespace text NOT NULL,agent_name text NOT NULL,status text NOT NULL,started_at timestamptz,updated_at timestamptz NOT NULL)").execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO agent_operations VALUES($1,'agents','plan','completed',now()-interval '301 seconds',now())").bind(run).execute(&db).await.unwrap();
+        let agent = |name: &str| session::ResourceReference {
+            namespace: "agents".into(),
+            name: name.into(),
+        };
+        let client = agent_kagent::Client::new(agent_kagent::Config {
+            endpoint: "http://127.0.0.1:1".into(),
+            token_path: "/unused".into(),
+            ca_cert_path: None,
+            request_timeout: Duration::from_secs(1),
+        })
+        .unwrap();
+        let service = Service::new(
+            db.clone(),
+            Executor::new(db.clone(), client),
+            Roles {
+                plan: agent("plan"),
+                research: agent("research"),
+                draft: agent("draft"),
+                review: agent("review"),
+            },
+            &"x".repeat(32),
+            true,
+        )
+        .unwrap();
+        let mut tx = db.begin().await.unwrap();
+        assert!(
+            service
+                .ensure_planning_admission(&mut tx, run, false)
+                .await
+                .is_ok()
+        );
+        assert!(matches!(
+            service.ensure_planning_admission(&mut tx, run, true).await,
+            Err(ServiceError(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "planning budget exhausted"
+            ))
+        ));
+        tx.rollback().await.unwrap();
+        sqlx::query("INSERT INTO research_reviews VALUES($1,$2,true)")
+            .bind(draft)
+            .bind("b".repeat(64))
+            .execute(&db)
+            .await
+            .unwrap();
+        let mut tx = db.begin().await.unwrap();
+        let result = Service::seal_approved_snapshot(&mut tx, run, &req)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(result.snapshot_id, req.snapshot_id);
+        assert_eq!(result.gaps, vec!["unfinished packet"]);
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM research_snapshot_seals")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+        req.base_digest = Some("c".repeat(64));
+        let mut tx = db.begin().await.unwrap();
+        assert!(
+            Service::seal_approved_snapshot(&mut tx, run, &req)
+                .await
+                .is_err()
+        );
+        tx.rollback().await.unwrap();
     }
     #[test]
     fn review_prompt_binds_exact_immutable_bytes_and_digest() {
@@ -2775,6 +3743,7 @@ mod tests {
         let request = request();
         let mut run = Run::new(NewRun {
             noninteractive: false,
+            incremental: false,
             kind: RunKind::Research,
             brief: "Compare sources".into(),
             profile: Profile::default(),

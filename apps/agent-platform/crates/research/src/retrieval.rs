@@ -44,6 +44,7 @@ pub struct Retrieval {
     atespace: String,
     namespace: String,
     agent: String,
+    incremental_agent: Option<String>,
     upstream: String,
     keys: Arc<RwLock<(JwkSet, Instant)>>,
 }
@@ -55,6 +56,7 @@ pub struct RetrievalConfig {
     pub namespace: String,
     pub agent: String,
     pub upstream: String,
+    pub allow_loopback_test_upstream: bool,
 }
 #[derive(Deserialize)]
 struct Discovery {
@@ -94,6 +96,7 @@ impl Retrieval {
             namespace,
             agent,
             upstream,
+            allow_loopback_test_upstream,
         } = config;
         let i = url::Url::parse(&issuer)?;
         if i.scheme() != "https"
@@ -110,7 +113,26 @@ impl Retrieval {
         {
             return Err("invalid retrieval configuration".into());
         }
-        if upstream != "http://kagent-research.agent-research.svc.cluster.local:8000/mcp" {
+        let test_upstream = url::Url::parse(&upstream).ok().is_some_and(|url| {
+            allow_loopback_test_upstream
+                && url.scheme() == "http"
+                && url.path() == "/mcp"
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.query().is_none()
+                && url.fragment().is_none()
+                && url
+                    .host_str()
+                    .and_then(|host| {
+                        host.trim_matches(['[', ']'])
+                            .parse::<std::net::IpAddr>()
+                            .ok()
+                    })
+                    .is_some_and(|ip| ip.is_loopback())
+        });
+        if upstream != "http://kagent-research.agent-research.svc.cluster.local:8000/mcp"
+            && !test_upstream
+        {
             return Err("invalid retrieval upstream".into());
         }
         let certs = reqwest::Certificate::from_pem_bundle(&ca_pem)?;
@@ -178,9 +200,17 @@ impl Retrieval {
             atespace,
             namespace,
             agent,
+            incremental_agent: None,
             upstream,
             keys,
         })
+    }
+    pub fn with_incremental_agent(mut self, name: String) -> Result<Self, &'static str> {
+        if name.trim().is_empty() || name == self.agent {
+            return Err("incremental retrieval agent must be distinct");
+        }
+        self.incremental_agent = Some(name);
+        Ok(self)
     }
     pub fn router(self) -> Router {
         Router::new().route("/mcp", post(handle)).with_state(self)
@@ -307,7 +337,15 @@ impl Retrieval {
                 .pointer("/params/name")
                 .and_then(Value::as_str)
                 .ok_or(StatusCode::BAD_REQUEST)?;
-            if !TOOLS.contains(&name) {
+            if !TOOLS.contains(&name)
+                && !matches!(
+                    name,
+                    "research_checkpoint"
+                        | "research_budget"
+                        | "research_costs"
+                        | "research_progress"
+                )
+            {
                 return Err(StatusCode::FORBIDDEN);
             }
             Some(name)
@@ -320,8 +358,8 @@ impl Retrieval {
             .begin()
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        let rows = sqlx::query("SELECT o.id,b.actor_uid FROM agent_operations o JOIN runs r ON r.id=o.run_id JOIN research_search_budgets b ON b.operation_id=o.id AND b.run_id=o.run_id WHERE o.session_id=$1 AND o.agent_namespace=$2 AND o.agent_name=$3 AND o.status IN ('submitted','running','uncertain') AND NOT o.cancel_requested AND r.state->>'status'='running' AND o.instruction_revision = (r.state->>'revision')::bigint AND NOT EXISTS(SELECT 1 FROM research_cancellations c WHERE c.run_id=o.run_id) FOR UPDATE OF r,o,b")
-            .bind(session).bind(&self.namespace).bind(&self.agent).fetch_all(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        let rows = sqlx::query("SELECT o.id,b.actor_uid FROM agent_operations o JOIN runs r ON r.id=o.run_id JOIN research_search_budgets b ON b.operation_id=o.id AND b.run_id=o.run_id WHERE o.session_id=$1 AND o.agent_namespace=$2 AND ((o.agent_name=$3 AND NOT EXISTS(SELECT 1 FROM research_packet_operations p WHERE p.operation_id=o.id)) OR (o.agent_name=$4 AND EXISTS(SELECT 1 FROM research_packet_operations p WHERE p.operation_id=o.id))) AND o.status IN ('submitted','running','uncertain') AND NOT o.cancel_requested AND r.state->>'status'='running' AND o.instruction_revision = (r.state->>'revision')::bigint AND NOT EXISTS(SELECT 1 FROM research_cancellations c WHERE c.run_id=o.run_id) FOR UPDATE OF r,o,b")
+            .bind(session).bind(&self.namespace).bind(&self.agent).bind(&self.incremental_agent).fetch_all(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
         if rows.len() != 1 {
             return Err(StatusCode::FORBIDDEN);
         }
@@ -369,7 +407,289 @@ impl Retrieval {
             }
             id
         };
+        let incremental: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM research_packet_operations WHERE operation_id=$1)",
+        )
+        .bind(op)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        if tool == Some("research_progress") {
+            if !incremental {
+                return Err(StatusCode::FORBIDDEN);
+            }
+            let (reason, retry_after) = slice_block_reason(&mut tx, op).await?;
+            let row=sqlx::query("SELECT b.search_limit,b.searches_used,b.turn_limit,b.turns_used,b.token_limit,b.tokens_reserved,p.tool_admissions FROM research_packet_budgets b JOIN research_packet_operations p USING(run_id,revision,cycle,packet_id) WHERE p.operation_id=$1")
+                .bind(op).fetch_one(&mut *tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+            let checkpoints: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM research_checkpoints WHERE operation_id=$1",
+            )
+            .bind(op)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            let detail = json!({"blocked":reason.is_some(),"reason":reason,"retry_after_seconds":retry_after,"saved_checkpoints":checkpoints,"searches_used":row.get::<i32,_>("searches_used"),"search_limit":row.get::<i32,_>("search_limit"),"turns_used":row.get::<i32,_>("turns_used"),"turn_limit":row.get::<i32,_>("turn_limit"),"tokens_reserved":row.get::<i64,_>("tokens_reserved"),"token_limit":row.get::<i64,_>("token_limit"),"tool_admissions":row.get::<i32,_>("tool_admissions"),"tool_limit":48});
+            tx.commit()
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            return Ok((
+                Some(
+                    json!({"jsonrpc":"2.0","id":id,"result":{"isError":false,"content":[{"type":"text","text":detail.to_string()}],"structuredContent":detail}}),
+                ),
+                None,
+            ));
+        }
+        if tool == Some("research_costs") {
+            if !incremental {
+                return Err(StatusCode::FORBIDDEN);
+            }
+            let args = request
+                .pointer("/params/arguments")
+                .ok_or(StatusCode::BAD_REQUEST)?;
+            let detail =
+                crate::quantitative::calculate_costs(args).map_err(|_| StatusCode::BAD_REQUEST)?;
+            tx.commit()
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            return Ok((
+                Some(
+                    json!({"jsonrpc":"2.0","id":id,"result":{"isError":false,"content":[{"type":"text","text":detail.to_string()}],"structuredContent":detail}}),
+                ),
+                None,
+            ));
+        }
+        if tool == Some("research_budget") {
+            if !incremental {
+                return Err(StatusCode::FORBIDDEN);
+            }
+            let args = request
+                .pointer("/params/arguments")
+                .ok_or(StatusCode::BAD_REQUEST)?;
+            let turn_id = args
+                .get("turn_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok())
+                .ok_or(StatusCode::BAD_REQUEST)?;
+            let input = args
+                .get("input_token_bound")
+                .and_then(Value::as_u64)
+                .filter(|n| *n <= 8_000_000)
+                .ok_or(StatusCode::BAD_REQUEST)?;
+            let output = args
+                .get("output_token_bound")
+                .and_then(Value::as_u64)
+                .filter(|n| *n == 8192)
+                .ok_or(StatusCode::BAD_REQUEST)?;
+            let total = i64::try_from(input + output).map_err(|_| StatusCode::BAD_REQUEST)?;
+            let hash =
+                Sha256::digest(serde_json::to_vec(args).map_err(|_| StatusCode::BAD_REQUEST)?)
+                    .to_vec();
+            let prior: Option<(Vec<u8>, Value)> = sqlx::query_as("SELECT request_hash,response FROM research_turn_reservations WHERE operation_id=$1 AND turn_id=$2")
+                .bind(op).bind(turn_id).fetch_optional(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            let detail = if let Some((old_hash, mut response)) = prior {
+                if old_hash != hash {
+                    return Err(StatusCode::CONFLICT);
+                }
+                let elapsed:Option<f64>=sqlx::query_scalar("SELECT EXTRACT(EPOCH FROM (now()-started_at))::float8 FROM agent_operations WHERE id=$1")
+                    .bind(op).fetch_one(&mut *tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+                let elapsed = elapsed.ok_or(StatusCode::FORBIDDEN)?.max(0.0);
+                response["remaining_seconds"] = json!((600.0 - elapsed).max(0.0).floor() as u64);
+                if elapsed >= 240.0 {
+                    response["closing"] = json!(true);
+                }
+                if elapsed >= 600.0 {
+                    response["allowed"] = json!(false);
+                    response["reason"] = json!("slice_deadline");
+                }
+                response
+            } else {
+                let budget = sqlx::query("SELECT b.run_id,b.turn_limit,b.turns_used,b.token_limit,b.tokens_reserved FROM research_packet_budgets b JOIN research_packet_operations p USING(run_id,revision,cycle,packet_id) WHERE p.operation_id=$1 FOR UPDATE OF b")
+                    .bind(op).fetch_one(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                let run_id: Uuid = budget.get("run_id");
+                let turns: i32 = budget.get("turns_used");
+                let turn_limit: i32 = budget.get("turn_limit");
+                let tokens: i64 = budget.get("tokens_reserved");
+                let token_limit: i64 = budget.get("token_limit");
+                let operation_turns: i64 = sqlx::query_scalar("SELECT count(*) FROM research_turn_reservations WHERE operation_id=$1 AND response->>'allowed'='true'")
+                    .bind(op).fetch_one(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                let elapsed: Option<f64> = sqlx::query_scalar("SELECT EXTRACT(EPOCH FROM (now()-started_at))::float8 FROM agent_operations WHERE id=$1")
+                    .bind(op).fetch_one(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                let elapsed = elapsed.ok_or(StatusCode::FORBIDDEN)?.max(0.0);
+                let (run_turns, run_tokens): (i64,i64) = sqlx::query_as("SELECT COALESCE(sum(turns_used),0)::bigint,COALESCE(sum(tokens_reserved),0)::bigint FROM research_packet_budgets WHERE run_id=$1")
+                    .bind(run_id).fetch_one(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                let reason = if elapsed >= 600.0 {
+                    "slice_deadline"
+                } else if operation_turns >= 8 {
+                    "slice_turn_limit"
+                } else if turns >= turn_limit || run_turns >= 256 {
+                    "turn_limit"
+                } else if tokens.saturating_add(total) > token_limit
+                    || run_tokens.saturating_add(total) > 8_000_000
+                {
+                    "token_limit"
+                } else {
+                    ""
+                };
+                let allowed = reason.is_empty();
+                if allowed {
+                    sqlx::query("UPDATE research_packet_budgets b SET turns_used=turns_used+1,tokens_reserved=tokens_reserved+$2 FROM research_packet_operations p WHERE p.operation_id=$1 AND (b.run_id,b.revision,b.cycle,b.packet_id)=(p.run_id,p.revision,p.cycle,p.packet_id)")
+                        .bind(op).bind(total).execute(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                }
+                let detail = json!({"allowed":allowed,"reason":reason,"closing":elapsed>=240.0 || operation_turns + i64::from(allowed)>=6,
+                    "remaining_seconds":((600.0-elapsed).max(0.0).floor() as u64),
+                    "turns_remaining":(turn_limit-turns-i32::from(allowed)).max(0),"tokens_remaining":(token_limit-tokens-if allowed {total} else {0}).max(0)});
+                sqlx::query("INSERT INTO research_turn_reservations(operation_id,turn_id,request_hash,response) VALUES($1,$2,$3,$4)")
+                    .bind(op).bind(turn_id).bind(hash).bind(&detail).execute(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                detail
+            };
+            tx.commit()
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            return Ok((
+                Some(
+                    json!({"jsonrpc":"2.0","id":id,"result":{"isError":false,"content":[{"type":"text","text":detail.to_string()}],"structuredContent":detail}}),
+                ),
+                None,
+            ));
+        }
+        if tool == Some("research_checkpoint") {
+            if !incremental {
+                return Err(StatusCode::FORBIDDEN);
+            }
+            let args = request
+                .pointer("/params/arguments")
+                .ok_or(StatusCode::BAD_REQUEST)?;
+            let checkpoint_id = args
+                .get("checkpoint_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok())
+                .ok_or(StatusCode::BAD_REQUEST)?;
+            let claims = args
+                .get("claims")
+                .and_then(Value::as_array)
+                .ok_or(StatusCode::BAD_REQUEST)?;
+            if claims.is_empty()
+                || claims.len() > 64
+                || serde_json::to_vec(args)
+                    .map_err(|_| StatusCode::BAD_REQUEST)?
+                    .len()
+                    > 262_144
+            {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            let mut claim_ids = std::collections::HashSet::new();
+            for claim in claims {
+                let claim_id = claim
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty() && s.len() <= 512)
+                    .ok_or(StatusCode::BAD_REQUEST)?;
+                if !claim_ids.insert(claim_id) {
+                    return Err(StatusCode::BAD_REQUEST);
+                }
+                let statement = claim
+                    .get("statement")
+                    .and_then(Value::as_str)
+                    .ok_or(StatusCode::BAD_REQUEST)?;
+                if statement.trim().is_empty() || statement.len() > 8000 {
+                    return Err(StatusCode::BAD_REQUEST);
+                }
+                let supports = claim
+                    .get("supports")
+                    .and_then(Value::as_array)
+                    .ok_or(StatusCode::BAD_REQUEST)?;
+                if supports.is_empty() || supports.len() > 32 {
+                    return Err(StatusCode::BAD_REQUEST);
+                }
+                for support in supports {
+                    let passage_id = support
+                        .get("passage_id")
+                        .and_then(Value::as_str)
+                        .ok_or(StatusCode::BAD_REQUEST)?;
+                    let quote = support
+                        .get("quote")
+                        .and_then(Value::as_str)
+                        .ok_or(StatusCode::BAD_REQUEST)?;
+                    if quote.trim().is_empty() || quote.len() > 8000 {
+                        return Err(StatusCode::BAD_REQUEST);
+                    }
+                    let passages: Vec<Value> = sqlx::query_scalar("SELECT p.passage FROM research_passages p JOIN research_packet_operations source ON source.operation_id=p.operation_id JOIN research_packet_operations current_op ON current_op.operation_id=$1 WHERE source.run_id=current_op.run_id AND source.revision=current_op.revision AND source.cycle=current_op.cycle AND source.packet_id=current_op.packet_id AND source.slice<=current_op.slice AND p.passage_id=$2")
+                        .bind(op).bind(passage_id).fetch_all(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                    if !passages.iter().any(|p| {
+                        p.get("untrusted_source_text")
+                            .and_then(Value::as_str)
+                            .is_some_and(|text| text.contains(quote))
+                    }) {
+                        return Err(StatusCode::BAD_REQUEST);
+                    }
+                }
+            }
+            if args.get("cost_calculation").is_some() {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            let mut content = args.clone();
+            if let Some(estimates) = args.get("estimates") {
+                let calculated =
+                    crate::quantitative::calculate_costs(&json!({"estimates":estimates}))
+                        .map_err(|_| StatusCode::BAD_REQUEST)?;
+                for estimate in calculated["estimates"]
+                    .as_array()
+                    .ok_or(StatusCode::BAD_REQUEST)?
+                {
+                    for id in estimate["claim_ids"]
+                        .as_array()
+                        .ok_or(StatusCode::BAD_REQUEST)?
+                    {
+                        if !id.as_str().is_some_and(|s| claim_ids.contains(s)) {
+                            return Err(StatusCode::BAD_REQUEST);
+                        }
+                    }
+                }
+                content["cost_calculation"] = calculated;
+            }
+            let digest = format!(
+                "{:x}",
+                Sha256::digest(serde_json::to_vec(&content).map_err(|_| StatusCode::BAD_REQUEST)?)
+            );
+            sqlx::query("INSERT INTO research_checkpoints(id,operation_id,content,digest) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING")
+                .bind(checkpoint_id).bind(op).bind(&content).bind(&digest).execute(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            let saved: Option<(Uuid, Value, String)> = sqlx::query_as(
+                "SELECT operation_id,content,digest FROM research_checkpoints WHERE id=$1",
+            )
+            .bind(checkpoint_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            if saved != Some((op, content, digest.clone())) {
+                return Err(StatusCode::CONFLICT);
+            }
+            tx.commit()
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            let detail = json!({"checkpoint":format!("checkpoint:{checkpoint_id}"),"digest":digest,"notice":"Exact quote provenance only; source claims are not independently verified."});
+            return Ok((
+                Some(
+                    json!({"jsonrpc":"2.0","id":id,"result":{"isError":false,"content":[{"type":"text","text":detail.to_string()}],"structuredContent":detail}}),
+                ),
+                None,
+            ));
+        }
         let mut ledger = None;
+        if incremental && tool == Some("open_document") {
+            let (reason, retry) = slice_block_reason(&mut tx, op).await?;
+            if let Some(reason) = reason {
+                tx.commit()
+                    .await
+                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                let detail = json!({"code":"RESEARCH_NO_PROGRESS","reason":reason,"retry_after_seconds":retry,"message":"Stop this slice and checkpoint existing supported evidence; do not rephrase blocked requests."});
+                return Ok((
+                    Some(
+                        json!({"jsonrpc":"2.0","id":id,"result":{"isError":true,"content":[{"type":"text","text":detail.to_string()}],"structuredContent":{"error":detail}}}),
+                    ),
+                    None,
+                ));
+            }
+        }
         if search {
             let request_id =
                 serde_json::to_string(id.unwrap()).map_err(|_| StatusCode::BAD_REQUEST)?;
@@ -399,6 +719,21 @@ impl Retrieval {
                     None,
                 ));
             }
+            if incremental {
+                let (reason, retry) = slice_block_reason(&mut tx, op).await?;
+                if let Some(reason) = reason {
+                    tx.commit()
+                        .await
+                        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                    let detail = json!({"code":"RESEARCH_NO_PROGRESS","reason":reason,"retry_after_seconds":retry,"message":"Stop this slice and checkpoint existing supported evidence; do not rephrase blocked requests."});
+                    return Ok((
+                        Some(
+                            json!({"jsonrpc":"2.0","id":id,"result":{"isError":true,"content":[{"type":"text","text":detail.to_string()}],"structuredContent":{"error":detail}}}),
+                        ),
+                        None,
+                    ));
+                }
+            }
             let updated = sqlx::query("UPDATE research_search_budgets SET used=used+1 WHERE operation_id=$1 AND used < search_limit").bind(op).execute(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
             if updated.rows_affected() == 0 {
                 tx.commit()
@@ -413,21 +748,69 @@ impl Retrieval {
                     None,
                 ));
             }
+            if incremental {
+                let charged = sqlx::query("UPDATE research_packet_budgets b SET searches_used=searches_used+1 FROM research_packet_operations p WHERE p.operation_id=$1 AND (b.run_id,b.revision,b.cycle,b.packet_id)=(p.run_id,p.revision,p.cycle,p.packet_id) AND b.searches_used<b.search_limit")
+                    .bind(op).execute(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                if charged.rows_affected() == 0 {
+                    tx.rollback()
+                        .await
+                        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                    return Ok((
+                        Some(tool_error(
+                            request["id"].clone(),
+                            "SEARCH_BUDGET_EXHAUSTED",
+                            "Packet search budget exhausted. Finish with existing findings; reading sources remains available.",
+                        )),
+                        None,
+                    ));
+                }
+            }
             sqlx::query("INSERT INTO research_search_requests(operation_id,mcp_session_id,request_id,request_hash) VALUES($1,$2,$3,$4)").bind(op).bind(mcp_id).bind(&request_id).bind(hash).execute(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
             ledger = Some(request_id);
+        }
+        if incremental && tool.is_some() {
+            // Count external tool admissions before dispatch, under the same
+            // run lock as cancellation. Retried reads consume another slot;
+            // search retries have already returned their durable replay above.
+            let admitted=sqlx::query("UPDATE research_packet_operations SET tool_admissions=tool_admissions+1 WHERE operation_id=$1 AND tool_admissions<48")
+                .bind(op).execute(&mut *tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+            if admitted.rows_affected() == 0 {
+                tx.rollback()
+                    .await
+                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                return Ok((
+                    Some(tool_error(
+                        request["id"].clone(),
+                        "TOOL_ADMISSION_EXHAUSTED",
+                        "The slice tool limit is exhausted. Finish using existing evidence and save a checkpoint.",
+                    )),
+                    None,
+                ));
+            }
         }
         tx.commit()
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        let mut response = self
+        let sent = self
             .client
             .post(&self.upstream)
             .header("accept", "application/json")
             .json(&request)
             .send()
-            .await
-            .map_err(|_| StatusCode::BAD_GATEWAY)?;
+            .await;
+        let mut response = match sent {
+            Ok(response) => response,
+            Err(_) => {
+                if incremental {
+                    self.record_transport_failure(op, tool, &request).await?;
+                }
+                return Err(StatusCode::BAD_GATEWAY);
+            }
+        };
         if !response.status().is_success() {
+            if incremental {
+                self.record_transport_failure(op, tool, &request).await?;
+            }
             return Err(StatusCode::BAD_GATEWAY);
         }
         if response.status() == reqwest::StatusCode::ACCEPTED {
@@ -455,6 +838,115 @@ impl Retrieval {
         if output.get("jsonrpc").and_then(Value::as_str) != Some("2.0") || output.get("id") != id {
             return Err(StatusCode::BAD_GATEWAY);
         }
+        let mut new_passage = false;
+        if incremental
+            && tool == Some("read_paper")
+            && output.pointer("/result/isError").and_then(Value::as_bool) == Some(false)
+        {
+            crate::evidence::normalize_paper_response(&mut output)
+                .ok_or(StatusCode::BAD_GATEWAY)?;
+        }
+        if matches!(tool, Some("read_document" | "read_paper"))
+            && output.pointer("/result/isError").and_then(Value::as_bool) == Some(false)
+        {
+            // A renewable operation must durably copy the actual returned bytes
+            // before the agent can rely on an evictable upstream passage ID.
+            let mut tx = self
+                .db
+                .begin()
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            let incremental: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM research_packet_operations WHERE operation_id=$1)",
+            )
+            .bind(op)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            if incremental {
+                let current: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_operations o JOIN runs r ON r.id=o.run_id WHERE o.id=$1 AND o.status IN ('submitted','running','uncertain') AND NOT o.cancel_requested AND r.state->>'status'='running' AND o.instruction_revision=(r.state->>'revision')::bigint AND NOT EXISTS(SELECT 1 FROM research_cancellations c WHERE c.run_id=o.run_id) FOR UPDATE OF r,o)")
+                    .bind(op).fetch_one(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                if !current {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                let passage = crate::evidence::passage_from_response(&output)
+                    .ok_or(StatusCode::BAD_GATEWAY)?;
+                let passage_id = passage["passage_id"]
+                    .as_str()
+                    .ok_or(StatusCode::BAD_GATEWAY)?;
+                let inserted=sqlx::query("INSERT INTO research_passages(operation_id,passage_id,passage) VALUES($1,$2,$3) ON CONFLICT DO NOTHING")
+                    .bind(op).bind(passage_id).bind(&passage).execute(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                new_passage = inserted.rows_affected() == 1;
+                let saved: Value = sqlx::query_scalar(
+                    "SELECT passage FROM research_passages WHERE operation_id=$1 AND passage_id=$2",
+                )
+                .bind(op)
+                .bind(passage_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                if saved != passage {
+                    return Err(StatusCode::CONFLICT);
+                }
+            }
+            tx.commit()
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        }
+        if incremental
+            && matches!(
+                tool,
+                Some(
+                    "search_public_web"
+                        | "search_papers"
+                        | "open_document"
+                        | "read_document"
+                        | "read_paper"
+                )
+            )
+        {
+            let params = request.get("params").ok_or(StatusCode::BAD_REQUEST)?;
+            let digest =
+                Sha256::digest(serde_json::to_vec(params).map_err(|_| StatusCode::BAD_REQUEST)?)
+                    .to_vec();
+            let failed = output.pointer("/result/isError").and_then(Value::as_bool) == Some(true);
+            let structured = output.pointer("/result/structuredContent/error");
+            let parsed = output
+                .pointer("/result/content/0/text")
+                .and_then(Value::as_str)
+                .and_then(|s| serde_json::from_str::<Value>(s).ok());
+            let detail = structured.or_else(|| parsed.as_ref().and_then(|v| v.get("error")));
+            let code = detail
+                .and_then(|v| v.get("code"))
+                .and_then(Value::as_str)
+                .filter(|s| {
+                    !s.is_empty()
+                        && s.len() <= 128
+                        && s.bytes()
+                            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+                });
+            let retry = detail
+                .and_then(|v| v.get("retry_after_seconds"))
+                .and_then(Value::as_i64)
+                .filter(|v| (0..=86400).contains(v))
+                .map(|v| v as i32);
+            let outcome = if failed {
+                "error"
+            } else if new_passage {
+                "passage"
+            } else if parsed
+                .as_ref()
+                .and_then(|v| v.get("status"))
+                .and_then(Value::as_str)
+                == Some("empty")
+            {
+                "empty"
+            } else {
+                "ok"
+            };
+            sqlx::query("INSERT INTO research_tool_outcomes(operation_id,tool,request_hash,outcome,error_code,retry_after_seconds) VALUES($1,$2,$3,$4,$5,$6)")
+                .bind(op).bind(tool.unwrap()).bind(digest).bind(outcome).bind(code).bind(retry).execute(&self.db).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+        }
         if method == "tools/list" {
             let tools = output
                 .pointer_mut("/result/tools")
@@ -465,11 +957,86 @@ impl Retrieval {
                     .and_then(Value::as_str)
                     .is_some_and(|name| TOOLS.contains(&name))
             });
+            if incremental {
+                tools.push(json!({"name":"research_budget","description":"Runtime-only turn reservation; not for model invocation.","inputSchema":{"type":"object","properties":{"turn_id":{"type":"string"},"input_token_bound":{"type":"integer"},"output_token_bound":{"type":"integer"}},"required":["turn_id","input_token_bound","output_token_bound"]}}));
+                tools.push(crate::quantitative::tool_schema());
+                tools.push(json!({"name":"research_progress","description":"Inspect this work slice's saved checkpoints, budgets and observed no-progress state; does not infer provider-wide health.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}}));
+                let estimates =
+                    crate::quantitative::tool_schema()["inputSchema"]["properties"]["estimates"]
+                        .clone();
+                tools.push(json!({"name":"research_checkpoint","description":"Persist supported claims from passages already read in this packet. Quotes must be exact substrings. Optional estimates are recomputed and bound to claim IDs. Provenance is not independent verification.","inputSchema":{"type":"object","properties":{"checkpoint_id":{"type":"string","description":"Stable UUID; reuse for an exact retry"},"claims":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"statement":{"type":"string"},"supports":{"type":"array","items":{"type":"object","properties":{"passage_id":{"type":"string"},"quote":{"type":"string"}},"required":["passage_id","quote"]}}},"required":["id","statement","supports"]}},"estimates":estimates},"required":["checkpoint_id","claims"]}}));
+            }
         }
         if let Some(request_id) = ledger {
             sqlx::query("UPDATE research_search_requests SET response=$4 WHERE operation_id=$1 AND mcp_session_id=$2 AND request_id=$3 AND response IS NULL").bind(op).bind(mcp_id).bind(request_id).bind(&output).execute(&self.db).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
         }
         Ok((Some(output), (method == "initialize").then_some(mcp_id)))
+    }
+    async fn record_transport_failure(
+        &self,
+        op: Uuid,
+        tool: Option<&str>,
+        request: &Value,
+    ) -> Result<(), StatusCode> {
+        if let Some(tool) = tool.filter(|name| {
+            matches!(
+                *name,
+                "search_public_web"
+                    | "search_papers"
+                    | "open_document"
+                    | "read_document"
+                    | "read_paper"
+            )
+        }) {
+            let digest = Sha256::digest(
+                serde_json::to_vec(request.get("params").ok_or(StatusCode::BAD_REQUEST)?)
+                    .map_err(|_| StatusCode::BAD_REQUEST)?,
+            )
+            .to_vec();
+            sqlx::query("INSERT INTO research_tool_outcomes(operation_id,tool,request_hash,outcome,error_code) VALUES($1,$2,$3,'error','UPSTREAM_TRANSPORT')")
+                .bind(op).bind(tool).bind(digest).execute(&self.db).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+        }
+        Ok(())
+    }
+}
+pub(crate) async fn slice_block_reason(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    op: Uuid,
+) -> Result<(Option<&'static str>, Option<i32>), StatusCode> {
+    let rows=sqlx::query("SELECT id,tool,request_hash,outcome,error_code,retry_after_seconds FROM research_tool_outcomes WHERE operation_id=$1 AND tool IN ('search_public_web','search_papers','open_document','read_document','read_paper') ORDER BY id DESC LIMIT 3")
+        .bind(op).fetch_all(&mut **tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    if rows.len() < 3 {
+        return Ok((None, None));
+    }
+    let oldest: i64 = rows[2].get("id");
+    let new_passage:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_tool_outcomes WHERE operation_id=$1 AND id>$2 AND outcome='passage')")
+        .bind(op).bind(oldest).fetch_one(&mut **tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    if new_passage {
+        return Ok((None, None));
+    }
+    let first_hash: Vec<u8> = rows[0].get("request_hash");
+    let first_tool: String = rows[0].get("tool");
+    let same_search = matches!(first_tool.as_str(), "search_public_web" | "search_papers")
+        && rows.iter().all(|r| {
+            r.get::<String, _>("tool") == first_tool
+                && r.get::<Vec<u8>, _>("request_hash") == first_hash
+        });
+    let error: Option<String> = rows[0].get("error_code");
+    let same_failure = error.is_some()
+        && rows.iter().all(|r| {
+            r.get::<String, _>("outcome") == "error"
+                && r.get::<Option<String>, _>("error_code") == error
+        });
+    let retry = rows
+        .iter()
+        .filter_map(|r| r.get::<Option<i32>, _>("retry_after_seconds"))
+        .max();
+    if same_failure {
+        Ok((Some("repeated_retrieval_failure"), retry))
+    } else if same_search {
+        Ok((Some("repeated_search_without_new_passage"), retry))
+    } else {
+        Ok((None, None))
     }
 }
 fn tool_error(id: Value, code: &str, message: &str) -> Value {
@@ -492,6 +1059,7 @@ mod tests {
             atespace: "kagent".into(),
             namespace: "kagent".into(),
             agent: "investigator".into(),
+            incremental_agent: Some("incremental".into()),
             upstream,
             keys: Arc::new(RwLock::new((
                 serde_json::from_value(json!({"keys":[]})).unwrap(),
@@ -582,9 +1150,15 @@ mod tests {
             .connect(&std::env::var("DATABASE_URL").unwrap())
             .await
             .unwrap();
-        sqlx::raw_sql("CREATE TABLE runs(id uuid PRIMARY KEY,state jsonb NOT NULL); CREATE TABLE agent_operations(id uuid PRIMARY KEY,run_id uuid NOT NULL REFERENCES runs(id),session_id text,agent_namespace text,agent_name text,status text,cancel_requested boolean NOT NULL DEFAULT false,instruction_revision bigint); CREATE TABLE research_cancellations(run_id uuid PRIMARY KEY REFERENCES runs(id));").execute(&db).await.unwrap();
+        sqlx::raw_sql("CREATE TABLE runs(id uuid PRIMARY KEY,state jsonb NOT NULL); CREATE TABLE agent_operations(id uuid PRIMARY KEY,run_id uuid NOT NULL REFERENCES runs(id),session_id text,agent_namespace text,agent_name text,status text,cancel_requested boolean NOT NULL DEFAULT false,instruction_revision bigint,started_at timestamptz); CREATE TABLE research_cancellations(run_id uuid PRIMARY KEY REFERENCES runs(id)); CREATE TABLE research_reviews(id uuid PRIMARY KEY); CREATE FUNCTION research_immutable() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'immutable'; END $$;").execute(&db).await.unwrap();
         sqlx::raw_sql(include_str!(
             "../../../migrations/0013_research_search_budget.sql"
+        ))
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../../migrations/0015_incremental_evidence.sql"
         ))
         .execute(&db)
         .await
@@ -598,7 +1172,7 @@ mod tests {
             .execute(&db)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO agent_operations VALUES($1,$2,$3,'kagent','investigator','running',false,1)").bind(op).bind(run).bind(&session).execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO agent_operations(id,run_id,session_id,agent_namespace,agent_name,status,cancel_requested,instruction_revision,started_at) VALUES($1,$2,$3,'kagent','investigator','running',false,1,now())").bind(op).bind(run).bind(&session).execute(&db).await.unwrap();
         sqlx::query(
             "INSERT INTO research_search_budgets(operation_id,run_id,search_limit) VALUES($1,$2,8)",
         )
@@ -617,7 +1191,10 @@ mod tests {
                     if v["method"] == "tools/call" {
                         counter.fetch_add(1, Ordering::SeqCst);
                     }
-                    if v["method"] == "tools/list" {
+                    if v["method"] == "tools/call" && v["params"]["name"] == "read_document" && v["params"]["arguments"]["document_id"] == "durable" {
+                        let passage=json!({"passage_id":"pass_1","document_id":"doc_1","source_url":"https://example.org/source","content_sha256":"a".repeat(64),"start":0,"end":6,"total_chars":6,"untrusted_source_text":"éclair"});
+                        Json(json!({"jsonrpc":"2.0","id":v["id"],"result":{"isError":false,"content":[{"type":"text","text":passage.to_string()}]}}))
+                    } else if v["method"] == "tools/list" {
                         Json(json!({"jsonrpc":"2.0","id":v["id"],"result":{"tools":[{"name":"search_papers"},{"name":"trending_papers"},{"name":"calculate"}]}}))
                     } else { Json(json!({"jsonrpc":"2.0","id":v["id"],"result":{"isError":false}})) }
                 }
@@ -782,6 +1359,250 @@ mod tests {
                 .await
                 .unwrap_err(),
             StatusCode::FORBIDDEN
+        );
+        let op2 = Uuid::new_v4();
+        let session2 = Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO agent_operations(id,run_id,session_id,agent_namespace,agent_name,status,instruction_revision,started_at) VALUES($1,$2,$3,'kagent','incremental','running',1,now())").bind(op2).bind(run).bind(&session2).execute(&db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO research_search_budgets(operation_id,run_id,search_limit) VALUES($1,$2,8)",
+        )
+        .bind(op2)
+        .bind(run)
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO research_packet_budgets(run_id,revision,cycle,packet_id,search_limit,turn_limit,token_limit) VALUES($1,1,1,'packet',2,24,1000000)").bind(run).execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO research_packet_operations(operation_id,run_id,revision,cycle,packet_id,slice) VALUES($1,$2,1,1,'packet',0)").bind(op2).bind(run).execute(&db).await.unwrap();
+        let mcp2 = gateway
+            .process(
+                &session2,
+                "uid2",
+                None,
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize"}),
+            )
+            .await
+            .unwrap()
+            .1
+            .unwrap();
+        let read = json!({"jsonrpc":"2.0","id":200,"method":"tools/call","params":{"name":"read_document","arguments":{"document_id":"durable"}}});
+        gateway
+            .process(&session2, "uid2", Some(mcp2), read)
+            .await
+            .unwrap();
+        let saved: Value = sqlx::query_scalar(
+            "SELECT passage FROM research_passages WHERE operation_id=$1 AND passage_id='pass_1'",
+        )
+        .bind(op2)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(saved["untrusted_source_text"], "éclair");
+        let checkpoint = Uuid::new_v4();
+        let call = json!({"jsonrpc":"2.0","id":201,"method":"tools/call","params":{"name":"research_checkpoint","arguments":{"checkpoint_id":checkpoint,"claims":[{"id":"claim-1","statement":"Observed","supports":[{"passage_id":"pass_1","quote":"écl"}]}]}}});
+        let first = gateway
+            .process(&session2, "uid2", Some(mcp2), call.clone())
+            .await
+            .unwrap()
+            .0
+            .unwrap();
+        assert_eq!(first["result"]["isError"], false);
+        assert_eq!(
+            gateway
+                .process(&session2, "uid2", Some(mcp2), call.clone())
+                .await
+                .unwrap()
+                .0
+                .unwrap(),
+            first
+        );
+        let mut changed = call;
+        changed["params"]["arguments"]["claims"][0]["statement"] = json!("different");
+        assert_eq!(
+            gateway
+                .process(&session2, "uid2", Some(mcp2), changed)
+                .await
+                .unwrap_err(),
+            StatusCode::CONFLICT
+        );
+        let unsupported = json!({"jsonrpc":"2.0","id":203,"method":"tools/call","params":{"name":"research_checkpoint","arguments":{"checkpoint_id":Uuid::new_v4(),"claims":[{"id":"bad","statement":"Fabricated","supports":[{"passage_id":"pass_1","quote":"not in source"}]}]}}});
+        assert_eq!(
+            gateway
+                .process(&session2, "uid2", Some(mcp2), unsupported)
+                .await
+                .unwrap_err(),
+            StatusCode::BAD_REQUEST
+        );
+        let estimate = json!({"id":"cost-1","component":"wiring","scenario":"upgrade","basis":"incremental","unit":"item","low_cents":100,"high_cents":200,"quantity":2,"geography":"test","as_of":"2026","inclusions":[],"exclusions":[],"assumptions":[],"claim_ids":["claim-1"]});
+        let cost_checkpoint = Uuid::new_v4();
+        let cost_call = json!({"jsonrpc":"2.0","id":204,"method":"tools/call","params":{"name":"research_checkpoint","arguments":{"checkpoint_id":cost_checkpoint,"claims":[{"id":"claim-1","statement":"Observed","supports":[{"passage_id":"pass_1","quote":"écl"}]}],"estimates":[estimate]}}});
+        gateway
+            .process(&session2, "uid2", Some(mcp2), cost_call.clone())
+            .await
+            .unwrap();
+        let content: Value =
+            sqlx::query_scalar("SELECT content FROM research_checkpoints WHERE id=$1")
+                .bind(cost_checkpoint)
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(
+            content["cost_calculation"]["estimates"][0]["total_low_cents"],
+            200
+        );
+        let mut bad_cost = cost_call;
+        bad_cost["params"]["arguments"]["checkpoint_id"] = json!(Uuid::new_v4());
+        bad_cost["params"]["arguments"]["estimates"][0]["claim_ids"] = json!(["missing"]);
+        assert_eq!(
+            gateway
+                .process(&session2, "uid2", Some(mcp2), bad_cost)
+                .await
+                .unwrap_err(),
+            StatusCode::BAD_REQUEST
+        );
+        let turn = Uuid::new_v4();
+        let reserve = json!({"jsonrpc":"2.0","id":202,"method":"tools/call","params":{"name":"research_budget","arguments":{"turn_id":turn,"input_token_bound":100,"output_token_bound":8192}}});
+        let first = gateway
+            .process(&session2, "uid2", Some(mcp2), reserve.clone())
+            .await
+            .unwrap()
+            .0
+            .unwrap();
+        assert_eq!(first["result"]["structuredContent"]["allowed"], true);
+        let replay = gateway
+            .process(&session2, "uid2", Some(mcp2), reserve.clone())
+            .await
+            .unwrap()
+            .0
+            .unwrap();
+        assert_eq!(replay["result"]["structuredContent"]["allowed"], true);
+        assert!(
+            replay["result"]["structuredContent"]["remaining_seconds"]
+                .as_u64()
+                .unwrap()
+                <= first["result"]["structuredContent"]["remaining_seconds"]
+                    .as_u64()
+                    .unwrap()
+        );
+        let usage:(i32,i64)=sqlx::query_as("SELECT turns_used,tokens_reserved FROM research_packet_budgets WHERE run_id=$1 AND packet_id='packet'").bind(run).fetch_one(&db).await.unwrap();
+        assert_eq!(usage, (1, 8292));
+        sqlx::query(
+            "UPDATE agent_operations SET started_at=now()-interval '601 seconds' WHERE id=$1",
+        )
+        .bind(op2)
+        .execute(&db)
+        .await
+        .unwrap();
+        let expired = gateway
+            .process(&session2, "uid2", Some(mcp2), reserve)
+            .await
+            .unwrap()
+            .0
+            .unwrap();
+        assert_eq!(
+            expired["result"]["structuredContent"]["reason"],
+            "slice_deadline"
+        );
+        assert_eq!(expired["result"]["structuredContent"]["allowed"], false);
+        sqlx::query("UPDATE agent_operations SET started_at=now() WHERE id=$1")
+            .bind(op2)
+            .execute(&db)
+            .await
+            .unwrap();
+        for i in 0..3 {
+            let result=gateway.process(&session2,"uid2",Some(mcp2),json!({"jsonrpc":"2.0","id":300+i,"method":"tools/call","params":{"name":"search_public_web","arguments":{"query":format!("incremental {i}")}}})).await.unwrap().0.unwrap();
+            assert_eq!(result["result"]["isError"], i == 2);
+        }
+        sqlx::query("UPDATE agent_operations SET status='completed' WHERE id=$1")
+            .bind(op2)
+            .execute(&db)
+            .await
+            .unwrap();
+        let op3 = Uuid::new_v4();
+        let session3 = Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO agent_operations(id,run_id,session_id,agent_namespace,agent_name,status,instruction_revision,started_at) VALUES($1,$2,$3,'kagent','incremental','running',1,now())").bind(op3).bind(run).bind(&session3).execute(&db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO research_search_budgets(operation_id,run_id,search_limit) VALUES($1,$2,8)",
+        )
+        .bind(op3)
+        .bind(run)
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO research_packet_operations(operation_id,run_id,revision,cycle,packet_id,slice) VALUES($1,$2,1,1,'packet',1)").bind(op3).bind(run).execute(&db).await.unwrap();
+        let mcp3 = gateway
+            .process(
+                &session3,
+                "uid3",
+                None,
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize"}),
+            )
+            .await
+            .unwrap()
+            .1
+            .unwrap();
+        let exhausted=gateway.process(&session3,"uid3",Some(mcp3),json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search_papers","arguments":{"query":"another"}}})).await.unwrap().0.unwrap();
+        assert_eq!(
+            exhausted["result"]["structuredContent"]["error"]["code"],
+            "SEARCH_BUDGET_EXHAUSTED"
+        );
+        let used:(i32,i32)=sqlx::query_as("SELECT b.searches_used,o.used FROM research_packet_budgets b JOIN research_search_budgets o ON o.operation_id=$2 WHERE b.run_id=$1 AND b.packet_id='packet'").bind(run).bind(op3).fetch_one(&db).await.unwrap();
+        assert_eq!(used, (2, 0));
+        sqlx::query(
+            "UPDATE research_packet_operations SET tool_admissions=48 WHERE operation_id=$1",
+        )
+        .bind(op3)
+        .execute(&db)
+        .await
+        .unwrap();
+        let limit=gateway.process(&session3,"uid3",Some(mcp3),json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"calculate","arguments":{"expression":"2+2"}}})).await.unwrap().0.unwrap();
+        assert_eq!(
+            limit["result"]["structuredContent"]["error"]["code"],
+            "TOOL_ADMISSION_EXHAUSTED"
+        );
+        let progress=gateway.process(&session3,"uid3",Some(mcp3),json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"research_progress","arguments":{}}})).await.unwrap().0.unwrap();
+        assert_eq!(
+            progress["result"]["structuredContent"]["tool_admissions"],
+            48
+        );
+        let op4 = Uuid::new_v4();
+        let session4 = Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO agent_operations(id,run_id,session_id,agent_namespace,agent_name,status,instruction_revision,started_at) VALUES($1,$2,$3,'kagent','incremental','running',1,now())").bind(op4).bind(run).bind(&session4).execute(&db).await.unwrap();
+        sqlx::query(
+            "INSERT INTO research_search_budgets(operation_id,run_id,search_limit) VALUES($1,$2,8)",
+        )
+        .bind(op4)
+        .bind(run)
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO research_packet_budgets(run_id,revision,cycle,packet_id,search_limit,turn_limit,token_limit) VALUES($1,1,1,'repeat',8,24,1000000)").bind(run).execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO research_packet_operations(operation_id,run_id,revision,cycle,packet_id,slice) VALUES($1,$2,1,1,'repeat',0)").bind(op4).bind(run).execute(&db).await.unwrap();
+        let mcp4 = gateway
+            .process(
+                &session4,
+                "uid4",
+                None,
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize"}),
+            )
+            .await
+            .unwrap()
+            .1
+            .unwrap();
+        for i in 0..3 {
+            let result=gateway.process(&session4,"uid4",Some(mcp4),json!({"jsonrpc":"2.0","id":400+i,"method":"tools/call","params":{"name":"search_public_web","arguments":{"query":"same"}}})).await.unwrap().0.unwrap();
+            assert_eq!(result["result"]["isError"], false);
+        }
+        let progress=gateway.process(&session4,"uid4",Some(mcp4),json!({"jsonrpc":"2.0","id":404,"method":"tools/call","params":{"name":"research_progress","arguments":{}}})).await.unwrap().0.unwrap();
+        assert_eq!(
+            progress["result"]["structuredContent"]["reason"],
+            "repeated_search_without_new_passage"
+        );
+        let replay=gateway.process(&session4,"uid4",Some(mcp4),json!({"jsonrpc":"2.0","id":400,"method":"tools/call","params":{"name":"search_public_web","arguments":{"query":"same"}}})).await.unwrap().0.unwrap();
+        assert_eq!(replay["result"]["isError"], false);
+        let stopped=gateway.process(&session4,"uid4",Some(mcp4),json!({"jsonrpc":"2.0","id":405,"method":"tools/call","params":{"name":"search_public_web","arguments":{"query":"different"}}})).await.unwrap().0.unwrap();
+        assert_eq!(
+            stopped["result"]["structuredContent"]["error"]["code"],
+            "RESEARCH_NO_PROGRESS"
         );
         server.abort();
     }
