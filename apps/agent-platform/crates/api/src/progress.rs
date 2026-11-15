@@ -339,29 +339,30 @@ pub(crate) async fn read(State(app): State<App>, Path(id): Path<Uuid>) -> Result
     let reason: Option<String> = sqlx::query_scalar("SELECT coalesce(payload->>'stop_reason',payload->>'reason') FROM run_events WHERE run_id=$1 AND payload->>'revision'=$2 AND kind IN ('failed','cancelled','workflow_blocked','publication_verified') AND coalesce(payload->>'stop_reason',payload->>'reason') IS NOT NULL ORDER BY created_at DESC,sequence DESC LIMIT 1")
         .bind(id).bind(revision.to_string()).fetch_optional(&mut *tx).await?;
     let stop_reason = reason.filter(|reason| {
-        matches!(
-            reason.as_str(),
-            "budget_exhausted"
-                | "coverage_complete"
-                | "search_budget_exhausted"
-                | "turn_budget_exhausted"
-                | "synthesis_reserve"
-                | "blocked_by_owner"
-                | "no_actionable_work"
-                | "planning_budget_exhausted"
-                | "invalid_agent_output"
-                | "invalid_activity_response"
-                | "evidence_context_limit"
-                | "edit_conflict"
-                | "insufficient_evidence"
-                | "clarification_required"
-                | "clarification_timeout"
-                | "review_unresolved"
-                | "review_limit"
-                | "remote_tasks_terminated"
-                | "missing_publication_commit"
-                | "execution_closed_or_missing"
-        )
+        serde_json::from_value::<agent_core::protocol::ResearchStopReason>(json!(reason)).is_ok()
+            || matches!(
+                reason.as_str(),
+                "budget_exhausted"
+                    | "coverage_complete"
+                    | "search_budget_exhausted"
+                    | "turn_budget_exhausted"
+                    | "synthesis_reserve"
+                    | "blocked_by_owner"
+                    | "no_actionable_work"
+                    | "planning_budget_exhausted"
+                    | "invalid_agent_output"
+                    | "invalid_activity_response"
+                    | "evidence_context_limit"
+                    | "edit_conflict"
+                    | "insufficient_evidence"
+                    | "clarification_required"
+                    | "clarification_timeout"
+                    | "review_unresolved"
+                    | "review_limit"
+                    | "remote_tasks_terminated"
+                    | "missing_publication_commit"
+                    | "execution_closed_or_missing"
+            )
     });
     tx.commit().await?;
     Ok(Json(

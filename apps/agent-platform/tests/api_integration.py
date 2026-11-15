@@ -441,6 +441,9 @@ assert request('/runs/' + incremental_id + '/progress')[1]['stop_reason'] == 'pl
 publication_event=json.dumps({'revision':1,'stop_reason':'no_actionable_work'})
 sql(f"INSERT INTO run_events(run_id,kind,payload) VALUES ('{incremental_id}','publication_verified','{publication_event}')")
 assert request('/runs/' + incremental_id + '/progress')[1]['stop_reason'] == 'no_actionable_work'
+fallback_event=json.dumps({'revision':1,'stop_reason':'fallback_after_failure'})
+sql(f"INSERT INTO run_events(run_id,kind,payload) VALUES ('{incremental_id}','publication_verified','{fallback_event}')")
+assert request('/runs/' + incremental_id + '/progress')[1]['stop_reason'] == 'fallback_after_failure'
 sql(f"INSERT INTO research_snapshot_seals(run_id,revision,cycle,snapshot_id) VALUES ('{incremental_id}',1,1,'{first_snapshot}')")
 sealed_draft=request('/artifacts/' + provisional_draft)[1]
 assert sealed_draft['provisional'] is False and sealed_draft['kind'] == 'draft' and sealed_draft['partial'] is True, 'sealing is not publication or adequacy'
