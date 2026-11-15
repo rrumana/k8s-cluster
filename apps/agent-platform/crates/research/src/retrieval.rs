@@ -788,16 +788,39 @@ impl Retrieval {
                 ));
             }
         }
+        let upstream_timeout = if incremental && tool.is_some() {
+            let elapsed:Option<f64>=sqlx::query_scalar("SELECT EXTRACT(EPOCH FROM (now()-started_at))::float8 FROM agent_operations WHERE id=$1")
+                .bind(op).fetch_one(&mut *tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+            let remaining = 600.0 - elapsed.ok_or(StatusCode::FORBIDDEN)?.max(0.0);
+            if remaining <= 0.0 {
+                tx.rollback()
+                    .await
+                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                return Ok((
+                    Some(tool_error(
+                        request["id"].clone(),
+                        "SLICE_TIME_LIMIT",
+                        "The slice deadline has passed. Save any existing checkpoint and stop.",
+                    )),
+                    None,
+                ));
+            }
+            Some(Duration::from_secs_f64(remaining.min(300.0)))
+        } else {
+            None
+        };
         tx.commit()
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        let sent = self
+        let mut upstream_request = self
             .client
             .post(&self.upstream)
             .header("accept", "application/json")
-            .json(&request)
-            .send()
-            .await;
+            .json(&request);
+        if let Some(timeout) = upstream_timeout {
+            upstream_request = upstream_request.timeout(timeout);
+        }
+        let sent = upstream_request.send().await;
         let mut response = match sent {
             Ok(response) => response,
             Err(_) => {
@@ -1503,6 +1526,11 @@ mod tests {
             "slice_deadline"
         );
         assert_eq!(expired["result"]["structuredContent"]["allowed"], false);
+        let expired_read=gateway.process(&session2,"uid2",Some(mcp2),json!({"jsonrpc":"2.0","id":205,"method":"tools/call","params":{"name":"read_document","arguments":{"document_id":"durable"}}})).await.unwrap().0.unwrap();
+        assert_eq!(
+            expired_read["result"]["structuredContent"]["error"]["code"],
+            "SLICE_TIME_LIMIT"
+        );
         sqlx::query("UPDATE agent_operations SET started_at=now() WHERE id=$1")
             .bind(op2)
             .execute(&db)

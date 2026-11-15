@@ -310,6 +310,13 @@ impl IntoResponse for ServiceError {
             )
                 .into_response();
         }
+        if self.0 == StatusCode::UNPROCESSABLE_ENTITY && self.1 == "slice time limit" {
+            return (
+                self.0,
+                Json(json!({"error":{"code":"SLICE_TIME_LIMIT","retryable":false}})),
+            )
+                .into_response();
+        }
         (self.0, Json(json!({"error":self.1}))).into_response()
     }
 }
@@ -1221,7 +1228,63 @@ impl Service {
         let deadline = Instant::now() + Duration::from_secs(18);
         loop {
             self.enforce_running_planning_budget(request).await?;
-            let progress = self.executor.execute(request).await?;
+            let remaining = if self.incremental_research_role.as_ref() == Some(&request.agent) {
+                let row=sqlx::query("SELECT id,EXTRACT(EPOCH FROM ((CASE WHEN status IN ('completed','failed','cancelled') THEN updated_at ELSE now() END)-started_at))::float8 AS elapsed,status FROM agent_operations WHERE run_id=$1 AND step_key=$2")
+                    .bind(request.run_id).bind(&request.step_key).fetch_optional(&self.db).await?;
+                row.and_then(|row| {
+                    row.get::<Option<f64>, _>("elapsed").map(|elapsed| {
+                        (
+                            row.get::<Uuid, _>("id"),
+                            (600.0 - elapsed.max(0.0)).max(0.0),
+                            row.get::<String, _>("status"),
+                        )
+                    })
+                })
+            } else {
+                None
+            };
+            let progress = if let Some((id, seconds, status)) = remaining {
+                if seconds <= 0.0 {
+                    let stopped = self.executor.cancel(id, &request.agent).await?;
+                    if !matches!(
+                        stopped,
+                        Progress::Completed | Progress::Failed | Progress::Cancelled
+                    ) {
+                        return Err(unavailable("slice deadline cleanup pending"));
+                    }
+                    return Err(ServiceError(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "slice time limit",
+                    ));
+                }
+                if matches!(status.as_str(), "completed" | "failed" | "cancelled") {
+                    self.executor.execute(request).await?
+                } else {
+                    match tokio::time::timeout(
+                        Duration::from_secs_f64(seconds),
+                        self.executor.execute(request),
+                    )
+                    .await
+                    {
+                        Ok(result) => result?,
+                        Err(_) => {
+                            let stopped = self.executor.cancel(id, &request.agent).await?;
+                            if !matches!(
+                                stopped,
+                                Progress::Completed | Progress::Failed | Progress::Cancelled
+                            ) {
+                                return Err(unavailable("slice deadline cleanup pending"));
+                            }
+                            return Err(ServiceError(
+                                StatusCode::UNPROCESSABLE_ENTITY,
+                                "slice time limit",
+                            ));
+                        }
+                    }
+                }
+            } else {
+                self.executor.execute(request).await?
+            };
             match progress {
                 Progress::Completed => {
                     let id = self
@@ -1539,7 +1602,9 @@ impl Service {
                         return Err(invalid());
                     }
                     let mut no_new_evidence = false;
-                    if state == SliceState::Continue && !Self::continuation_has_new_claim(&self.db, op).await? {
+                    if state == SliceState::Continue
+                        && !Self::continuation_has_new_claim(&self.db, op).await?
+                    {
                         state = SliceState::NoProgress;
                         no_new_evidence = true;
                     }
