@@ -93,7 +93,7 @@ spec:
   - {name: KAGENT_PLATFORM_BOUNDS, value: '1'}
   kagent: {}
   workload:
-    image: harbor.rcrumana.xyz/apps-private/kagent-research-runtime@sha256:8006e780a7dca7242cf02fa55f9f4d11a1e60a6c0889ddf495589d4ec1f90e67
+    image: harbor.rcrumana.xyz/apps-private/kagent-research-runtime@sha256:07811822b9e06e448c19925ddb599dc5d944872eea2bb812f42551f65c36ae06
   substrate:
     workerPoolRef: {name: kagent-default}
     snapshotPolicy: {location: 's3://kagent-snapshots/read-only/'}
