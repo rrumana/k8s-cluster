@@ -177,6 +177,7 @@ spec:
           value: platform-research-planner
         - name: KAGENT_RESEARCH_AGENT
           value: platform-research-investigator
+        - {name: KAGENT_OPENING_MESSAGE_DEDUP, value: 'true'}
         - name: RESEARCH_REPAIR_AGENT
           value: platform-research-repair
         - name: KAGENT_DRAFT_AGENT

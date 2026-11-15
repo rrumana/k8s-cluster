@@ -163,6 +163,36 @@ impl Client {
         })
     }
 
+    /// Non-forced deletion closes admission and waits for upstream quiescence.
+    /// Only a matching DELETED response confirms that late dispatch is fenced.
+    pub async fn delete_session(
+        &self,
+        session_id: &str,
+    ) -> Result<Outcome<session::Session>, Error> {
+        nonempty_id(session_id)?;
+        let result: Outcome<session::DeleteSessionResponse> = self
+            .rpc(
+                SESSION_SERVICE,
+                "DeleteSession",
+                &session::DeleteSessionRequest {
+                    session_id: session_id.into(),
+                    force: false,
+                },
+                true,
+            )
+            .await?;
+        Ok(match result {
+            Outcome::Acknowledged(response) => match response.session {
+                Some(value) if value.id == session_id && value.state == 6 => {
+                    Outcome::Acknowledged(value)
+                }
+                _ => Outcome::Uncertain(Failure::InvalidResponse),
+            },
+            Outcome::Uncertain(reason) => Outcome::Uncertain(reason),
+            Outcome::Rejected(reason) => Outcome::Rejected(reason),
+        })
+    }
+
     /// Sends in an explicitly created, isolated Session. Persist message_id and
     /// immutable payload BEFORE calling. An ambiguous result is never retried.
     pub async fn send_message(

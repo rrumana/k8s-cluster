@@ -18,3 +18,5 @@ message CreateSessionRequest { string request_id = 3; string name = 4; ResourceR
 message CreateSessionResponse { Session session = 1; }
 message GetSessionRequest { string session_id = 1; }
 message GetSessionResponse { Session session = 1; }
+message DeleteSessionRequest { string session_id = 1; bool force = 2; }
+message DeleteSessionResponse { Session session = 1; }

@@ -27,7 +27,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         endpoint: required("KAGENT_URL")?,
         token_path: required("KAGENT_TOKEN_PATH")?.into(),
         ca_cert_path: std::env::var("KAGENT_CA_PATH").ok().map(Into::into),
-        request_timeout: Duration::from_secs(10),
+        request_timeout: Duration::from_secs(60),
     })?;
     let namespace = required("KAGENT_AGENT_NAMESPACE")?;
     let role = |key: &str| -> Result<ResourceReference, Box<dyn std::error::Error>> {

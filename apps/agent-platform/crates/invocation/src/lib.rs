@@ -157,6 +157,13 @@ pub fn authorize(path: &str, bytes: &[u8], roles: &[String]) -> Result<Vec<u8>, 
             }
             value.encode_to_vec()
         }
+        Some("DeleteSession") => {
+            let value: session::DeleteSessionRequest = decode(body)?;
+            if !id(&value.session_id) || value.force {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            value.encode_to_vec()
+        }
         Some("GetSession") => {
             let value: session::GetSessionRequest = decode(body)?;
             if !id(&value.session_id) {
@@ -233,6 +240,10 @@ pub fn authorize(path: &str, bytes: &[u8], roles: &[String]) -> Result<Vec<u8>, 
     }
     Ok(frame(&output))
 }
+fn may_delete_session(path: &str, subject: Option<&str>) -> bool {
+    path != format!("{SESSION}DeleteSession")
+        || subject == Some("system:serviceaccount:agent-platform:agent-platform-research")
+}
 async fn invoke(
     State(gateway): State<Gateway>,
     uri: Uri,
@@ -266,6 +277,9 @@ async fn invoke_inner(
         .filter(|s| !s.is_empty())
         .ok_or(StatusCode::UNAUTHORIZED)?;
     let roles = gateway.authenticate(token).await?;
+    if !may_delete_session(uri.path(), jwt_subject(token).as_deref()) {
+        return Err(StatusCode::FORBIDDEN);
+    }
     let body = authorize(uri.path(), &body, &roles)?;
     // No caller identity headers, cookies, query parameters, or proxy headers
     // reach the controller. Its trusted-proxy mode consumes ONLY this verified JWT.
@@ -308,6 +322,32 @@ mod tests {
     use super::*;
     fn roles() -> Vec<String> {
         vec!["kagent/platform-research-planner".into()]
+    }
+    #[test]
+    fn delete_is_non_forced_and_restricted_to_research_identity() {
+        let path = format!("{SESSION}DeleteSession");
+        let deletion = session::DeleteSessionRequest {
+            session_id: "session-1".into(),
+            force: false,
+        };
+        assert!(authorize(&path, &frame(&deletion.encode_to_vec()), &roles()).is_ok());
+        let forced = session::DeleteSessionRequest {
+            force: true,
+            ..deletion
+        };
+        assert_eq!(
+            authorize(&path, &frame(&forced.encode_to_vec()), &roles()),
+            Err(StatusCode::BAD_REQUEST)
+        );
+        assert!(may_delete_session(
+            &path,
+            Some("system:serviceaccount:agent-platform:agent-platform-research")
+        ));
+        assert!(!may_delete_session(
+            &path,
+            Some("system:serviceaccount:agent-platform:agent-platform-discord")
+        ));
+        assert!(!may_delete_session(&path, None));
     }
     #[test]
     fn large_authorized_agent_request_is_bounded_by_wire_limit() {
@@ -466,14 +506,6 @@ mod tests {
                 .encode_to_vec(),
             )
         };
-        assert_eq!(
-            authorize(
-                &format!("{SESSION}DeleteSession"),
-                &make("platform-research-planner"),
-                &roles()
-            ),
-            Err(StatusCode::FORBIDDEN)
-        );
         assert_eq!(
             authorize(
                 &format!("{SESSION}CreateSession"),

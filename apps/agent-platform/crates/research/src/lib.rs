@@ -41,11 +41,23 @@ pub enum Progress {
 pub struct Executor {
     db: PgPool,
     client: Client,
+    retry_opening_messages: bool,
 }
 
 impl Executor {
     pub fn new(db: PgPool, client: Client) -> Self {
-        Self { db, client }
+        Self {
+            db,
+            client,
+            retry_opening_messages: std::env::var("KAGENT_OPENING_MESSAGE_DEDUP")
+                .is_ok_and(|v| v == "true"),
+        }
+    }
+    /// Enable only for a verified Kagent deployment implementing the pinned
+    /// session-scoped opening-message deduplication and dispatch fence.
+    pub fn with_opening_message_retry(mut self) -> Self {
+        self.retry_opening_messages = true;
+        self
     }
     /// Look up the durable operation ID for later polling or cancellation.
     pub async fn operation_id(&self, run_id: Uuid, step_key: &str) -> Result<Option<Uuid>, Error> {
@@ -76,6 +88,21 @@ impl Executor {
         let id: Uuid = row.get("id");
         let status: String = row.get("status");
         if status != "prepared" {
+            if self.retry_opening_messages
+                && matches!(status.as_str(), "submitted" | "uncertain")
+                && row.get::<Option<String>, _>("task_id").is_none()
+            {
+                // The persisted hash, session and opening-message ID must be
+                // identical. This claim limits repeated attempts; it does not
+                // grant authority to release a permit or assume nonacceptance.
+                let claimed = sqlx::query("UPDATE agent_operations SET updated_at=now() WHERE id=$1 AND status IN ('submitted','uncertain') AND task_id IS NULL AND cancel_requested=false AND updated_at < now() - make_interval(secs => (10 + get_byte(uuid_send(id), 15) % 21)::double precision)")
+                    .bind(id).execute(&self.db).await?.rows_affected() == 1;
+                if claimed && let Some(sid) = row.get::<Option<String>, _>("session_id") {
+                    return self
+                        .send_opening(id, request, &sid, &row.get::<String, _>("message_id"))
+                        .await;
+                }
+            }
             return self.observe(id, &request.agent).await;
         }
         let sid: String = match row.get::<Option<String>, _>("session_id") {
@@ -121,9 +148,18 @@ impl Executor {
             return self.observe(id, &request.agent).await;
         }
         let message_id: String = row.get("message_id");
+        self.send_opening(id, request, &sid, &message_id).await
+    }
+    async fn send_opening(
+        &self,
+        id: Uuid,
+        request: &Request,
+        sid: &str,
+        message_id: &str,
+    ) -> Result<Progress, Error> {
         match self
             .client
-            .send_message(&request.agent, &sid, &message_id, &request.message)
+            .send_message(&request.agent, sid, message_id, &request.message)
             .await
         {
             Ok(Outcome::Acknowledged(response)) => match response.payload {
@@ -131,22 +167,36 @@ impl Executor {
                     self.record_task(id, &task).await?;
                     self.observe(id, &request.agent).await
                 }
-                // A direct message has no independently observable task state.
                 _ => {
-                    self.mark_uncertain(id).await?;
+                    eprintln!("a2a dispatch {id}: direct message response is uncertain");
+                    self.mark_uncertain(id, "direct_response").await?;
                     Ok(Progress::Uncertain)
                 }
             },
-            // Even explicit rejection cannot establish how the server handled a write
-            // across every proxy; preserve capacity until reconciliation.
-            _ => {
-                self.mark_uncertain(id).await?;
+            Ok(Outcome::Uncertain(reason)) => {
+                // Only a fixed enum/status is logged; no prompt, token or URL.
+                eprintln!("a2a dispatch {id}: uncertain {reason:?}");
+                self.mark_uncertain(id, &format!("uncertain:{reason:?}"))
+                    .await?;
+                Ok(Progress::Uncertain)
+            }
+            Ok(Outcome::Rejected(reason)) => {
+                // An upstream rejection does not disprove acceptance by an
+                // earlier in-flight attempt of this same operation.
+                eprintln!("a2a dispatch {id}: rejected {reason:?}");
+                self.mark_uncertain(id, &format!("rejected:{reason:?}"))
+                    .await?;
+                Ok(Progress::Uncertain)
+            }
+            Err(error) => {
+                eprintln!("a2a dispatch {id}: adapter error {error}");
+                self.mark_uncertain(id, "adapter_error").await?;
                 Ok(Progress::Uncertain)
             }
         }
     }
-    async fn mark_uncertain(&self, id: Uuid) -> Result<(), Error> {
-        sqlx::query("UPDATE agent_operations SET status='uncertain',updated_at=now() WHERE id=$1 AND status='submitted'").bind(id).execute(&self.db).await?;
+    async fn mark_uncertain(&self, id: Uuid, reason: &str) -> Result<(), Error> {
+        sqlx::query("UPDATE agent_operations SET status='uncertain',dispatch_reason=$2,updated_at=now() WHERE id=$1 AND status IN ('submitted','uncertain') AND task_id IS NULL").bind(id).bind(reason).execute(&self.db).await?;
         Ok(())
     }
     async fn record_task(&self, id: Uuid, task: &a2a::Task) -> Result<(), Error> {
@@ -183,7 +233,9 @@ impl Executor {
             }
         };
         let Some(task_id) = task_id else {
-            self.mark_uncertain(id).await?;
+            if row.get::<bool, _>("cancel_requested") {
+                return self.cancel_taskless(id, &sid).await;
+            }
             return Ok(Progress::Uncertain);
         };
         self.record_task(
@@ -229,9 +281,47 @@ impl Executor {
             return Ok(Progress::Uncertain);
         };
         let Some(task_id) = row.get::<Option<String>, _>("task_id") else {
-            return Ok(Progress::Uncertain);
+            return self.cancel_taskless(id, &sid).await;
         };
         self.cancel_known(id, agent, &sid, &task_id).await
+    }
+    async fn cancel_taskless(&self, id: Uuid, sid: &str) -> Result<Progress, Error> {
+        // The upstream non-force deletion takes the same session lock as
+        // dispatch, revokes an unused dispatch, and refuses active tasks. Only
+        // a confirmed DELETED tombstone proves that no late send can start.
+        let claimed = sqlx::query("UPDATE agent_operations SET updated_at=now() WHERE id=$1 AND cancel_requested=true AND task_id IS NULL AND status IN ('submitted','uncertain') AND updated_at < now() - interval '10 seconds'")
+            .bind(id).execute(&self.db).await?.rows_affected() == 1;
+        if !claimed {
+            return Ok(Progress::Uncertain);
+        }
+        if !matches!(
+            self.client.delete_session(sid).await,
+            Ok(Outcome::Acknowledged(_))
+        ) {
+            return Ok(Progress::Uncertain);
+        }
+        let mut tx = self.db.begin().await?;
+        let row = sqlx::query("SELECT task_id,status,cancel_requested,permit_pool,permit_slot,permit_generation FROM agent_operations WHERE id=$1 FOR UPDATE")
+            .bind(id).fetch_one(&mut *tx).await?;
+        if !row.get::<bool, _>("cancel_requested")
+            || row.get::<Option<String>, _>("task_id").is_some()
+            || !matches!(
+                row.get::<String, _>("status").as_str(),
+                "submitted" | "uncertain"
+            )
+        {
+            tx.commit().await?;
+            return Ok(Progress::Uncertain);
+        }
+        sqlx::query("UPDATE agent_operations SET status='cancelled',updated_at=now() WHERE id=$1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE permits SET holder=NULL,class=NULL,deadline=NULL WHERE pool=$1 AND slot=$2 AND holder=$3 AND generation=$4")
+            .bind(row.get::<Option<String>,_>("permit_pool")).bind(row.get::<Option<i16>,_>("permit_slot"))
+            .bind(id).bind(row.get::<Option<i64>,_>("permit_generation")).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(Progress::Cancelled)
     }
     async fn cancel_known(
         &self,

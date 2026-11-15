@@ -47,6 +47,11 @@ async fn ambiguous_send_is_never_reissued_or_released() -> Result<(), Box<dyn st
     sqlx::raw_sql(include_str!("../../../migrations/0002_executor.sql"))
         .execute(&db)
         .await?;
+    sqlx::raw_sql(include_str!(
+        "../../../migrations/0011_dispatch_recovery.sql"
+    ))
+    .execute(&db)
+    .await?;
     let run_id = Uuid::new_v4();
     sqlx::query("INSERT INTO runs(id,owner,idempotency_key,request,state) VALUES($1,'test','key','{}','{}')").bind(run_id).execute(&db).await?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -54,6 +59,10 @@ async fn ambiguous_send_is_never_reissued_or_released() -> Result<(), Box<dyn st
     let sent = Arc::new(AtomicUsize::new(0));
     let sent2 = sent.clone();
     let visible = Arc::new(AtomicBool::new(false));
+    let delete_confirmed = Arc::new(AtomicBool::new(false));
+    let delete_confirmed2 = delete_confirmed.clone();
+    let accept_retry = Arc::new(AtomicBool::new(false));
+    let accept_retry2 = accept_retry.clone();
     let visible2 = visible.clone();
     let message_id = Arc::new(Mutex::new(String::new()));
     let message_id2 = message_id.clone();
@@ -92,6 +101,21 @@ async fn ambiguous_send_is_never_reissued_or_released() -> Result<(), Box<dyn st
                 let body = &request[end + 9..];
                 let sent_request = a2a::SendMessageRequest::decode(body).unwrap();
                 *message_id2.lock().unwrap() = sent_request.message.unwrap().message_id;
+                if accept_retry2.load(Ordering::SeqCst) {
+                    let body = frame(a2a::SendMessageResponse {
+                        payload: Some(a2a::send_message_response::Payload::Task(a2a::Task {
+                            id: "task-1".into(),
+                            context_id: "session-1".into(),
+                            ..Default::default()
+                        })),
+                    });
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/grpc-web+proto\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    socket.write_all(response.as_bytes()).await.unwrap();
+                    socket.write_all(&body).await.unwrap();
+                }
                 continue;
             }
             let body = if header.starts_with("POST /kagent.api.v1.SessionService/CreateSession ") {
@@ -106,6 +130,18 @@ async fn ambiguous_send_is_never_reissued_or_released() -> Result<(), Box<dyn st
                             }),
                             ..Default::default()
                         }),
+                        ..Default::default()
+                    }),
+                })
+            } else if header.starts_with("POST /kagent.api.v1.SessionService/DeleteSession ") {
+                if !delete_confirmed2.load(Ordering::SeqCst) {
+                    socket.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+                    continue;
+                }
+                frame(session::DeleteSessionResponse {
+                    session: Some(session::Session {
+                        id: "session-1".into(),
+                        state: 6,
                         ..Default::default()
                     }),
                 })
@@ -208,6 +244,97 @@ async fn ambiguous_send_is_never_reissued_or_released() -> Result<(), Box<dyn st
         executor.execute(&changed).await,
         Err(Error::Conflict)
     ));
+    // A lost response after acceptance can be retried only with the pinned
+    // opening-message contract enabled, and must keep the original identity.
+    let retry_request = Request {
+        step_key: "retry-step".into(),
+        ..request.clone()
+    };
+    let retry_executor = executor.clone().with_opening_message_retry();
+    assert_eq!(
+        retry_executor.execute(&retry_request).await?,
+        Progress::Uncertain
+    );
+    let original_message = message_id.lock().unwrap().clone();
+    let retry_id = retry_executor
+        .operation_id(run_id, "retry-step")
+        .await?
+        .unwrap();
+    let reason: Option<String> =
+        sqlx::query_scalar("SELECT dispatch_reason FROM agent_operations WHERE id=$1")
+            .bind(retry_id)
+            .fetch_one(&db)
+            .await?;
+    assert!(reason.is_some());
+    accept_retry.store(true, Ordering::SeqCst);
+    // No unbounded hot loop: a retry before the interval makes no new send.
+    let sent_before = sent.load(Ordering::SeqCst);
+    visible.store(false, Ordering::SeqCst);
+    assert_eq!(
+        retry_executor.execute(&retry_request).await?,
+        Progress::Uncertain
+    );
+    assert_eq!(sent.load(Ordering::SeqCst), sent_before);
+    sqlx::query("UPDATE agent_operations SET updated_at=now()-interval '31 seconds' WHERE id=$1")
+        .bind(retry_id)
+        .execute(&db)
+        .await?;
+    assert_eq!(
+        retry_executor.execute(&retry_request).await?,
+        Progress::Running
+    );
+    assert_eq!(*message_id.lock().unwrap(), original_message);
+    assert_eq!(sent.load(Ordering::SeqCst), sent_before + 1);
+    // A concurrent cancellation prevents another taskless retry.
+    let cancelled_request = Request {
+        step_key: "cancelled-step".into(),
+        ..request.clone()
+    };
+    accept_retry.store(false, Ordering::SeqCst);
+    assert_eq!(
+        retry_executor.execute(&cancelled_request).await?,
+        Progress::Uncertain
+    );
+    let cancelled_id = retry_executor
+        .operation_id(run_id, "cancelled-step")
+        .await?
+        .unwrap();
+    assert_eq!(
+        retry_executor.cancel(cancelled_id, &request.agent).await?,
+        Progress::Uncertain
+    );
+    sqlx::query("UPDATE agent_operations SET updated_at=now()-interval '31 seconds' WHERE id=$1")
+        .bind(cancelled_id)
+        .execute(&db)
+        .await?;
+    let before_cancel_poll = sent.load(Ordering::SeqCst);
+    assert_eq!(
+        retry_executor.execute(&cancelled_request).await?,
+        Progress::Uncertain
+    );
+    assert_eq!(sent.load(Ordering::SeqCst), before_cancel_poll);
+    let held: i64 = sqlx::query_scalar("SELECT count(*) FROM permits WHERE holder=$1")
+        .bind(cancelled_id)
+        .fetch_one(&db)
+        .await?;
+    assert_eq!(held, 1, "an unconfirmed deletion must retain the permit");
+    delete_confirmed.store(true, Ordering::SeqCst);
+    sqlx::query("UPDATE agent_operations SET updated_at=now()-interval '31 seconds' WHERE id=$1")
+        .bind(cancelled_id)
+        .execute(&db)
+        .await?;
+    assert_eq!(
+        retry_executor.execute(&cancelled_request).await?,
+        Progress::Cancelled
+    );
+    let held: i64 = sqlx::query_scalar("SELECT count(*) FROM permits WHERE holder=$1")
+        .bind(cancelled_id)
+        .fetch_one(&db)
+        .await?;
+    assert_eq!(
+        held, 0,
+        "only a confirmed deleted session releases capacity"
+    );
     server.abort();
     sqlx::query("SET search_path TO public")
         .execute(&db)
