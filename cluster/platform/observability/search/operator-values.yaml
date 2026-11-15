@@ -11,7 +11,7 @@ manager:
   watchNamespace:
     - search
 
-# Legacy resources must remain served until their new API counterparts are
-# adopted. Disabling this also prunes the legacy CRDs and their resources.
+# All cluster resources use opensearch.org; stop legacy watches, webhooks and
+# RBAC before Argo prunes the unused opensearch.opster.io CRDs.
 legacyAPI:
-  enabled: true
+  enabled: false
