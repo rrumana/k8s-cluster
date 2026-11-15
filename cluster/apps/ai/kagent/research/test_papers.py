@@ -3,6 +3,7 @@ import json
 import unittest
 import http.client
 import threading
+import concurrent.futures
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 import papers
@@ -18,7 +19,8 @@ def feed(*entries):
 class PaperTools(unittest.TestCase):
     def setUp(self):
         self.clock=patch.object(papers,'now',return_value=NOW);self.clock.start()
-        papers._CACHE.clear();papers._CACHE_BYTES=0;papers._LAST.clear()
+        papers._CACHE.clear();papers._CACHE_BYTES=0;papers._LAST.clear();papers._COOLDOWNS.clear();papers._FAILURES.clear();papers._COOLDOWN_CODES.clear();papers._COOLDOWN_ENGINES.clear()
+        public_fetch._NEGATIVE.clear()
     def tearDown(self):self.clock.stop()
     def test_six_calendar_months_and_leap_day(self):
         self.assertEqual(papers.recent_window(),(datetime.date(2026,5,10),datetime.date(2026,11,10)))
@@ -76,15 +78,155 @@ class PaperTools(unittest.TestCase):
             connection.return_value.getresponse.return_value=Response();r=server.search('recent papers')
         self.assertEqual(r['status'],'partial');self.assertEqual(len(r['results']),1)
 
+    def test_unavailable_search_is_retryable_and_does_not_become_empty(self):
+        class Response:
+            status = 200
+            def read(self, _): return json.dumps({'results':[], 'unresponsive_engines':[['brave','rate limited'],['google','blocked']]}).encode()
+        with patch.object(server.http.client, 'HTTPConnection') as connection, patch.object(papers.random, 'uniform', return_value=0):
+            connection.return_value.getresponse.return_value = Response()
+            with self.assertRaises(public_fetch.FetchError) as first: server.search('rare subject')
+            with self.assertRaises(public_fetch.FetchError) as second: server.search('another query')
+            self.assertEqual(connection.call_count, 1)
+            for error in (first.exception, second.exception):
+                self.assertEqual(error.code, 'SEARCH_UNAVAILABLE')
+                self.assertGreater(error.retry_after, 0)
+                self.assertEqual(error.detail()['unavailable_engines'], [{'name':'brave','reason':'rate limited'},{'name':'google','reason':'blocked'}])
+                self.assertIn('do not guess URLs',error.detail()['advice'])
+                self.assertGreaterEqual(error.retry_after,30)
+    def test_search_backoff_grows_and_retains_bounded_reasons(self):
+        clock=[100.0]
+        class Response:
+            status=200
+            def read(self,_): return json.dumps({'results':[], 'unresponsive_engines':[['brave','CAPTCHA '+('x'*500)]]}).encode()
+        with patch.object(papers.time,'monotonic',side_effect=lambda:clock[0]), patch.object(papers.time,'sleep'), patch.object(papers.random,'uniform',return_value=0), patch.object(server.http.client,'HTTPConnection') as conn:
+            conn.return_value.getresponse.return_value=Response()
+            for expected in (30,60,120,240,480,900):
+                with self.assertRaises(public_fetch.FetchError) as first: server.search('test query')
+                self.assertEqual(first.exception.retry_after,expected)
+                self.assertEqual(len(first.exception.detail()['unavailable_engines'][0]['reason']),160)
+                with self.assertRaises(public_fetch.FetchError) as again: server.search('different query')
+                self.assertGreaterEqual(again.exception.retry_after,expected)
+                self.assertEqual(again.exception.detail()['unavailable_engines'],first.exception.detail()['unavailable_engines'])
+                clock[0]+=expected+1
+            self.assertEqual(conn.call_count,6)
+    def test_retry_after_parsing_handles_dates_and_large_values(self):
+        parse=public_fetch.retry_after_seconds
+        self.assertEqual(parse('9'*10000),2**31-1)
+        self.assertEqual(parse('0'*10000+'42'),42)
+        self.assertEqual(parse('86400'),86400)
+        future=datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=3)
+        self.assertGreater(parse(future.strftime('%a, %d %b %Y %H:%M:%S GMT')),10790)
+        self.assertEqual(parse('0'),0)
+        self.assertEqual(parse('Wed, 21 Oct 2015 07:28:00 GMT'),0)
+        for invalid in ('not a date', '', None, 'Wed, 99 Oct 2015 07:28:00 GMT', 'Wed, 21 Oct 2015 07:28:00'):
+            with self.subTest(invalid=invalid): self.assertIsNone(parse(invalid))
+    def test_retry_after_and_successful_page_cache_survive_search_outage(self):
+        class Response:
+            status = 429
+            def getheader(self, key, default=''): return '47' if key == 'Retry-After' else default
+        papers.cached(('page','https://cached.example/page'),300,'web',lambda:{'text':'previously cached'})
+        with patch.object(server.http.client, 'HTTPConnection') as conn, patch.object(papers.random,'uniform',return_value=0):
+            conn.return_value.getresponse.return_value=Response()
+            with self.assertRaises(public_fetch.FetchError) as first: server.search('query terms')
+            self.assertGreaterEqual(first.exception.retry_after,47)
+            with self.assertRaises(public_fetch.FetchError) as second: server.search('other terms')
+            self.assertGreaterEqual(second.exception.retry_after,46)
+            value=papers.cached(('page','https://example.com/path'),300,'web',lambda:{'text':'usable'})
+            self.assertEqual(value['text'],'usable')
+            self.assertEqual(papers.cached(('page','https://cached.example/page'),300,'web',lambda:self.fail('cache missed'))['text'],'previously cached')
+    def test_search_honors_day_long_server_retry_after(self):
+        class Response:
+            status=429
+            def getheader(self,key,default=''):return '86400' if key=='Retry-After' else default
+        with patch.object(server.http.client,'HTTPConnection') as conn, patch.object(papers.random,'uniform',return_value=0):
+            conn.return_value.getresponse.return_value=Response()
+            with self.assertRaises(public_fetch.FetchError) as first: server.search('long cooldown')
+            with self.assertRaises(public_fetch.FetchError) as second: server.search('another query')
+            self.assertEqual(first.exception.retry_after,86400)
+            self.assertGreaterEqual(second.exception.retry_after,86399)
+            self.assertEqual(conn.call_count,1)
+    def test_partial_result_remains_cached_for_full_lifetime(self):
+        clock=[100.0]
+        with patch.object(papers.time,'monotonic',side_effect=lambda:clock[0]), patch.object(papers.time,'sleep'):
+            make=unittest.mock.Mock(return_value={'status':'partial','results':[{'source_url':'https://example.com'}]})
+            self.assertEqual(papers.cached(('web','subject',5),300,'search',make)['status'],'partial')
+            clock[0]+=299; papers.cached(('web','subject',5),300,'search',make)
+            self.assertEqual(make.call_count,1)
+            clock[0]+=2; papers.cached(('web','subject',5),300,'search',make)
+            self.assertEqual(make.call_count,2)
+    def test_duplicate_concurrent_search_is_coalesced(self):
+        started=threading.Event();release=threading.Event();calls=[]
+        def fetch():
+            calls.append(1);started.set();release.wait(1);return {'status':'ok','results':[]}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            first=pool.submit(papers.cached,('web','same',5),300,'search',fetch)
+            self.assertTrue(started.wait(1))
+            second=pool.submit(papers.cached,('web','same',5),300,'search',fetch)
+            release.set(); self.assertEqual(first.result(),second.result())
+        self.assertEqual(len(calls),1)
+
+    def test_distinct_host_page_fetches_do_not_share_one_gate(self):
+        hosts = [f'example{i}.org' for i in range(100)]
+        first = hosts[0]
+        first_stripe = papers.hashlib.sha256(first.encode()).digest()[0] % 16
+        second = next(h for h in hosts[1:] if papers.hashlib.sha256(h.encode()).digest()[0] % 16 != first_stripe)
+        started=threading.Event();release=threading.Event()
+        def slow():
+            started.set();release.wait(2);return 'first'
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            pending=pool.submit(papers.cached,('document','https://'+first+'/'),300,'web',slow)
+            self.assertTrue(started.wait(1))
+            other=pool.submit(papers.cached,('document','https://'+second+'/'),300,'web',lambda:'second')
+            try: self.assertEqual(other.result(timeout=0.5),'second')
+            finally: release.set()
+            self.assertEqual(pending.result(),'first')
+
 class FetchDiagnostics(unittest.TestCase):
+    def setUp(self): public_fetch._NEGATIVE.clear()
     def test_distinct_failure_codes(self):
         for status,expected in [(404,'NOT_FOUND'),(429,'RATE_LIMITED'),(403,'ACCESS_DENIED')]:
+            public_fetch._NEGATIVE.clear()
             class Response:
                 def getheader(self,key,default=''):return '12' if key=='Retry-After'else default
             r=Response();r.status=status
             with patch.object(public_fetch,'resolve_public',return_value='8.8.8.8'),patch.object(public_fetch.PinnedHTTP,'request'),patch.object(public_fetch.PinnedHTTP,'getresponse',return_value=r):
                 with self.assertRaises(public_fetch.FetchError) as e:public_fetch.fetch('https://example.com')
                 self.assertEqual(e.exception.code,expected)
+    def test_missing_page_is_cached_only_for_exact_url(self):
+        class Response:
+            status=404
+            def getheader(self,key,default=''): return default
+        with patch.object(public_fetch,'resolve_public',return_value='8.8.8.8'), patch.object(public_fetch.PinnedHTTP,'request') as send, patch.object(public_fetch.PinnedHTTP,'getresponse',return_value=Response()), patch.object(public_fetch.random,'uniform',return_value=0):
+            for _ in range(2):
+                with self.assertRaises(public_fetch.FetchError) as error: public_fetch.fetch('https://example.com/missing')
+                self.assertEqual(error.exception.code,'NOT_FOUND')
+                self.assertIn('do not guess',error.exception.detail()['advice'])
+                self.assertGreater(error.exception.retry_after,0)
+            self.assertEqual(send.call_count,1)
+            with self.assertRaises(public_fetch.FetchError): public_fetch.fetch('https://example.com/other')
+            self.assertEqual(send.call_count,2)
+    def test_rate_limit_is_bounded_to_origin_and_honors_retry_after(self):
+        class Response:
+            status=429
+            def getheader(self,key,default=''): return '86400' if key == 'Retry-After' else default
+        with patch.object(public_fetch,'resolve_public',return_value='8.8.8.8'), patch.object(public_fetch.PinnedHTTP,'request') as send, patch.object(public_fetch.PinnedHTTP,'getresponse',return_value=Response()), patch.object(public_fetch.random,'uniform',return_value=0):
+            with self.assertRaises(public_fetch.FetchError) as first: public_fetch.fetch('https://example.com/a')
+            with self.assertRaises(public_fetch.FetchError) as second: public_fetch.fetch('https://example.com/b')
+            self.assertEqual(first.exception.retry_after,86400); self.assertGreaterEqual(second.exception.retry_after,86399)
+            self.assertEqual(send.call_count,1)
+            with self.assertRaises(public_fetch.FetchError): public_fetch.fetch('https://another.example/b')
+            self.assertEqual(send.call_count,2)
+    def test_network_failure_is_bounded_and_expires(self):
+        clock=[100.0]
+        with patch.object(public_fetch.time,'monotonic',side_effect=lambda:clock[0]), patch.object(public_fetch.random,'uniform',return_value=0), patch.object(public_fetch,'resolve_public',side_effect=OSError('dns failed')) as lookup:
+            with self.assertRaises(public_fetch.FetchError) as first: public_fetch.fetch('https://example.com/a')
+            with self.assertRaises(public_fetch.FetchError) as second: public_fetch.fetch('https://example.com/b')
+            self.assertEqual(first.exception.code,'NETWORK_ERROR')
+            self.assertEqual(second.exception.code,'NETWORK_ERROR')
+            self.assertEqual(lookup.call_count,1)
+            clock[0]+=11
+            with self.assertRaises(public_fetch.FetchError): public_fetch.fetch('https://example.com/a')
+            self.assertEqual(lookup.call_count,2)
     def test_body_limit_has_distinct_error(self):
         class Response:
             status=200

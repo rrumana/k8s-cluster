@@ -1,10 +1,13 @@
 """Credential-free public IPv4 fetches with pinned DNS, redirects and size/time bounds."""
 import http.client
+import random
+from collections import OrderedDict
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 import ipaddress
 import json
+import math
 import socket
 import ssl
 import threading
@@ -13,6 +16,7 @@ from urllib.parse import quote, urlencode, urljoin, urlsplit, urlunsplit
 
 MAX_BYTES = 1024 * 1024
 MAX_TEXT = 24000
+MAX_RETRY_AFTER = 2**31 - 1
 USER_AGENT = "HomelabKagentResearch/1.0 (read-only; https://agents.rcrumana.xyz)"
 DENIED_SUFFIXES = ("rcrumana.xyz", "lab.home", "localhost", "local", "internal", "svc", "cluster.local")
 
@@ -24,8 +28,70 @@ class FetchError(ValueError):
         self.code, self.retryable, self.retry_after = code, retryable, retry_after
 
     def detail(self):
-        return {"code": self.code, "message": str(self), "retryable": self.retryable,
-                "retry_after_seconds": self.retry_after}
+        detail = {"code": self.code, "message": str(self), "retryable": self.retryable,
+                  "retry_after_seconds": self.retry_after}
+        if self.code == 'SEARCH_UNAVAILABLE':
+            detail['advice'] = 'Do not rephrase and retry before the retry interval. Use already available evidence, report the coverage gap, and do not guess URLs.'
+        if self.code in ('NOT_FOUND', 'ACCESS_DENIED', 'AUTH_REQUIRED'):
+            detail['advice'] = 'Use another observed source URL or report the coverage gap; do not guess paths or URLs.'
+        if hasattr(self, 'unavailable_engines'):
+            detail['unavailable_engines'] = self.unavailable_engines
+        return detail
+
+
+def retry_after_seconds(value):
+    """Parse HTTP retry guidance without unbounded integer conversion or date errors."""
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if value.isascii() and value.isdigit():
+        digits = value.lstrip('0') or '0'
+        if len(digits) > 10:
+            return MAX_RETRY_AFTER
+        return min(int(digits), MAX_RETRY_AFTER)
+    try:
+        when = parsedate_to_datetime(value)
+        if when.tzinfo is None:
+            return None
+        return max(0, min(MAX_RETRY_AFTER, math.ceil((when-datetime.now(timezone.utc)).total_seconds())))
+    except (ValueError, TypeError, OverflowError, IndexError):
+        return None
+
+
+# Bounded, process-local negative cache. Never cache credentials or source text.
+_NEGATIVE = OrderedDict()
+_NEGATIVE_LOCK = threading.Lock()
+_NEGATIVE_LIMIT = 512
+
+def _negative_check(url, origin):
+    with _NEGATIVE_LOCK:
+        current = time.monotonic()
+        for key in (("url", url), ("origin", origin)):
+            entry = _NEGATIVE.get(key)
+            if entry is None:
+                continue
+            expiry, code, message, retryable = entry
+            if expiry <= current:
+                del _NEGATIVE[key]
+                continue
+            _NEGATIVE.move_to_end(key)
+            raise FetchError(code, message, retryable, math.ceil(expiry-current))
+
+def _negative_record(url, origin, error):
+    if error.code not in ("NOT_FOUND", "ACCESS_DENIED", "AUTH_REQUIRED", "RATE_LIMITED", "UPSTREAM_HTTP_ERROR", "NETWORK_ERROR", "TIMEOUT"):
+        return
+    if error.code == "UPSTREAM_HTTP_ERROR" and not error.retryable:
+        return
+    # 404/403 apply only to the exact URL; rate limits apply to the origin.
+    key = ("origin", origin) if error.code in ("RATE_LIMITED", "NETWORK_ERROR", "TIMEOUT") else ("url", url)
+    default = 120 if error.code == "NOT_FOUND" else 60 if error.code in ("ACCESS_DENIED", "AUTH_REQUIRED", "RATE_LIMITED") else 10
+    delay = min(MAX_RETRY_AFTER, max(1, error.retry_after if error.retry_after is not None else default) + random.uniform(0, 1))
+    error.retry_after = math.ceil(delay)
+    with _NEGATIVE_LOCK:
+        _NEGATIVE[key] = (time.monotonic() + delay, error.code, str(error), error.retryable)
+        _NEGATIVE.move_to_end(key)
+        while len(_NEGATIVE) > _NEGATIVE_LIMIT:
+            _NEGATIVE.popitem(last=False)
 
 
 def validate_url(url):
@@ -85,7 +151,14 @@ def fetch(url, *, max_bytes=MAX_BYTES, accepted_types=None, binary=False):
     deadline = time.monotonic() + 20
     for _ in range(4):
         p, host, port = validate_url(url)
-        ip = resolve_public(host, port)
+        origin = (p.scheme, host, port)
+        _negative_check(url, origin)
+        try:
+            ip = resolve_public(host, port)
+        except OSError:
+            error = FetchError("NETWORK_ERROR", "Public source connection or DNS lookup failed", True)
+            _negative_record(url, origin, error)
+            raise error from None
         if time.monotonic() >= deadline:
             raise ValueError("Public fetch exceeded its time budget")
         conn = PinnedHTTP(host, port, ip, p.scheme == "https")
@@ -103,16 +176,11 @@ def fetch(url, *, max_bytes=MAX_BYTES, accepted_types=None, binary=False):
                 url = urljoin(url, location)
                 continue
             if r.status != 200:
-                retry_after = r.getheader("Retry-After", "")
-                if retry_after.isdigit():
-                    retry_after = min(int(retry_after), 3600)
-                else:
-                    try:
-                        retry_after = max(0, min(3600, int((parsedate_to_datetime(retry_after)-datetime.now(timezone.utc)).total_seconds())))
-                    except (ValueError,TypeError,OverflowError):
-                        retry_after = None
+                retry_after = retry_after_seconds(r.getheader("Retry-After", ""))
                 code = {404: "NOT_FOUND", 429: "RATE_LIMITED", 401: "AUTH_REQUIRED", 403: "ACCESS_DENIED"}.get(r.status, "UPSTREAM_HTTP_ERROR")
-                raise FetchError(code, "Public source returned HTTP " + str(r.status), r.status == 429 or r.status >= 500, retry_after)
+                error = FetchError(code, "Public source returned HTTP " + str(r.status), r.status == 429 or r.status >= 500, retry_after)
+                _negative_record(url, origin, error)
+                raise error
             content_type = r.getheader("Content-Type", "").split(";", 1)[0].strip().lower()
             if content_type not in (accepted_types or ("text/html", "text/plain", "application/json", "application/xhtml+xml")):
                 raise FetchError("UNSUPPORTED_CONTENT", "This source format is unsupported; no content was read")
@@ -128,7 +196,13 @@ def fetch(url, *, max_bytes=MAX_BYTES, accepted_types=None, binary=False):
                 if size > max_bytes:
                     raise FetchError("BODY_TOO_LARGE", "Public source exceeded its " + str(max_bytes) + " byte read limit; use a provider API or a paper-specific reader")
                 chunks.append(data)
-            raise FetchError("TIMEOUT", "Public fetch exceeded its time budget", True)
+            error = FetchError("TIMEOUT", "Public fetch exceeded its time budget", True)
+            _negative_record(url, origin, error)
+            raise error
+        except (OSError, http.client.HTTPException):
+            error = FetchError("NETWORK_ERROR", "Public source connection or DNS lookup failed", True)
+            _negative_record(url, origin, error)
+            raise error from None
         finally:
             timer.cancel()
             conn.abort()

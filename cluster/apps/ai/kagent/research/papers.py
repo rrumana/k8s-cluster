@@ -1,27 +1,31 @@
 """Public scholarly metadata and bounded full-text excerpts, independent of the LLM."""
 import calendar
 from collections import OrderedDict
+from contextlib import contextmanager
 from datetime import date, datetime, timezone, time as daytime
 import hashlib
 import json
+import math
 import random
 import re
 import threading
 import time
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 import xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
-from public_fetch import fetch, Text, FetchError
+from public_fetch import fetch, Text, FetchError, MAX_RETRY_AFTER
 
 ATOM = '{http://www.w3.org/2005/Atom}'
 PAPER_ID = re.compile(r'(?:\d{4}\.\d{4,5}|[a-z][a-z.\-]*/\d{7})(?:v[1-9]\d{0,2})?\Z')
 _CACHE = OrderedDict()
 _LOCK = threading.Lock()
-_GATES = {'arxiv': threading.Lock(), 'huggingface': threading.Lock(), 'web': threading.Lock()}
+_GATES = {'arxiv': threading.Lock(), 'huggingface': threading.Lock(), 'web': threading.Lock(), 'search': threading.Lock()}
+_GATES.update({f'web:{i}': threading.Lock() for i in range(16)})
 _LAST = {}
 _COOLDOWNS = {}
 _FAILURES = {}
 _COOLDOWN_CODES = {}
+_COOLDOWN_ENGINES = {}
 _CACHE_BYTES = 0
 CACHE_BYTES = 16 * 1024 * 1024
 CACHE_ENTRIES = 48
@@ -52,24 +56,44 @@ def context(topic_kind="general"):
     return result
 
 
+@contextmanager
+def _admit(provider):
+    gate = _GATES[provider]
+    if not gate.acquire(timeout=2):
+        raise FetchError('SERVICE_BUSY', 'This source is busy; resume after the retry interval', True, 2)
+    try:
+        yield
+    finally:
+        gate.release()
+
 def cached(key, ttl, provider, factory):
     global _CACHE_BYTES
+    page = provider == 'web' and isinstance(key, tuple) and len(key) > 1 and key[0] in ('document', 'page')
+    if page:
+        host = urlsplit(key[1]).hostname or ''
+        stripe = hashlib.sha256(host.lower().encode()).digest()[0] % 16
+        provider = f'web:{stripe}'
+    def fresh(item):
+        return time.monotonic() - item[0] < ttl
     with _LOCK:
         item = _CACHE.get(key)
-        if item and time.monotonic() - item[0] < ttl:
+        if item and fresh(item):
             _CACHE.move_to_end(key)
             return item[1]
     # Serialize each provider, including concurrent duplicate requests. Recheck
     # after admission so the duplicate uses the first response instead of retrying.
-    with _GATES[provider]:
-        remaining = _COOLDOWNS.get(provider, 0) - time.monotonic()
-        if remaining > 0:
-            raise FetchError(_COOLDOWN_CODES.get(provider,'RATE_LIMITED'), 'Source is in retry backoff; use another source or resume after the retry interval', True, int(remaining)+1)
+    with _admit(provider):
         with _LOCK:
             item = _CACHE.get(key)
-            if item and time.monotonic() - item[0] < ttl:
+            if item and fresh(item):
                 _CACHE.move_to_end(key)
                 return item[1]
+        remaining = _COOLDOWNS.get(provider, 0) - time.monotonic()
+        if remaining > 0:
+            error = FetchError(_COOLDOWN_CODES.get(provider,'RATE_LIMITED'), 'Source is in retry backoff; use another source or resume after the retry interval', True, math.ceil(remaining))
+            if provider in _COOLDOWN_ENGINES:
+                error.unavailable_engines = _COOLDOWN_ENGINES[provider]
+            raise error
         interval = 3 if provider == 'arxiv' else 1
         pause = max(0, _LAST.get(provider, 0) + interval - time.monotonic())
         if pause:
@@ -77,12 +101,22 @@ def cached(key, ttl, provider, factory):
         try:
             value = factory()
             _FAILURES.pop(provider,None)
+            _COOLDOWN_ENGINES.pop(provider,None)
         except FetchError as error:
-            if error.retryable:
+            if error.retryable and not page:
                 failures=min(_FAILURES.get(provider,0)+1,6);_FAILURES[provider]=failures
-                pause=error.retry_after if error.retry_after is not None else 30 if error.code=='RATE_LIMITED' else min(60,2**failures)+random.uniform(0,1)
+                if error.code == 'SEARCH_UNAVAILABLE':
+                    base = max(min(900, 30 * 2 ** (failures - 1)), error.retry_after or 0)
+                else:
+                    base=error.retry_after if error.retry_after is not None else 30 if error.code=='RATE_LIMITED' else min(60,2**failures)
+                pause=min(MAX_RETRY_AFTER, max(1, base) + random.uniform(0,1))
+                error.retry_after=math.ceil(pause)
                 _COOLDOWNS[provider] = time.monotonic() + pause
                 _COOLDOWN_CODES[provider]=error.code
+                if hasattr(error, 'unavailable_engines'):
+                    _COOLDOWN_ENGINES[provider] = error.unavailable_engines
+                else:
+                    _COOLDOWN_ENGINES.pop(provider, None)
             raise
         finally:
             _LAST[provider] = time.monotonic()

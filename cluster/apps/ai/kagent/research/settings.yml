@@ -1,6 +1,7 @@
 use_default_settings:
   engines:
-    keep_only: [brave, duckduckgo, wikipedia]
+    # Keep blocked providers out of the pool until separately requalified.
+    keep_only: [bing, mwmbl, wikipedia]
 general:
   debug: false
   enable_metrics: false
@@ -8,6 +9,18 @@ search:
   formats: [json]
   default_lang: en
   safe_search: 1
+  autocomplete: ''
+  ban_time_on_fail: 30
+  max_ban_time_on_fail: 300
+  suspended_times:
+    SearxEngineAccessDenied: 86400
+    SearxEngineCaptcha: 86400
+    SearxEngineTooManyRequests: 3600
+engines:
+  - name: bing
+    disabled: false
+  - name: mwmbl
+    disabled: false
 server:
   bind_address: 0.0.0.0
   port: 8080
@@ -18,4 +31,5 @@ outgoing:
   request_timeout: 6.0
   max_request_timeout: 10.0
   pool_connections: 20
-  pool_maxsize: 5
+  retries: 0
+  enable_http2: true

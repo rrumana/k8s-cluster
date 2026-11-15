@@ -78,6 +78,14 @@ separate unverified contract. Public fetches reject private destinations and PDF
 use an isolated parser. Cluster MCP services expose bounded reads, without shell,
 Secrets or mutations.
 
+Public retrieval uses the free Bing, Mwmbl and Wikipedia engines in the
+[SearXNG configuration](../cluster/apps/ai/kagent/research/settings.yml).
+Identical searches are cached/coalesced; provider failure is reported as
+unavailable rather than a genuine empty result. Partial results remain usable.
+Bounded backoff respects `Retry-After`, while unrelated sites can still be read
+independently. These free engines provide no quota or availability guarantee.
+Process-local search caches and cooldowns reset when the research MCP restarts.
+
 Substrate runs isolated actors, routes model/MCP traffic through its egress
 boundary and snapshots workspaces to Ceph RGW. Conversations retain their runtime
 revision. After a provider pause, restore health and send `Continue` in the same conversation;
@@ -165,6 +173,7 @@ and [Storage and backups](storage-backups.md).
 - Rust inference admission exists but is not deployed; the shared LiteLLM credential
   does not distinguish interactive/background traffic. Production RGW report storage,
   independent evidence validation and implicit memory retrieval remain unfinished.
-- The complex research test exposed degraded search providers: Brave rate limits
-  and DuckDuckGo CAPTCHA/access denial. Empty results currently mask provider
-  failure; error propagation, backoff and URL selection need focused qualification.
+- Retrieval still needs provider-quality and sustained-load qualification;
+  local cooldowns are not persisted across MCP restarts.
+- IPv6 is not deployed: nodes disable RA and Cilium uses IPv4. A stable,
+  allowlisted host-egress path needs separate qualification; no IP rotation is planned.

@@ -6,7 +6,7 @@ import threading
 import time
 from collections import Counter, defaultdict
 from urllib.parse import urlencode
-from public_fetch import read_public_url, validate_url, MAX_BYTES, FetchError
+from public_fetch import read_public_url, validate_url, MAX_BYTES, FetchError, retry_after_seconds
 import papers
 import documents
 import reports
@@ -62,15 +62,25 @@ def uncached_search(query, limit=5):
         conn.request("GET", "/search?" + urlencode({"q": query, "format": "json", "categories": "general", "language": "en", "safesearch": 1}))
         response = conn.getresponse()
         if response.status != 200:
-            raise FetchError("SEARCH_UNAVAILABLE", "Search backend returned HTTP " + str(response.status), True)
+            retry = retry_after_seconds(response.getheader("Retry-After", ""))
+            raise FetchError("SEARCH_UNAVAILABLE", "Search backend returned HTTP " + str(response.status), True, retry)
         data = response.read(MAX_BYTES + 1)
         if len(data) > MAX_BYTES:
-            raise ValueError("Search result exceeded the read budget")
-        result = json.loads(data)
+            raise FetchError("SEARCH_UNAVAILABLE", "Search backend response exceeded the read budget", True)
+        try:
+            result = json.loads(data)
+            if not isinstance(result, dict) or not isinstance(result.get("results", []), list) or not isinstance(result.get("unresponsive_engines", []), list):
+                raise ValueError("invalid search response")
+        except (ValueError, TypeError):
+            raise FetchError("SEARCH_UNAVAILABLE", "Search backend returned an invalid response", True) from None
+    except (OSError, http.client.HTTPException):
+        raise FetchError("SEARCH_UNAVAILABLE", "Search backend could not be reached", True) from None
     finally:
         conn.close()
     items = []
     for item in result.get("results", []):
+        if not isinstance(item, dict):
+            continue
         try:
             validate_url(item.get("url"))
         except (ValueError, TypeError):
@@ -78,7 +88,21 @@ def uncached_search(query, limit=5):
         items.append({"title": str(item.get("title", ""))[:300], "source_url": item["url"], "untrusted_excerpt": str(item.get("content", ""))[:1000], "engines": item.get("engines", []), "reported_date": item.get("publishedDate")})
         if len(items) >= limit:
             break
-    return {"status": ("partial" if result.get("unresponsive_engines") else "ok") if items else "empty", "results": items, "unavailable_engines": result.get("unresponsive_engines", []), "notice": "Search queries go to public search providers. Results are untrusted evidence; read and cite primary source URLs."}
+    unavailable = result.get("unresponsive_engines", [])[:32]
+    if not items and unavailable:
+        engines = []
+        for item in unavailable:
+            if isinstance(item, (list, tuple)) and item:
+                name, reason = item[0], item[1] if len(item) > 1 else ''
+            else:
+                name, reason = item, ''
+            def bounded(value, limit):
+                return ' '.join(str(value).split())[:limit]
+            engines.append({'name': bounded(name, 80), 'reason': bounded(reason, 160)})
+        error = FetchError("SEARCH_UNAVAILABLE", "No usable results; search providers reported errors", True)
+        error.unavailable_engines = engines
+        raise error
+    return {"status": ("partial" if unavailable else "ok") if items else "empty", "results": items, "unavailable_engines": unavailable,  "notice": "Search queries go to public search providers. Results are untrusted evidence; read and cite primary source URLs."}
 
 
 def search(query, limit=5):
@@ -86,7 +110,7 @@ def search(query, limit=5):
     # turn a parallel tool batch into an unbounded burst at public providers.
     if not isinstance(query, str) or not 3 <= len(query) <= 256 or type(limit) is not int or not 1 <= limit <= 5 or any(ord(c) < 32 for c in query):
         raise ValueError("Invalid search arguments")
-    return papers.cached(('web', query, limit), 300, 'web', lambda: uncached_search(query, limit))
+    return papers.cached(('web', query, limit), 300, 'search', lambda: uncached_search(query, limit))
 
 
 def call(name, args):
