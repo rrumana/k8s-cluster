@@ -266,9 +266,11 @@ and [Storage and backups](storage-backups.md).
 ## Temporary work notes — not operational documentation
 
 - Incremental execution requires a coordinated API/service, workflow and bounded
-  runtime release. Complete service integration before deployment; live benchmark
-  qualification follows its operator go-ahead. Local tests do not establish quality
-  or throughput.
+  runtime release. The coordinated release is deployed; housing benchmark
+  qualification is in progress. Its first attempt stopped at the planning limit
+  before investigation. The saved artifact passes the narrow format-normalization
+  regression; the matching release is being validated. No housing-answer quality
+  or retrieval-throughput improvement has been established yet.
 - Free search engines have no availability guarantee. IPv6 remains separate work:
   Eva router advertisements are disabled and search Pods use IPv4. Qualify a stable
   restricted egress path before considering dual stack; no IP rotation is planned.
