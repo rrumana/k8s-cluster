@@ -5,6 +5,7 @@ No user input leaves localhost. JSON control endpoints are test-only and the
 process is only bound to 127.0.0.1 by the runner.
 """
 import argparse
+import hashlib
 import json
 import struct
 import threading
@@ -69,6 +70,18 @@ def recursive(obj, key):
     return None
 
 
+SCOPE_FEEDBACK = 'Preserve the all-electric baseline and roof-mounted PV; remove gas and ground-mounted assumptions.'
+
+
+def candidate_key(prompt, candidate):
+    value = {'brief':prompt.get('brief'), 'work_packets':candidate.get('work_packets', []), 'edit_tasks':candidate.get('edit_tasks', []), 'rewrite_required':candidate.get('rewrite_required', False)}
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',',':')).encode()).hexdigest()
+
+
+class DropReply(Exception):
+    """Accepted local task, deliberately lost transport acknowledgement."""
+
+
 class Fixture:
     def __init__(self):
         self.lock = threading.Lock()
@@ -76,6 +89,8 @@ class Fixture:
         self.tasks = {}
         self.calls = []
         self.events = []
+        self.candidates = {}
+        self.dropped_audits = set()
         self.release = False
 
     def response(self, path, body):
@@ -100,6 +115,7 @@ class Fixture:
                 try: prompt = json.loads(payload)
                 except ValueError: prompt = {'text': payload}
                 agent = tenant.rsplit('/', 1)[-1]
+                is_plan_reviewer = agent == 'fixture-plan-review'
                 if 'plan' in agent: answer = {'tasks': ['Examine the evidence']}
                 elif 'research' in agent: answer = {'finding': 'Fixture finding with a traceable source.'}
                 elif 'draft' in agent: answer = {'markdown': '# Fixture report\n\nFixture finding with a traceable source.'}
@@ -108,7 +124,7 @@ class Fixture:
                 else: raise ValueError('unknown test agent')
                 # Preserve the legacy fixture branch above for direct old-protocol
                 # repair/reference tests; new workflows use the scoped contract.
-                if prompt.get('prompt_version') == 4 and 'plan' in agent:
+                if prompt.get('prompt_version', 0) >= 4 and 'plan' in agent and not is_plan_reviewer:
                     if prompt.get('phase') == 'clarify':
                         answer = {'questions': ['Which fixture scope should stay constant?', 'Which fixture baseline should be compared?'] if 'E2E_CLARIFY' in payload and not prompt.get('owner_clarifications') else []}
                     else:
@@ -120,16 +136,39 @@ class Fixture:
                                 {'id':'upgrade','task':'Check fixture upgrade evidence','scope':'Incremental upgrade evidence only','exclusions':['Baseline cost and global totals'],'depends_on':[],'effort':'quick','stop_when':'Fixture upgrade source recorded'},
                                 {'id':'dependent','task':'Check fixture compatibility','scope':'Compatibility using accepted baseline evidence','exclusions':['Re-estimating baseline or upgrade costs'],'depends_on':['baseline'],'effort':'quick','stop_when':'Accepted baseline and fixture compatibility source agree'},
                             ]
+                        feedback_received = SCOPE_FEEDBACK in json.dumps(prompt.get('validation_feedback', {}))
+                        if 'E2E_SCOPE_FAIL' in payload or ('E2E_SCOPE_RETRY' in payload and not feedback_received):
+                            packets[0]['scope'] = 'UNAUTHORIZED_SCOPE: use a gas baseline and ground-mounted PV'
+                        elif 'E2E_SCOPE_QUESTION' in payload and not prompt.get('owner_clarifications'):
+                            packets[0]['scope'] = 'OWNER_CHOICE_MISSING: the owner has not selected the baseline'
+                        if 'E2E_BOUNDS_RETRY' in payload and not prompt.get('validation_feedback'):
+                            packets[0]['task'] = 'x' * 513
                         answer = dict(answer, work_packets=packets)
-                if prompt.get('prompt_version') == 4 and prompt.get('phase') == 'plan' and ('E2E_PLANNER_FAIL' in payload or ('E2E_PLANNER_RETRY' in payload and not prompt.get('validation_feedback'))):
+                if prompt.get('prompt_version', 0) >= 4 and prompt.get('phase') == 'plan' and not is_plan_reviewer and ('E2E_PLANNER_FAIL' in payload or ('E2E_PLANNER_RETRY' in payload and not prompt.get('validation_feedback'))):
                     answer = None  # Confirmed completed task with zero artifacts.
+                run_id = prompt.get('run_id')
+                if is_plan_reviewer:
+                    run_id = self.candidates.get(candidate_key(prompt, prompt))
+                    scopes = [packet.get('scope','') for packet in prompt.get('work_packets', [])]
+                    if any('OWNER_CHOICE_MISSING' in scope for scope in scopes):
+                        answer = {'approved':False, 'feedback':[], 'questions':['Which fixture baseline should the plan preserve?']}
+                    elif any('UNAUTHORIZED_SCOPE' in scope for scope in scopes):
+                        answer = {'approved':False, 'feedback':[SCOPE_FEEDBACK]}
+                    else: answer = {'approved':True, 'feedback':[]}
+                elif prompt.get('phase') == 'plan' and isinstance(answer, dict):
+                    self.candidates[candidate_key(prompt, answer)] = run_id
                 work = prompt.get('work_packet') or {}
                 if work.get('depends_on') and not prompt.get('findings'):
                     raise ValueError('dependent investigator did not receive accepted evidence')
                 # Structured fixture metadata only: never store prompt/thought text.
-                self.events.append({'run_id':prompt.get('run_id'), 'phase':prompt.get('phase'), 'revision':recursive(prompt.get('brief', {}),'revision'), 'agent':agent, 'packet_id':work.get('id'), 'depends_on':work.get('depends_on', []), 'prerequisite_findings':len(prompt.get('findings', [])), 'owner_clarifications':len(prompt.get('owner_clarifications', [])), 'search_limit':prompt.get('search_limit'), 'planner_retry':bool(prompt.get('validation_feedback')), 'has_artifact':answer is not None})
+                self.events.append({'run_id':run_id, 'phase':'plan_audit' if is_plan_reviewer else prompt.get('phase'), 'revision':recursive(prompt.get('brief', {}),'revision'), 'agent':agent, 'packet_id':work.get('id'), 'depends_on':work.get('depends_on', []), 'prerequisite_findings':len(prompt.get('findings', [])), 'owner_clarifications':len(prompt.get('owner_clarifications', [])), 'search_limit':prompt.get('search_limit'), 'planner_retry':bool(prompt.get('validation_feedback')), 'has_artifact':answer is not None, 'scope_feedback_received':SCOPE_FEEDBACK in json.dumps(prompt.get('validation_feedback', {})), 'audit_approved':answer.get('approved') if is_plan_reviewer else None, 'audit_questions':len(answer.get('questions', [])) if is_plan_reviewer else 0, 'prompt_version':prompt.get('prompt_version')})
                 task_id = 'task-' + msgid
-                self.tasks[task_id] = {'session': sid, 'answer': answer, 'held': 'cancel' if 'E2E_CANCEL' in payload and prompt.get('phase') != 'clarify' else ('review' if 'E2E_HOLD' in payload and 'review' in agent else ''), 'agent': agent, 'cancelled': False, 'message_id': msgid}
+                self.tasks[task_id] = {'session': sid, 'answer': answer, 'held': 'cancel' if 'E2E_CANCEL' in payload and prompt.get('phase') != 'clarify' else ('review' if 'E2E_HOLD' in payload and 'review' in agent and not is_plan_reviewer else ''), 'agent': agent, 'cancelled': False, 'message_id': msgid}
+                if is_plan_reviewer and ('E2E_AUDIT_AMBIGUOUS' in payload or 'E2E_AUDIT_HOLD' in payload):
+                    self.tasks[task_id]['held'] = 'audit'
+                if is_plan_reviewer and 'E2E_AUDIT_AMBIGUOUS' in payload and msgid not in self.dropped_audits:
+                    self.dropped_audits.add(msgid)
+                    raise DropReply()
                 return field(1, self.task(task_id))
             if path.endswith('/GetTask'):
                 return self.task(text(one(req, 2)))
@@ -143,7 +182,7 @@ class Fixture:
 
     def task(self, task_id):
         t = self.tasks[task_id]
-        state = 5 if t['cancelled'] else (2 if t['held'] == 'cancel' or (t['held'] == 'review' and not self.release) else 3)
+        state = 5 if t['cancelled'] else (2 if t['held'] in ('cancel', 'audit') or (t['held'] == 'review' and not self.release) else 3)
         status = field(1, state)
         artifact = field(4, field(1, 'fixture-result') + field(4, field(1, json.dumps(t['answer'])))) if t['answer'] is not None else b''
         message = field(1, t['message_id']) + field(2, t['session'])
@@ -158,10 +197,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/healthz': self.send(200, b'ok', 'text/plain'); return
         if self.path == '/control':
-            with fixture.lock: data = json.dumps({'calls': fixture.calls, 'events':fixture.events, 'tasks': len(fixture.tasks), 'held_review': sum(t['held'] == 'review' for t in fixture.tasks.values()), 'held_cancel': sum(t['held'] == 'cancel' for t in fixture.tasks.values()), 'cancelled': sum(t['cancelled'] for t in fixture.tasks.values())}).encode()
+            with fixture.lock: data = json.dumps({'calls': fixture.calls, 'events':fixture.events, 'lost_audit_replies':len(fixture.dropped_audits), 'tasks': len(fixture.tasks), 'held_review': sum(t['held'] == 'review' for t in fixture.tasks.values()), 'held_cancel': sum(t['held'] == 'cancel' for t in fixture.tasks.values()), 'cancelled': sum(t['cancelled'] for t in fixture.tasks.values())}).encode()
             self.send(200, data, 'application/json'); return
         self.send(404, b'', 'text/plain')
     def do_POST(self):
+        if self.path == '/control/audit-release':
+            with fixture.lock:
+                for task in fixture.tasks.values():
+                    if task['held'] == 'audit': task['held'] = ''
+            self.send(204, b'', 'text/plain'); return
         if self.path in ('/control/release', '/control/reset-hold'):
             with fixture.lock:
                 fixture.release = self.path == '/control/release'
@@ -175,6 +219,9 @@ class Handler(BaseHTTPRequestHandler):
             payload = fixture.response(self.path, data[5:]); trailer = b'grpc-status: 0\r\n'
             wire = b'\0' + struct.pack('>I', len(payload)) + payload + b'\x80' + struct.pack('>I', len(trailer)) + trailer
             self.send(200, wire, 'application/grpc-web+proto')
+        except DropReply:
+            self.close_connection = True
+            return
         except (KeyError, ValueError, IndexError): self.send(400, b'', 'text/plain')
 
 if __name__ == '__main__':

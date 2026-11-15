@@ -10,6 +10,8 @@ def load(name,path):
     spec=importlib.util.spec_from_file_location(name,path);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
 stack_module=load('stack',repo/'scripts/ai/agent-platform/dev/stack.py')
 checks=load('checks',repo/'apps/agent-platform/tests/e2e_local.py')
+fixture_cache = Path.home() / '.cache/agent-platform/tmp'
+fixture_cache.mkdir(parents=True, exist_ok=True)
 original=(repo/'scripts/ai/agent-platform/dev/mock_kagent.py').read_text()
 old='''                if 'plan' in agent: answer = {'tasks': ['Examine the evidence']}
                 elif 'research' in agent: answer = {'finding': 'Fixture finding with a traceable source.'}
@@ -29,7 +31,7 @@ new='''                if 'plan' in agent:
                     approved = prompt.get('cycle') != 1
                     answer = {'approved':approved,'draft_id':recursive(prompt,'draft_id'),'draft_digest':recursive(prompt,'draft_digest'),'feedback':[] if approved else ['Revise the finding and heading.']}'''
 if old not in original:raise RuntimeError('mock Kagent fixture contract changed')
-with tempfile.TemporaryDirectory(prefix='agent-refinement-fixture-',dir=Path.home()/'.cache/agent-platform/tmp') as temporary:
+with tempfile.TemporaryDirectory(prefix='agent-refinement-fixture-',dir=fixture_cache) as temporary:
     fixture=Path(temporary);(fixture/'mock_kagent.py').write_text(original.replace(old,new));stack_module.HERE=fixture
     stack=stack_module.Stack();stack.env.update({'TEST_MODE':'false','RESEARCH_ALLOW_UNVERIFIED_REPORTS':'true','KAGENT_EDIT_AGENT':'fixture-edit'})
     success=False

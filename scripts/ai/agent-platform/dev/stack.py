@@ -70,6 +70,7 @@ class Stack:
             'KAGENT_TOKEN_PATH': str(self.work / 'kagent-token'),
             'KAGENT_AGENT_NAMESPACE': 'agents',
             'KAGENT_PLAN_AGENT': 'fixture-plan',
+            'KAGENT_PLAN_REVIEW_AGENT': 'fixture-plan-review',
             'KAGENT_RESEARCH_AGENT': 'fixture-research',
             'KAGENT_SCOPED_RESEARCH_AGENT': 'fixture-scoped-research',
             'RETRIEVAL_JWT_ISSUER': f'https://127.0.0.1:{self.ports["oidc"]}',
@@ -80,6 +81,7 @@ class Stack:
             'KAGENT_REVIEW_AGENT': 'fixture-review',
             'TEST_MODE': 'true',
             'RESEARCH_TEST_MODE': 'true',
+            'PROACTIVE_TEST_MODE': 'true',
         })
         self.api = f'http://127.0.0.1:{self.ports["api"]}'
         self.mock = f'http://127.0.0.1:{self.ports["kagent"]}'
@@ -178,7 +180,7 @@ class Stack:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--case', choices=['all','planner-retry'], default='all', help='Run the full suite or only bounded planner recovery')
+    parser.add_argument('--case', choices=['all','planner-retry','scope-audit','scope-lifecycle'], default='all', help='Run the full suite or only bounded planner recovery')
     parser.add_argument('--keep', action='store_true', help='keep the isolated stack running after tests until Ctrl-C')
     args = parser.parse_args()
     stack = Stack(); success = False
@@ -191,6 +193,8 @@ def main():
         signal.alarm(600)
         try:
             if args.case == 'planner-retry': module.planner_retry_cases(stack)
+            elif args.case == 'scope-audit': module.scope_audit_cases(stack)
+            elif args.case == 'scope-lifecycle': module.scope_lifecycle_cases(stack)
             else: module.run(stack)
         finally:
             signal.alarm(0)

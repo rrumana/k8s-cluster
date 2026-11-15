@@ -2,6 +2,7 @@
 import json
 import re
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -136,11 +137,125 @@ def planner_retry_cases(stack):
         assert db_value(stack, f"SELECT count(*) FROM permits WHERE holder IN (SELECT id FROM agent_operations WHERE run_id='{run_id}')") == '0'
         attempts = [event for event in control(stack)['events'] if event['run_id'] == run_id and event['phase'] == 'plan']
         assert len(attempts) == 2 and not attempts[0]['has_artifact'] and attempts[1]['planner_retry'], attempts
+        audit_count = db_value(stack, f"SELECT count(*) FROM agent_operations WHERE run_id='{run_id}' AND agent_name='fixture-plan-review'")
+        assert audit_count == ('1' if terminal == 'completed' else '0'), 'structurally malformed plan reached scope auditor'
         if terminal == 'completed': assert final.get('artifact_id') and attempts[1]['has_artifact']
         else:
             assert final.get('artifact_id') is None and not attempts[1]['has_artifact']
             assert not any(event['run_id'] == run_id and event['phase'] == 'research' for event in control(stack)['events'])
         print(f'PASS: {marker} makes one durable retry; terminal {terminal}, no leaked permits or repeated submissions', flush=True)
+
+
+def scope_audit_cases(stack):
+    for marker, terminal, expected_audits in [('E2E_SCOPE_RETRY','completed',2),('E2E_SCOPE_FAIL','failed',2),('E2E_BOUNDS_RETRY','completed',1)]:
+        brief = marker + (" E2E_HOLD" if terminal == 'completed' else '') + ': preserve the all-electric baseline and roof-mounted PV; do not substitute gas or ground-mounted PV.'
+        run_id = create(stack, brief)
+        if terminal == 'completed':
+            wait_for('audited plan reaches held reviewer', lambda: db_value(stack, f"SELECT count(*) FROM research_phase_receipts WHERE run_id='{run_id}' AND request->>'phase'='review'") == '1' and control(stack)['held_review'] > 0)
+            saved = json.loads(db_value(stack, f"SELECT json_build_object('key',idempotency_key,'request',request,'response',response)::text FROM research_phase_receipts WHERE run_id='{run_id}' AND request->>'phase'='plan' ORDER BY created_at LIMIT 1"))
+            for _ in range(3):
+                req = urllib.request.Request(stack.env['RESEARCH_ACTIVITY_URL'], method='POST', headers={'Authorization':'Bearer '+stack.env['RESEARCH_ACTIVITY_TOKEN'],'Idempotency-Key':saved['key'],'Content-Type':'application/json'}, data=json.dumps(saved['request']).encode())
+                with urllib.request.urlopen(req, timeout=15) as response: assert response.status == 200 and json.loads(response.read()) == saved['response']
+            control(stack, '/control/release', 'POST')
+        final = wait_for(marker, lambda: (state if (state := run_state(stack, run_id))['status'] == terminal else None), seconds=120)
+        assert db_value(stack, f"SELECT count(*) FROM agent_operations WHERE run_id='{run_id}' AND step_key LIKE '%-planner-retry-1'") == '1'
+        assert db_value(stack, f"SELECT count(*) FROM agent_operations WHERE run_id='{run_id}' AND agent_name='fixture-plan-review' AND status='completed'") == str(expected_audits)
+        events = [event for event in control(stack)['events'] if event['run_id'] == run_id]
+        plans = [event for event in events if event['phase'] == 'plan']
+        audits = [event for event in events if event['phase'] == 'plan_audit']
+        assert len(plans) == 2 and len(audits) == expected_audits and plans[0]['prompt_version'] >= 5, events
+        if marker == 'E2E_SCOPE_RETRY':
+            assert audits[0]['audit_approved'] is False and audits[1]['audit_approved'] is True
+            assert plans[1]['scope_feedback_received'], 'scope feedback did not reach the one durable retry'
+        if terminal == 'completed':
+            assert final.get('artifact_id') and audits[-1]['audit_approved'] is True
+            first_research = next(index for index,event in enumerate(events) if event['phase'] == 'research')
+            assert all(index < first_research for index,event in enumerate(events) if event['phase'] == 'plan_audit'), 'investigator started before plan approval'
+        else:
+            assert final.get('artifact_id') is None and all(not event['audit_approved'] for event in audits)
+            assert not any(event['phase'] == 'research' for event in events), 'rejected scope launched an investigator'
+        assert db_value(stack, f"SELECT count(*) FROM agent_operations WHERE run_id='{run_id}' AND status NOT IN ('completed','cancelled','failed')") == '0'
+        assert db_value(stack, f"SELECT count(*) FROM permits WHERE holder IN (SELECT id FROM agent_operations WHERE run_id='{run_id}')") == '0'
+        print(f'PASS: {marker}: independent audits={expected_audits}, one bounded planner retry, terminal {terminal}, cached polls add no work', flush=True)
+        control(stack, '/control/reset-hold', 'POST')
+
+    run_id = create(stack, 'E2E_SCOPE_QUESTION: ask for an owner baseline before investigating.')
+    path = '/runs/' + run_id + '/clarification'
+    pending = wait_for('scope auditor question', lambda: request(stack, path)[1])
+    plan = json.loads(db_value(stack, f"SELECT response::text FROM research_phase_receipts WHERE run_id='{run_id}' AND request->>'phase'='plan' ORDER BY created_at LIMIT 1"))
+    assert plan['clarification_id'] == pending['id'] and plan['questions'] and not plan.get('work_packets') and not plan['tasks'], plan
+    assert not any(event['run_id'] == run_id and event['phase'] == 'research' for event in control(stack)['events'])
+    assert db_value(stack, f"SELECT count(*) FROM agent_operations WHERE run_id='{run_id}' AND step_key LIKE '%-planner-retry-1'") == '0', 'owner choice was replaced by a retry'
+    clock = request(stack, '/runs/' + run_id + '/progress')[1]
+    assert clock['awaiting_input'] and clock['clock_started'], 'late question lost the existing research clock'
+    answer = {'answer':'Preserve the same all-electric baseline and roof-mounted PV footprint.'}
+    status, answered = request(stack, path + '/' + pending['id'], 'POST', answer, key=str(uuid.uuid4()))
+    assert status == 200 and answered['state']['revision'] == 2
+    final = wait_for('answered scope audit', lambda: (state if (state := run_state(stack, run_id))['status'] == 'completed' else None))
+    assert final.get('artifact_id') and final['revision'] == 2
+    assert request(stack, '/runs/' + run_id + '/progress')[1]['research_started_at'] == clock['research_started_at']
+    events = [event for event in control(stack)['events'] if event['run_id'] == run_id]
+    assert len([event for event in events if event['phase'] == 'clarify']) == 2
+    audits = [event for event in events if event['phase'] == 'plan_audit']
+    assert len(audits) == 2 and audits[0]['audit_questions'] == 1 and audits[1]['audit_approved'] is True
+    assert all(event['revision'] == 2 for event in events if event['phase'] == 'research')
+    print('PASS: late scope question persists without investigators, owner answer reclarifies/replans, existing clock retained, approved report published', flush=True)
+
+    status, schedule = request(stack, '/schedules', 'POST', {'name':'Scope-audit question fixture','brief':'E2E_SCOPE_QUESTION: select an explicit baseline before research.','interval_seconds':3600,'public_brief':True}, key=str(uuid.uuid4()))
+    assert status == 201
+    status, scheduled = request(stack, '/schedules/' + schedule['id'] + '/run', 'POST', {}, key=str(uuid.uuid4()))
+    assert status == 201 and scheduled['state']['request']['noninteractive'] is True
+    scheduled_id = scheduled['id']
+    failed = wait_for('noninteractive late question fails', lambda: (state if (state := run_state(stack, scheduled_id))['status'] == 'failed' else None))
+    assert failed.get('artifact_id') is None
+    assert db_value(stack, f"SELECT state||':'||sync_error FROM proactive_schedules WHERE id='{schedule['id']}'") == 'paused:clarification_required'
+    assert request(stack, '/runs/' + scheduled_id + '/clarification')[1]['questions']
+    assert not any(event['run_id'] == scheduled_id and event['phase'] == 'research' for event in control(stack)['events'])
+    assert db_value(stack, f"SELECT count(*) FROM permits WHERE holder IN (SELECT id FROM agent_operations WHERE run_id='{scheduled_id}')") == '0'
+    print('PASS: noninteractive audit questions fail visibly and pause the actual admitted public schedule with no investigator or leaked permit', flush=True)
+
+
+def scope_lifecycle_cases(stack):
+    def held_audit(run_id):
+        raw = db_value(stack, f"SELECT json_build_object('id',id,'session',session_id,'message',message_id,'task',task_id,'reason',dispatch_reason)::text FROM agent_operations WHERE run_id='{run_id}' AND agent_name='fixture-plan-review' AND status='running' AND task_id IS NOT NULL")
+        return json.loads(raw) if raw else None
+    run_id = create(stack, 'E2E_AUDIT_AMBIGUOUS E2E_HOLD: preserve a valid owner scope while an accepted audit loses its acknowledgement.')
+    audit = wait_for('ambiguous audit identity reconciliation', lambda: held_audit(run_id))
+    assert audit['reason'].startswith('uncertain:') and control(stack)['lost_audit_replies'] == 1
+    assert db_value(stack, f"SELECT count(*) FROM permits WHERE holder='{audit['id']}'") == '1'
+    saved = json.loads(db_value(stack, f"SELECT json_build_object('key',idempotency_key,'request',request)::text FROM research_phase_receipts WHERE run_id='{run_id}' AND request->>'phase'='plan' ORDER BY created_at LIMIT 1"))
+    replies = []
+    def replay():
+        try:
+            req = urllib.request.Request(stack.env['RESEARCH_ACTIVITY_URL'], method='POST', headers={'Authorization':'Bearer '+stack.env['RESEARCH_ACTIVITY_TOKEN'],'Idempotency-Key':saved['key'],'Content-Type':'application/json'}, data=json.dumps(saved['request']).encode())
+            with urllib.request.urlopen(req,timeout=30) as response: replies.append((response.status,json.loads(response.read())))
+        except Exception as error: replies.append(type(error).__name__)
+    thread = threading.Thread(target=replay); thread.start(); time.sleep(1)
+    assert db_value(stack, f"SELECT count(*) FROM agent_operations WHERE run_id='{run_id}' AND agent_name='fixture-plan-review'") == '1'
+    assert not any(event['run_id'] == run_id and event['phase'] == 'research' for event in control(stack)['events'])
+    control(stack, '/control/audit-release', 'POST')
+    thread.join(timeout=20); assert not thread.is_alive() and replies and replies[0][0] == 200, replies
+    assert len([event for event in control(stack)['events'] if event['run_id'] == run_id and event['phase'] == 'plan_audit']) == 1
+    wait_for('review after resolved audit', lambda: control(stack)['held_review'] > 0)
+    control(stack, '/control/release', 'POST')
+    final = wait_for('resolved audit publishes', lambda: (state if (state := run_state(stack,run_id))['status'] == 'completed' else None))
+    assert final.get('artifact_id')
+    current = json.loads(db_value(stack, f"SELECT json_build_object('id',id,'session',session_id,'message',message_id,'task',task_id,'reason',dispatch_reason)::text FROM agent_operations WHERE id='{audit['id']}'"))
+    assert current == audit, 'audit durable identity changed during ambiguous reconciliation'
+    assert db_value(stack, f"SELECT count(*) FROM permits WHERE holder='{audit['id']}'") == '0'
+    print('PASS: accepted audit/lost ACK reconciles same session/message/task; concurrent poll creates no audit or investigator until confirmed approval', flush=True)
+
+    run_id = create(stack, 'E2E_AUDIT_HOLD: cancel while the independent plan audit remains active.')
+    audit = wait_for('held audit before cancellation', lambda: held_audit(run_id))
+    assert db_value(stack, f"SELECT count(*) FROM permits WHERE holder='{audit['id']}'") == '1'
+    assert not any(event['run_id'] == run_id and event['phase'] == 'research' for event in control(stack)['events'])
+    command(stack, run_id, {'type':'cancel'})
+    wait_for('held audit confirmed cancelled', lambda: run_state(stack,run_id)['status'] == 'cancelled')
+    assert db_value(stack, f"SELECT status FROM agent_operations WHERE id='{audit['id']}'") == 'cancelled'
+    assert db_value(stack, f"SELECT count(*) FROM agent_operations WHERE run_id='{run_id}' AND agent_name='fixture-plan-review'") == '1'
+    assert db_value(stack, f"SELECT count(*) FROM permits WHERE holder='{audit['id']}'") == '0'
+    assert not any(event['run_id'] == run_id and event['phase'] == 'research' for event in control(stack)['events'])
+    print('PASS: owner cancellation terminates the held auditor before releasing its permit; no investigator or duplicate audit', flush=True)
 
 
 def run(stack):
@@ -203,3 +318,6 @@ def run(stack):
     print('PASS: remote task cancellation and terminal run state', flush=True)
     control(stack, '/control/reset-hold', 'POST')
     planner_retry_cases(stack)
+    control(stack, '/control/reset-hold', 'POST')
+    scope_audit_cases(stack)
+    scope_lifecycle_cases(stack)
