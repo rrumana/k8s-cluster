@@ -2,7 +2,7 @@
 import hmac
 import os
 import re
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import aiohttp
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -12,8 +12,8 @@ from open_webui.utils.auth import get_verified_user
 router = APIRouter()
 _ID = r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
 _ALLOWED = {
-    'GET': (r'runs', rf'runs/{_ID}', rf'runs/{_ID}/events', rf'runs/{_ID}/progress', rf'runs/{_ID}/artifacts', rf'artifacts/{_ID}', r'memories', r'schedules', r'inbox', r'capabilities'),
-    'POST': (r'runs', rf'runs/{_ID}/commands', rf'runs/{_ID}/title', r'memories', rf'memories/{_ID}/confirm', r'schedules', rf'schedules/{_ID}/(?:pause|resume|run)', rf'inbox/{_ID}/(?:read|dismiss)'),
+    'GET': (r'runs', rf'runs/{_ID}', rf'runs/{_ID}/events', rf'runs/{_ID}/progress', rf'runs/{_ID}/clarification', rf'runs/{_ID}/artifacts', rf'artifacts/{_ID}', r'memories', r'memories/search', r'schedules', r'inbox', r'capabilities'),
+    'POST': (r'runs', rf'runs/{_ID}/commands', rf'runs/{_ID}/clarification/{_ID}', rf'runs/{_ID}/title', r'memories', rf'memories/{_ID}/confirm', r'schedules', rf'schedules/{_ID}/(?:pause|resume|run)', rf'inbox/{_ID}/(?:read|dismiss)'),
     'DELETE': (rf'memories/{_ID}', rf'schedules/{_ID}'),
 }
 
@@ -44,6 +44,11 @@ async def bridge(path: str, request: Request, user=Depends(get_verified_user)):
     subject = owner(user, request)
     if not any(re.fullmatch(pattern, path) for pattern in _ALLOWED.get(request.method, ())):
         raise HTTPException(404, 'Not found')
+    query = ''
+    if path == 'memories/search':
+        if set(request.query_params) != {'q'} or len(request.query_params.getlist('q')) != 1:
+            raise HTTPException(400, 'Invalid search')
+        query = '?' + urlencode({'q': request.query_params['q']})
     token = os.getenv('AGENT_PLATFORM_BRIDGE_TOKEN', '')
     base = os.getenv('AGENT_PLATFORM_API_URL', '')
     parsed = urlsplit(base)
@@ -60,7 +65,7 @@ async def bridge(path: str, request: Request, user=Depends(get_verified_user)):
     timeout = aiohttp.ClientTimeout(total=None, connect=5, sock_connect=5, sock_read=None if path.endswith('/events') else 30)
     session = aiohttp.ClientSession(timeout=timeout, trust_env=False)
     try:
-        upstream = await session.request(request.method, f'{base.rstrip("/")}/api/agent-platform/v1/{path}', headers=headers, data=body, allow_redirects=False)
+        upstream = await session.request(request.method, f'{base.rstrip("/")}/api/agent-platform/v1/{path}{query}', headers=headers, data=body, allow_redirects=False)
     except (aiohttp.ClientError, TimeoutError):
         await session.close()
         raise HTTPException(503, 'Agent platform unavailable')

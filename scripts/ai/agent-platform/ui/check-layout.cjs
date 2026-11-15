@@ -19,13 +19,14 @@ if (!token) throw new Error('Could not create local test token');
     for (const theme of ['light', 'dark']) {
       for (const mobile of [false, true]) {
         const context = await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 } });
+        await context.grantPermissions(['clipboard-read','clipboard-write']);
         const page = await context.newPage();
         await page.addInitScript(({token, theme}) => { localStorage.token = token; localStorage.theme = theme; localStorage.sidebar = 'true'; }, { token, theme });
         const requests = [];
         let mode = 'synthetic', schedulesEnabled = true, fixtureTitle = null, titlePosts = 0, titleGenerations = 0, createdRun = null, progressStage = 'finalize';
         await page.route('**/api/v1/tasks/title/completions', route => { titleGenerations++; return route.fulfill({status:200, contentType:'application/json', body:JSON.stringify({choices:[{message:{content:'{\"title\":\"Generated fixture\"}'}}]})}); });
         let schedules = [], delayNextSchedule = false, delayedPollStarted = false, activeScheduleReads = 0, maxScheduleReads = 0;
-        let inbox = [{ id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', run_id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc', title:'Fixture update', status:'completed', test_only:true }];
+        let inbox = [{ id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', run_id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc', title:'Fixture update', status:'failed', reason:'clarification_required', clarification:{id:'12121212-1212-4212-8212-121212121212',revision:1,questions:['Which location should the scheduled brief cover?'],created_at:'2026-01-01T00:00:00Z'},test_only:true }];
         await page.route('**/api/agent-platform-bridge/**', async route => {
           const request = route.request(), path = new URL(request.url()).pathname, method = request.method();
           requests.push({path, method, key:request.headers()['idempotency-key'], body:request.postDataJSON()});
@@ -39,14 +40,21 @@ if (!token) throw new Error('Could not create local test token');
           else if (method === 'POST' && path.endsWith('/title')) { titlePosts++; fixtureTitle = request.postDataJSON().title; body = {id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',title:fixtureTitle,state:{status:'completed',revision:1,artifact_id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',request:{brief:'Fixture research'},instructions:['Fixture research']}}; }
           else if (method === 'POST' && path.endsWith('/runs')) {
             const input = request.postDataJSON();
-            createdRun = {id:'abababab-abab-4bab-8bab-abababababab',title:null,state:{status:'queued',revision:1,artifact_id:null,request:input,instructions:[input.brief]}};
+            createdRun = {id:'abababab-abab-4bab-8bab-abababababab',title:'Question fixture',awaiting_input:true,state:{status:'running',revision:1,artifact_id:null,request:input,instructions:[input.brief]}};
             body = createdRun;
           }
+          else if (method === 'GET' && path.endsWith('/clarification')) body = createdRun?.awaiting_input ? {id:'88888888-8888-4888-8888-888888888888',revision:1,questions:['Which floor area should stay constant?','Should the garage stay the same in both scenarios?'],created_at:'2026-01-01T00:00:00Z'} : null;
+          else if (method === 'POST' && path.includes('/clarification/')) {
+            const answer = request.postDataJSON().answer;
+            createdRun = {...createdRun,awaiting_input:false,state:{...createdRun.state,revision:2,instructions:[...createdRun.state.instructions,answer]}};
+            body = createdRun;
+          }
+          else if (method === 'GET' && path.endsWith('/memories/search')) body = [{id:'77777777-7777-4777-8777-777777777777',content:'Private source preference fixture',scope:'private',confirmed:true,provenance:{source:'owner'}}];
           else if (method === 'GET' && path.endsWith('/artifacts')) body = [{id:'99999999-9999-4999-8999-999999999999',revision:1,kind:'draft',created_at:'2026-01-01T00:01:00Z',partial:true,gaps:['An unfinished task']}];
           else if (method === 'GET' && path.endsWith('/artifacts/99999999-9999-4999-8999-999999999999')) body = {id:'99999999-9999-4999-8999-999999999999',run_id:'ffffffff-ffff-4fff-8fff-ffffffffffff',kind:'draft',revision:1,content:{markdown:'# Saved partial draft',partial:true,gaps:['An unfinished task']},test_only:false};
           else if (method === 'GET' && path.endsWith('/progress')) {
             const wrapping = path.includes('ffffffff-ffff-4fff-8fff-ffffffffffff');
-            body = {run_id:path.split('/')[4],revision:1,status:wrapping?'running':'completed',phase:wrapping?progressStage:'review',counts_by_type:wrapping?{research:{planned:1,active:0,completed:1},edit:{planned:1,active:1,completed:0}}:undefined,wrapping_up:wrapping,max_concurrency:14,cycle:1,started_at:'2026-01-01T00:00:00Z',updated_at:'2026-01-01T00:01:00Z',counts:{planned:2,active:0,completed:2},tasks:wrapping?[{label:'Check sources',status:'completed',type:'research'},{label:'Clarify scope',status:'active',type:'edit'}]:[{label:'Check sources',status:'completed',type:'research'}]};
+            body = {clock_started:createdRun && path.includes(createdRun.id) ? !createdRun.awaiting_input : true,awaiting_input:createdRun && path.includes(createdRun.id) ? createdRun.awaiting_input : false,run_id:path.split('/')[4],revision:createdRun && path.includes(createdRun.id) ? createdRun.state.revision : 1,status:wrapping?'running':'completed',phase:createdRun && path.includes(createdRun.id) ? createdRun.awaiting_input ? 'clarify' : 'plan' : wrapping?progressStage:'review',counts_by_type:wrapping?{research:{planned:1,active:0,completed:1},edit:{planned:1,active:1,completed:0}}:undefined,wrapping_up:wrapping,max_concurrency:14,cycle:1,started_at:'2026-01-01T00:00:00Z',updated_at:'2026-01-01T00:01:00Z',counts:{planned:2,active:0,completed:2},tasks:wrapping?[{label:'Check sources',status:'completed',type:'research'},{label:'Clarify scope',status:'active',type:'edit'}]:[{label:'Check sources',status:'completed',type:'research'}]};
           }
           else if (method === 'GET' && path.endsWith('/events')) return route.fulfill({status:503,body:''});
           else if (method === 'GET' && path.endsWith('/schedules')) {
@@ -157,12 +165,23 @@ if (!token) throw new Error('Could not create local test token');
         }
         const workspace = page.getByRole('region',{name:'Assistant workspace'});
         await workspace.waitFor();
+        await workspace.getByText('This scheduled brief needs more detail before research can start.',{exact:true}).waitFor();
+        await workspace.getByText('Which location should the scheduled brief cover?',{exact:true}).waitFor();
         const workspaceBox = await workspace.boundingBox();
         assert(workspaceBox && workspaceBox.width <= 769, 'Assistant is not constrained to a single column');
         assert.equal(await page.getByRole('region',{name:'Agent inbox'}).count(), 1);
         assert.equal(await page.getByRole('region',{name:'Memories',exact:true}).count(), 0);
         await page.getByRole('button',{name:'Memories',exact:true}).click();
         await page.locator('#memory').waitFor();
+        const writesBeforeSearch = requests.filter(item => item.method !== 'GET').length;
+        await page.getByLabel('Search confirmed memories',{exact:true}).fill('source preference');
+        await workspace.getByRole('button',{name:'Search',exact:true}).click();
+        const memorySearch = page.getByRole('region',{name:'Memory search results',exact:true});
+        await memorySearch.getByRole('checkbox').check();
+        await memorySearch.getByRole('button',{name:'Copy selected context',exact:true}).click();
+        await page.getByText('Selected context copied. Nothing was sent to a research run.',{exact:true}).waitFor();
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()),'Private source preference fixture');
+        assert.equal(requests.filter(item => item.method !== 'GET').length,writesBeforeSearch,'memory search/copy wrote data');
         assert.equal(await page.getByRole('region',{name:'Agent inbox'}).count(), 0);
         await page.getByRole('button',{name:'Schedules',exact:true}).click();
         assert.equal(await page.getByRole('region',{name:'Memories',exact:true}).count(), 0);
@@ -222,6 +241,22 @@ if (!token) throw new Error('Could not create local test token');
         const submission = requests.find(item => item.method === 'POST' && item.path.endsWith('/runs'));
         assert(submission && submission.key && submission.body.brief === 'A small public fixture brief');
         assert.deepEqual(submission.body.profile,{fanout:14,budget_seconds:7200,review_cycles:3});
+        await page.getByRole('heading',{name:'A few details before research',exact:true}).waitFor();
+        const questions = page.getByRole('region',{name:'Research questions',exact:true});
+        await questions.getByText('Which floor area should stay constant?',{exact:true}).waitFor();
+        await page.getByText('Research clock has not started',{exact:true}).waitFor();
+        await page.getByRole('button',{name:'Research sessions',exact:true}).click();
+        await page.getByRole('button',{name:'Question fixture Needs input',exact:true}).click();
+        await page.getByLabel('Answer research questions',{exact:true}).fill('Use 2400 square feet and keep the garage constant.');
+        await page.getByRole('button',{name:'Continue research',exact:true}).click();
+        await page.getByRole('heading',{name:'Planning research',exact:true}).waitFor();
+        assert.equal(await page.getByText('Research clock has not started',{exact:true}).count(),0);
+        assert.equal(await page.getByRole('region',{name:'Research questions',exact:true}).count(),0);
+        const answers = requests.filter(item => item.method === 'POST' && item.path.includes('/clarification/'));
+        assert.equal(answers.length,1,'clarification was submitted more than once');
+        assert(answers[0].key && answers[0].path.endsWith('/88888888-8888-4888-8888-888888888888'));
+        assert.deepEqual(answers[0].body,{answer:'Use 2400 square feet and keep the garage constant.'});
+        assert(!requests.some(item => item.method === 'POST' && item.path.endsWith('/commands')),'answer used generic instruction instead of revision-fenced clarification');
         const image = await page.screenshot();
         assert(image.length > 1000, 'empty screenshot');
         console.log(`PASS: ${mobile ? 'mobile' : 'desktop'} ${theme}, sidebar navigation and layout`);

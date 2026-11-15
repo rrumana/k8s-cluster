@@ -15,15 +15,18 @@
   import Plus from '$lib/components/icons/Plus.svelte';
   import Spinner from '$lib/components/common/Spinner.svelte';
   import Markdown from '$lib/components/chat/Messages/Markdown.svelte';
-  type Run = { id: string; title: string | null; state: { status: string; revision: number; artifact_id?: string | null; request: { brief: string; profile?: { fanout: number; budget_seconds: number; review_cycles: number } }; instructions: string[] } };
+  type Run = { id: string; title: string | null; awaiting_input?: boolean; state: { status: string; revision: number; artifact_id?: string | null; request: { brief: string; profile?: { fanout: number; budget_seconds: number; review_cycles: number } }; instructions: string[] } };
   type ArtifactSummary = { id: string; revision: number; kind: string; created_at: string; partial: boolean; gaps: string[] };
   type Artifact = { id: string; run_id: string; revision: number; kind: string; content: unknown; test_only: boolean };
   type TaskCounts = { planned: number; active: number; completed: number };
-  type Progress = { counts_by_type?: { research: TaskCounts; edit: TaskCounts }; max_concurrency?: number; wrapping_up?: boolean; latest_artifact?: {id: string; kind: string; partial: boolean; gaps: string[]} | null; run_id: string; revision: number; status: string; phase: string | null; cycle: number | null; started_at: string; updated_at: string; counts: { planned: number; active: number; completed: number }; tasks: { label: string; status: string; type?: 'research' | 'edit' }[] };
+  type Clarification = { id: string; revision: number; questions: string[]; created_at: string };
+  type Progress = { clock_started?: boolean; research_started_at?: string | null; awaiting_input?: boolean; counts_by_type?: { research: TaskCounts; edit: TaskCounts }; max_concurrency?: number; wrapping_up?: boolean; latest_artifact?: {id: string; kind: string; partial: boolean; gaps: string[]} | null; run_id: string; revision: number; status: string; phase: string | null; cycle: number | null; started_at: string; updated_at: string; counts: { planned: number; active: number; completed: number }; tasks: { label: string; status: string; type?: 'research' | 'edit' }[] };
   type Memory = { id: string; content: string; scope: string; confirmed: boolean; expires_at: string | null };
   type Schedule = { id: string; name: string; brief: string; interval_seconds: number; state: string; sync_state: string; last_error?: string | null; next_action_at?: string | null };
   type Capabilities = { research_mode: 'synthetic' | 'unverified'; schedules_enabled: boolean; discord_enabled: boolean };
-  type InboxItem = { id: string; run_id: string; title: string; status: string; test_only: boolean; read_at?: string | null; dismissed_at?: string | null; created_at: string };
+  type InboxItem = { reason?: string | null; clarification?: Clarification | null; id: string; run_id: string; title: string; status: string; test_only: boolean; read_at?: string | null; dismissed_at?: string | null; created_at: string };
+  let clarification: Clarification | null = null, clarificationUnavailable = false;
+  let memoryQuery = '', memoryResults: Memory[] = [], memorySelected = new Set<string>(), memorySearchBusy = false, memoryNotice = '';
   let access = false, loading = true, error = '', brief = '', instruction = '', memoryText = '', scope = 'private';
   let runs: Run[] = [], memories: Memory[] = [], selected: Run | null = null;
   let schedules: Schedule[] = [], inbox: InboxItem[] = [];
@@ -47,6 +50,7 @@
   let refreshTask: Promise<void> | null = null;
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
   $: terminal = selected ? ['completed', 'failed', 'cancelled'].includes(selected.state.status) : true;
+  $: awaitingInput = !terminal && selected?.state.status !== 'cancelling' && (selected?.awaiting_input === true || progress?.awaiting_input === true || !!clarification);
   $: canInstruct = !!selected && !terminal && selected.state.status !== 'cancelling';
   $: pane = $page.url.searchParams.get('pane') === 'assistant' ? 'assistant' : 'research';
   $: researchAvailable = capabilities?.research_mode === 'synthetic' || capabilities?.research_mode === 'unverified';
@@ -62,7 +66,7 @@
     return Number.isNaN(time.getTime()) ? value : time.toLocaleString();
   }
   function phaseLabel(phase: string): string {
-    const labels: Record<string, string> = { plan: 'Planning research', research: 'Investigating sources', finalize: 'Collecting research findings', edit: 'Editing report', assemble: 'Assembling revisions', draft: 'Writing report', review: 'Reviewing report', publish: 'Preparing report', cancel: 'Cancelling research' };
+    const labels: Record<string, string> = { clarify: 'A few details before research', plan: 'Planning research', research: 'Investigating sources', finalize: 'Collecting research findings', edit: 'Editing report', assemble: 'Assembling revisions', draft: 'Writing report', review: 'Reviewing report', publish: 'Preparing report', cancel: 'Cancelling research' };
     return labels[phase.toLowerCase()] ?? phase.replace(/_/g, ' ');
   }
   function toggleMessage(index: number) {
@@ -147,7 +151,7 @@
           if (version !== mutationVersion) { refreshRequested = true; continue; }
           runs = nextRuns; memories = nextMemories;
           const refreshed = nextRuns.find((run: Run) => run.id === selected?.id);
-          if (refreshed && selected && refreshed.title !== selected.title) selected = { ...selected, title: refreshed.title };
+          if (refreshed && selected) selected = { ...selected, title: refreshed.title, awaiting_input: refreshed.awaiting_input };
           capabilities = capabilitiesResult.status === 'fulfilled' && (capabilitiesResult.value?.research_mode === 'synthetic' || capabilitiesResult.value?.research_mode === 'unverified') && typeof capabilitiesResult.value?.schedules_enabled === 'boolean' ? capabilitiesResult.value : null;
           schedulesAvailable = scheduleResult.status === 'fulfilled';
           inboxAvailable = inboxResult.status === 'fulfilled';
@@ -170,7 +174,7 @@
     return characters.length > 56 ? characters.slice(0, 55).join('').trimEnd() + '…' : words || 'Untitled research';
   }
   async function titleRun(run: Run) {
-    if (run.title || titleAttempts.has(run.id)) return;
+    if (run.title || run.awaiting_input || titleAttempts.has(run.id)) return;
     titleAttempts.add(run.id);
     let title = runTitle(run);
     const model = resolveDefaultModelIds($models, $settings?.models, $config?.default_models?.split(','))[0];
@@ -196,18 +200,32 @@
     progressTask = (async () => {
       try {
         const next: Progress = await api(`/runs/${id}/progress`);
-        if (!destroyed && selected?.id === id) { progress = next; progressUnavailable = false; }
+        if (!destroyed && selected?.id === id && selected.state.revision === next.revision) {
+          progress = next; progressUnavailable = false;
+          selected = { ...selected, awaiting_input: next.awaiting_input === true };
+          runs = runs.map(run => run.id === id ? {...run, awaiting_input: next.awaiting_input === true} : run);
+          if (next.awaiting_input) {
+            try {
+              const pending: Clarification | null = await api(`/runs/${id}/clarification`);
+              if (!destroyed && selected?.id === id) {
+                clarification = pending?.revision === selected.state.revision ? pending : null;
+                clarificationUnavailable = false;
+              }
+            } catch { if (selected?.id === id) clarificationUnavailable = true; }
+          } else { clarification = null; clarificationUnavailable = false; }
+        }
       } catch { if (!destroyed && selected?.id === id) progressUnavailable = true; }
     })().finally(() => { progressTask = null; if (!destroyed && selected && selected.id !== id) void refreshProgress(selected.id); });
     return progressTask;
   }
+  function toggleSessions() { sessionsOpen = !sessionsOpen; if (sessionsOpen) void refresh(); }
   function newRun() {
-    controller?.abort(); resetDrafts(); maxConcurrency = 14; selected = null; expandedMessages = new Set(); progress = null; artifact = null; streamMessage = ''; instruction = ''; sessionsOpen = false;
+    controller?.abort(); resetDrafts(); clarification = null; clarificationUnavailable = false; maxConcurrency = 14; selected = null; expandedMessages = new Set(); progress = null; artifact = null; streamMessage = ''; instruction = ''; sessionsOpen = false;
   }
   function composerKey(event: KeyboardEvent) {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
-      if (selected ? canInstruct && instruction.trim() : researchAvailable && brief.trim()) void (selected ? command('instruct') : createRun());
+      if (selected ? canInstruct && instruction.trim() : researchAvailable && brief.trim()) void (selected ? sendInstruction() : createRun());
     }
   }
   async function createRun() {
@@ -217,6 +235,25 @@
       brief = ''; await refresh(); if (selected) { void titleRun(selected); void refreshProgress(selected.id); void watch(selected.id); }
     } catch (e) { error = e instanceof Error ? e.message : 'Could not create run'; }
     finally { busy = false; }
+  }
+  async function sendInstruction() {
+    if (!selected || busy || !instruction.trim()) return;
+    if (!awaitingInput) { await command('instruct'); return; }
+    if (!clarification || clarification.revision !== selected.state.revision) {
+      error = 'The questions changed. Refresh this session before answering.'; return;
+    }
+    const runId = selected.id, questionId = clarification.id;
+    busy = true; mutationVersion += 1;
+    try {
+      const updated: Run = await api(`/runs/${runId}/clarification/${questionId}`, 'POST', {answer: instruction});
+      if (selected?.id === runId) {
+        selected = updated; progress = null; instruction = ''; clarification = null; clarificationUnavailable = false;
+        await refresh(); void refreshProgress(runId);
+      }
+    } catch (e) {
+      error = e instanceof Error && e.message.includes('(409)') ? 'This question was already answered or the brief changed. Refresh the session before trying again.' : 'Could not submit the answer. Your text is kept here.';
+      void refreshProgress(runId);
+    } finally { busy = false; }
   }
   async function command(type: string) {
     if (!selected || busy) return; busy = true; mutationVersion += 1;
@@ -234,7 +271,7 @@
       if (selected?.id === run.id && selected?.state.artifact_id === run.state.artifact_id) artifact = result;
     } catch (e) { error = e instanceof Error ? e.message : 'Could not load report'; }
   }
-  async function selectRun(run: Run) { resetDrafts(); selected = run; expandedMessages = new Set(); progress = null; sessionsOpen = false; void titleRun(run); void refreshProgress(run.id); await loadArtifact(run); if (selected?.id === run.id) void watch(run.id); }
+  async function selectRun(run: Run) { resetDrafts(); clarification = null; clarificationUnavailable = false; instruction = ''; selected = run; expandedMessages = new Set(); progress = null; sessionsOpen = false; void titleRun(run); void refreshProgress(run.id); await loadArtifact(run); if (selected?.id === run.id) void watch(run.id); }
   function reconnectDelay(ms: number, signal: AbortSignal): Promise<void> {
     return new Promise((resolve, reject) => {
       if (signal.aborted) { reject(new Error('aborted')); return; }
@@ -285,6 +322,22 @@
     }
     if (!current.signal.aborted) streamMessage = 'Updates disconnected; select the run to reconnect.';
   }
+  async function searchMemories() {
+    if (memorySearchBusy || !memoryQuery.trim()) return;
+    memorySearchBusy = true; memoryNotice = ''; memorySelected = new Set();
+    try { memoryResults = await api(`/memories/search?q=${encodeURIComponent(memoryQuery)}`); if (!memoryResults.length) memoryNotice = 'No confirmed memories match this search.'; }
+    catch { memoryResults = []; memoryNotice = 'Could not search saved memories.'; }
+    finally { memorySearchBusy = false; }
+  }
+  function selectMemory(id: string, checked: boolean) {
+    const next = new Set(memorySelected); checked ? next.add(id) : next.delete(id); memorySelected = next;
+  }
+  async function copyMemoryContext() {
+    const text = memoryResults.filter(item => memorySelected.has(item.id)).map(item => item.content).join('\n\n');
+    if (!text) return;
+    try { await navigator.clipboard.writeText(text); memoryNotice = 'Selected context copied. Nothing was sent to a research run.'; }
+    catch { memoryNotice = 'Clipboard is unavailable. Select and copy the context below.'; }
+  }
   async function saveMemory() {
     if (busy) return; busy = true; mutationVersion += 1;
     try { await api('/memories', 'POST', { content: memoryText, scope, provenance: { source: 'owner' } }); memoryText = ''; await refresh(); }
@@ -293,7 +346,7 @@
   }
   async function memoryAction(id: string, action: string) {
     if (busy) return; busy = true; mutationVersion += 1;
-    try { await api(`/memories/${id}${action === 'confirm' ? '/confirm' : ''}`, action === 'confirm' ? 'POST' : 'DELETE'); await refresh(); }
+    try { await api(`/memories/${id}${action === 'confirm' ? '/confirm' : ''}`, action === 'confirm' ? 'POST' : 'DELETE'); if (action === 'delete') { memoryResults = memoryResults.filter(item => item.id !== id); const next = new Set(memorySelected); next.delete(id); memorySelected = next; } await refresh(); }
     catch (e) { error = e instanceof Error ? e.message : 'Memory action failed'; }
     finally { busy = false; }
   }
@@ -354,14 +407,14 @@
     <span class="max-w-[40vw] truncate text-sm font-medium text-gray-700 dark:text-gray-200">{pane === 'research' ? (selected?.title && selected.title !== selected.state.request.brief ? selected.title : 'Research') : 'Assistant'}</span>
     {#if pane === 'research' && access}
       <div class="relative ml-auto">
-        <button type="button" aria-expanded={sessionsOpen} aria-label="Research sessions" class="rounded-lg px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800" on:click={() => sessionsOpen = !sessionsOpen}>Sessions <span aria-hidden="true">⌄</span></button>
+        <button type="button" aria-expanded={sessionsOpen} aria-label="Research sessions" class="rounded-lg px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800" on:click={toggleSessions}>Sessions <span aria-hidden="true">⌄</span></button>
         {#if sessionsOpen}
           <div class="absolute right-0 top-full z-30 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-gray-100 bg-white p-2 shadow-lg dark:border-gray-700 dark:bg-gray-900" role="region" aria-label="Recent research sessions">
             <p class="px-2 py-1.5 text-xs font-medium text-gray-500">Recent research</p>
             <div class="max-h-72 overflow-y-auto">
               {#if !runs.length}<p class="px-2 py-3 text-sm text-gray-400">No sessions yet.</p>{/if}
               {#each runs as run (run.id)}
-                <button type="button" class="block w-full rounded-lg px-2 py-2 text-left hover:bg-gray-50 dark:hover:bg-gray-800" on:click={() => selectRun(run)}><span class="block truncate text-sm">{runTitle(run)}</span><span class="text-xs capitalize text-gray-500">{run.state.status}</span></button>
+                <button type="button" class="block w-full rounded-lg px-2 py-2 text-left hover:bg-gray-50 dark:hover:bg-gray-800" on:click={() => selectRun(run)}><span class="block truncate text-sm">{runTitle(run)}</span><span class="text-xs capitalize text-gray-500">{run.awaiting_input && !['completed','failed','cancelled','cancelling'].includes(run.state.status) ? 'Needs input' : run.state.status}</span></button>
               {/each}
             </div>
           </div>
@@ -410,14 +463,21 @@
                 <section aria-label="Research progress" class="flex gap-3 text-sm text-gray-700 dark:text-gray-200">
                   <div class="mt-0.5 shrink-0 text-gray-500"><Sparkles className="size-5" /></div>
                   <div class="min-w-0 flex-1 space-y-2">
-                    <div class="flex flex-wrap items-center gap-2"><h2 class="font-semibold text-gray-900 dark:text-gray-100">{terminal ? 'Research ' + selected.state.status : progress?.phase === 'finalize' && progress?.wrapping_up ? 'Wrapping up research' : progress?.phase ? phaseLabel(progress.phase) : 'Research in progress'}</h2>{#if !terminal && selected.state.status !== 'paused'}<Spinner className="size-4" />{/if}</div>
+                    <div class="flex flex-wrap items-center gap-2"><h2 class="font-semibold text-gray-900 dark:text-gray-100">{terminal ? 'Research ' + selected.state.status : progress?.phase === 'finalize' && progress?.wrapping_up ? 'Wrapping up research' : progress?.phase ? phaseLabel(progress.phase) : 'Research in progress'}</h2>{#if !terminal && !awaitingInput && selected.state.status !== 'paused'}<Spinner className="size-4" />{/if}</div>
                     <p class="text-xs text-gray-500">Status: {selected.state.status}</p>
+                    {#if awaitingInput || (selected.state.status === 'failed' && clarification)}
+                      <section aria-label="Research questions" class="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+                        <p class="text-sm">{awaitingInput ? 'Please clarify these details so the plan can use your preferences.' : 'This run ended with unanswered planner questions.'}</p>
+                        {#if clarification}<ol class="list-decimal space-y-2 pl-5">{#each clarification.questions as question}<li class="whitespace-pre-wrap break-words">{question}</li>{/each}</ol>{:else}<p class="text-xs text-gray-500">{clarificationUnavailable ? 'Questions are temporarily unavailable. Select this session to retry.' : 'Loading questions…'}</p>{/if}
+                        <p class="text-xs text-gray-500">{awaitingInput ? 'Answer below. You can say you are unsure and ask for explicit scenarios.' : 'Start a new research run with these details. This failed run cannot resume.'}</p>
+                      </section>
+                    {/if}
                     {#if progress?.wrapping_up && !terminal}<p class="text-sm text-gray-600 dark:text-gray-300">Wrapping up the available work for a report. Any unfinished work will be called out.</p>{/if}
                     {#if progress}
                       {#if progress.counts.planned > 0}<p class="text-sm text-gray-600 dark:text-gray-300">{progress.counts.completed} of {progress.counts.planned} tasks completed{progress.counts.active ? ` · ${progress.counts.active} active` : ''}</p>{/if}
                       {#if progress.counts_by_type && progress.counts_by_type.edit.planned > 0}<p class="text-xs text-gray-500">{progress.counts_by_type.research.completed} of {progress.counts_by_type.research.planned} investigator jobs complete · {progress.counts_by_type.edit.completed} of {progress.counts_by_type.edit.planned} edit jobs complete</p>{/if}
                       {#if progress.tasks.length}<ul class="max-h-64 space-y-1 overflow-y-auto text-xs text-gray-500 dark:text-gray-400">{#each progress.tasks as task}<li class="break-words"><span class="font-medium">{task.type === 'edit' ? 'Editor' : 'Investigator'}:</span> {task.label} <span class="capitalize">· {task.status}</span></li>{/each}</ul>{/if}
-                      <p class="text-xs text-gray-500">Elapsed {elapsed(progress.started_at, terminal ? Date.parse(progress.updated_at) : clockNow)}</p>
+                      <p class="text-xs text-gray-500">{progress.clock_started === false ? 'Research clock has not started' : `Elapsed ${elapsed(progress.started_at, terminal ? Date.parse(progress.updated_at) : clockNow)}`}</p>
                     {:else if progressUnavailable}<p class="text-xs text-gray-500">Detailed progress is temporarily unavailable.</p>{/if}
                     <details class="text-xs text-gray-500"><summary class="cursor-pointer py-1 hover:text-gray-800 dark:hover:text-gray-200">Run details and controls</summary><p class="mt-2">Revision {selected.state.revision}{progress?.cycle ? ` · Cycle ${progress.cycle}` : ''}{progress?.max_concurrency ? ` · Max concurrent investigators ${progress.max_concurrency}` : ''} · {streamMessage}{#if progress} · Last recorded update {localTime(progress.updated_at)}{/if}</p><div class="mt-2 flex flex-wrap gap-3"><button disabled={busy || !['queued','running'].includes(selected.state.status)} class="hover:underline disabled:opacity-40" on:click={() => command('pause')}>Pause</button><button disabled={busy || selected.state.status !== 'paused'} class="hover:underline disabled:opacity-40" on:click={() => command('resume')}>Resume</button><button disabled={busy || terminal || selected.state.status === 'cancelling'} class="hover:underline disabled:opacity-40" on:click={() => command('cancel')}>Cancel run</button><button type="button" aria-expanded={draftsOpen} class="hover:underline" on:click={toggleDrafts}>Drafts</button></div></details>
                     {#if draftsOpen}
@@ -457,7 +517,7 @@
                     {#each inbox as item (item.id)}
                       <article class="flex min-w-0 items-start gap-3 py-4">
                         <span class="mt-1 flex size-7 shrink-0 items-center justify-center text-gray-400"><Bell className="size-4" /></span>
-                        <div class="min-w-0 flex-1"><p class="break-words text-sm font-medium text-gray-800 dark:text-gray-200">{item.title}</p><p class="mt-1 text-xs capitalize text-gray-500">{item.status}{item.test_only ? ' · Test only' : ''}{item.read_at ? '' : ' · Unread'}</p><div class="mt-2 flex flex-wrap gap-x-4 gap-y-1"><button disabled={busy} on:click={() => inboxAction(item, 'open')} class="text-xs font-medium text-gray-700 hover:underline disabled:opacity-40 dark:text-gray-300">View run</button>{#if !item.read_at}<button disabled={busy} on:click={() => inboxAction(item, 'read')} class="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-40 dark:hover:text-gray-200">Mark read</button>{/if}<button disabled={busy} on:click={() => inboxAction(item, 'dismiss')} class="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-40 dark:hover:text-gray-200">Dismiss</button></div></div>
+                        <div class="min-w-0 flex-1"><p class="break-words text-sm font-medium text-gray-800 dark:text-gray-200">{item.title}</p><p class="mt-1 text-xs capitalize text-gray-500">{item.status}{item.test_only ? ' · Test only' : ''}{item.read_at ? '' : ' · Unread'}</p>{#if item.reason === 'clarification_required'}<p class="mt-2 text-xs text-amber-800 dark:text-amber-200">This scheduled brief needs more detail before research can start.</p>{#if item.clarification}<ol class="mt-2 list-decimal space-y-1 pl-4 text-xs text-gray-600 dark:text-gray-300">{#each item.clarification.questions as question}<li class="break-words">{question}</li>{/each}</ol>{/if}<p class="mt-2 text-xs text-gray-500">Start a new research run or replace this schedule with a clearer brief.</p>{/if}<div class="mt-2 flex flex-wrap gap-x-4 gap-y-1"><button disabled={busy} on:click={() => inboxAction(item, 'open')} class="text-xs font-medium text-gray-700 hover:underline disabled:opacity-40 dark:text-gray-300">View run</button>{#if !item.read_at}<button disabled={busy} on:click={() => inboxAction(item, 'read')} class="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-40 dark:hover:text-gray-200">Mark read</button>{/if}<button disabled={busy} on:click={() => inboxAction(item, 'dismiss')} class="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-40 dark:hover:text-gray-200">Dismiss</button></div></div>
                       </article>
                     {/each}
                   </div>
@@ -467,6 +527,10 @@
               <section aria-label="Memories" class="pt-7">
                 <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">Memories</h2>
                 <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Context your assistant can remember. Unconfirmed memories expire after 30 days.</p>
+                <form class="mt-5 flex gap-2" on:submit|preventDefault={searchMemories}><label class="sr-only" for="memory-search">Search confirmed memories</label><input id="memory-search" bind:value={memoryQuery} maxlength="512" placeholder="Search confirmed memories" class="min-w-0 flex-1 rounded-xl border border-gray-200 bg-transparent px-3 py-2 text-sm dark:border-gray-700" /><button disabled={memorySearchBusy || !memoryQuery.trim()} class="text-sm disabled:opacity-40">Search</button></form>
+                <p class="mt-2 text-xs text-gray-500">Search stays private. Context is never attached to research automatically.</p>
+                {#if memoryResults.length}<section aria-label="Memory search results" class="mt-3 space-y-3 rounded-xl border border-gray-200 p-3 dark:border-gray-700">{#each memoryResults as memory}<label class="flex items-start gap-2 text-sm"><input type="checkbox" checked={memorySelected.has(memory.id)} on:change={(event) => selectMemory(memory.id, event.currentTarget.checked)} class="mt-1 shrink-0" /><span class="whitespace-pre-wrap break-words">{memory.content}</span></label>{/each}<button type="button" disabled={!memorySelected.size} on:click={copyMemoryContext} class="text-xs font-medium underline disabled:opacity-40">Copy selected context</button></section>{/if}
+                {#if memoryNotice}<p role="status" class="mt-2 text-xs text-gray-500">{memoryNotice}</p>{/if}
                 <form class="mt-6 space-y-3" on:submit|preventDefault={saveMemory}>
                   <label for="memory" class="block text-sm font-medium">Remember</label>
                   <textarea id="memory" bind:value={memoryText} required maxlength="4000" rows="3" placeholder="Add something to remember" class="w-full rounded-xl border border-gray-200 bg-transparent px-3 py-2.5 text-sm outline-none placeholder:text-gray-400 focus:border-gray-400 dark:border-gray-700"></textarea>
@@ -494,7 +558,7 @@
                   {#if schedules.length === 0}<p class="py-10 text-center text-sm text-gray-400">No schedules yet.</p>{/if}
                   <div class="mt-5 divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-800 dark:border-gray-800">
                     {#each schedules.filter((schedule) => schedule.state !== 'deleted') as schedule (schedule.id)}
-                      <article class="py-4"><p class="break-words text-sm font-medium">{schedule.name}</p><p class="mt-1 text-xs text-gray-500">Every {intervalLabel(schedule.interval_seconds)} · {schedule.state} · sync {schedule.sync_state}</p>{#if schedule.next_action_at}<p class="mt-1 text-xs text-gray-500">Next: {localTime(schedule.next_action_at)}</p>{/if}{#if schedule.last_error}<p class="mt-1 break-words text-xs text-red-600 dark:text-red-300">{schedule.last_error}</p>{/if}<div class="mt-2 flex flex-wrap gap-x-4 gap-y-1"><button disabled={busy || !schedulesEnabled || schedule.state !== 'active'} on:click={() => scheduleAction(schedule.id, 'run')} class="text-xs font-medium text-gray-700 hover:underline disabled:opacity-40 dark:text-gray-300">Run now</button>{#if schedule.state === 'active'}<button disabled={busy} on:click={() => scheduleAction(schedule.id, 'pause')} class="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-40 dark:hover:text-gray-200">Pause</button>{:else if schedule.state === 'paused'}<button disabled={busy || !schedulesEnabled} on:click={() => scheduleAction(schedule.id, 'resume')} class="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-40 dark:hover:text-gray-200">Resume</button>{/if}<button disabled={busy} on:click={() => scheduleAction(schedule.id, 'delete')} class="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-40 dark:hover:text-gray-200">Delete</button></div></article>
+                      <article class="py-4"><p class="break-words text-sm font-medium">{schedule.name}</p><p class="mt-1 text-xs text-gray-500">Every {intervalLabel(schedule.interval_seconds)} · {schedule.state} · sync {schedule.sync_state}</p>{#if schedule.next_action_at}<p class="mt-1 text-xs text-gray-500">Next: {localTime(schedule.next_action_at)}</p>{/if}{#if schedule.last_error}<p class="mt-1 break-words text-xs text-red-600 dark:text-red-300">{schedule.last_error === 'clarification_required' ? 'Paused because this brief needs more detail. See your inbox for the questions.' : schedule.last_error}</p>{/if}<div class="mt-2 flex flex-wrap gap-x-4 gap-y-1"><button disabled={busy || !schedulesEnabled || schedule.state !== 'active'} on:click={() => scheduleAction(schedule.id, 'run')} class="text-xs font-medium text-gray-700 hover:underline disabled:opacity-40 dark:text-gray-300">Run now</button>{#if schedule.state === 'active'}<button disabled={busy} on:click={() => scheduleAction(schedule.id, 'pause')} class="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-40 dark:hover:text-gray-200">Pause</button>{:else if schedule.state === 'paused'}<button disabled={busy || !schedulesEnabled} on:click={() => scheduleAction(schedule.id, 'resume')} class="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-40 dark:hover:text-gray-200">Resume</button>{/if}<button disabled={busy} on:click={() => scheduleAction(schedule.id, 'delete')} class="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-40 dark:hover:text-gray-200">Delete</button></div></article>
                     {/each}
                   </div>
                 {/if}
@@ -506,6 +570,6 @@
     </div>
   </main>
   {#if pane === 'research' && access && !loading}
-    <footer class="shrink-0 px-4 pb-4 pt-2 sm:px-6"><form class="mx-auto max-w-3xl" on:submit|preventDefault={() => selected ? command('instruct') : createRun()}>{#if !selected}<div class="mb-2 flex flex-wrap items-center gap-2 text-xs text-gray-500"><label for="research-concurrency">Max concurrent investigators</label><select id="research-concurrency" bind:value={maxConcurrency} disabled={busy || !researchAvailable} class="rounded-lg border border-gray-200 bg-transparent px-2 py-1 dark:border-gray-700">{#each [1,2,4,8,14] as limit}<option value={limit}>{limit}</option>{/each}</select><p class="basis-full">The planner chooses the tasks; this limits how many can run at once.</p></div>{/if}<MessageComposerShell><label class="sr-only" for={selected ? 'instruction' : 'brief'}>{selected ? 'Add instruction' : 'Research brief'}</label>{#if selected}<textarea id="instruction" bind:value={instruction} disabled={!canInstruct || busy} maxlength="16000" rows="2" placeholder={terminal ? 'This research session has ended' : 'Add an instruction…'} on:keydown={composerKey} class="max-h-48 w-full resize-y bg-transparent px-4 pt-3 text-sm outline-none placeholder:text-gray-400 disabled:opacity-50"></textarea>{:else}<textarea id="brief" bind:value={brief} disabled={busy || !researchAvailable} required maxlength="16000" rows="2" placeholder="What would you like to research?" on:keydown={composerKey} class="max-h-48 w-full resize-y bg-transparent px-4 pt-3 text-sm outline-none placeholder:text-gray-400 disabled:opacity-50"></textarea>{/if}<div class="flex justify-end px-3 pb-3"><button type="submit" disabled={busy || (selected ? !canInstruct || !instruction.trim() : !researchAvailable || !brief.trim())} class="rounded-full bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:opacity-40 dark:bg-gray-100 dark:text-gray-900">{selected ? 'Send instruction' : 'Start research'}</button></div></MessageComposerShell></form></footer>
+    <footer class="shrink-0 px-4 pb-4 pt-2 sm:px-6"><form class="mx-auto max-w-3xl" on:submit|preventDefault={() => selected ? sendInstruction() : createRun()}>{#if !selected}<div class="mb-2 flex flex-wrap items-center gap-2 text-xs text-gray-500"><label for="research-concurrency">Max concurrent investigators</label><select id="research-concurrency" bind:value={maxConcurrency} disabled={busy || !researchAvailable} class="rounded-lg border border-gray-200 bg-transparent px-2 py-1 dark:border-gray-700">{#each [1,2,4,8,14] as limit}<option value={limit}>{limit}</option>{/each}</select><p class="basis-full">The planner chooses the tasks; this limits how many can run at once.</p></div>{/if}<MessageComposerShell><label class="sr-only" for={selected ? 'instruction' : 'brief'}>{selected ? awaitingInput ? 'Answer research questions' : 'Add instruction' : 'Research brief'}</label>{#if selected}<textarea id="instruction" bind:value={instruction} disabled={!canInstruct || busy} maxlength="16000" rows="2" placeholder={terminal ? 'This research session has ended' : awaitingInput ? 'Answer the questions…' : 'Add an instruction…'} on:keydown={composerKey} class="max-h-48 w-full resize-y bg-transparent px-4 pt-3 text-sm outline-none placeholder:text-gray-400 disabled:opacity-50"></textarea>{:else}<textarea id="brief" bind:value={brief} disabled={busy || !researchAvailable} required maxlength="16000" rows="2" placeholder="What would you like to research?" on:keydown={composerKey} class="max-h-48 w-full resize-y bg-transparent px-4 pt-3 text-sm outline-none placeholder:text-gray-400 disabled:opacity-50"></textarea>{/if}<div class="flex justify-end px-3 pb-3"><button type="submit" disabled={busy || (selected ? !canInstruct || !instruction.trim() : !researchAvailable || !brief.trim())} class="rounded-full bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:opacity-40 dark:bg-gray-100 dark:text-gray-900">{selected ? awaitingInput ? 'Continue research' : 'Send instruction' : 'Start research'}</button></div></MessageComposerShell></form></footer>
   {/if}
 </div>

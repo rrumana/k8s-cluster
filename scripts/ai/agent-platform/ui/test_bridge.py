@@ -81,7 +81,7 @@ def test_forward_only_allowlisted_headers_and_routes(monkeypatch):
             assert calls[-1][2]['headers']['idempotency-key'] == 'stable-fixture-key'
         for method, path in [
             ('GET', '/bridge/schedules'), ('GET', '/bridge/inbox'), ('GET', '/bridge/capabilities'),
-            ('GET', '/bridge/runs/' + resource + '/progress'), ('POST', '/bridge/runs/' + resource + '/title'),
+            ('GET', '/bridge/runs/' + resource + '/progress'), ('GET', '/bridge/runs/' + resource + '/clarification'), ('POST', '/bridge/runs/' + resource + '/clarification/' + resource), ('POST', '/bridge/runs/' + resource + '/title'),
             ('POST', '/bridge/schedules'), ('POST', '/bridge/schedules/' + resource + '/pause'),
             ('POST', '/bridge/schedules/' + resource + '/resume'), ('POST', '/bridge/schedules/' + resource + '/run'),
             ('DELETE', '/bridge/schedules/' + resource), ('POST', '/bridge/inbox/' + resource + '/read'),
@@ -90,6 +90,11 @@ def test_forward_only_allowlisted_headers_and_routes(monkeypatch):
             response = client.request(method, path, headers={'authorization': 'Bearer session', 'idempotency-key': 'stable-fixture-key'})
             assert response.status_code == 200
             assert calls[-1][2]['headers']['idempotency-key'] == 'stable-fixture-key'
+        response = client.get('/bridge/memories/search?q=solar%20preferences', headers={'authorization': 'Bearer session'})
+        assert response.status_code == 200
+        assert calls[-1][1].endswith('/memories/search?q=solar+preferences')
+        assert client.get('/bridge/memories/search?q=a&q=b', headers={'authorization': 'Bearer session'}).status_code == 400
+        assert client.get('/bridge/memories/search?unexpected=a', headers={'authorization': 'Bearer session'}).status_code == 400
         assert client.get('/bridge/runs/not-a-uuid/progress', headers={'authorization': 'Bearer session'}).status_code == 404
         assert client.post('/bridge/runs/' + resource + '/progress', headers={'authorization': 'Bearer session'}).status_code == 404
         assert client.post('/bridge/schedules/' + resource + '/unexpected', headers={'authorization': 'Bearer session'}).status_code == 404
