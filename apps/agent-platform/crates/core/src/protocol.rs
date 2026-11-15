@@ -193,6 +193,9 @@ impl Effort {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct PhaseResponse {
+    /// Surface-only transformations applied before full contract validation.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub normalizations: Vec<String>,
     pub tasks: Vec<String>,
     pub finding: Option<String>,
     pub draft_id: Option<String>,

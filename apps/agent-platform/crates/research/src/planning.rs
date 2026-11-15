@@ -679,7 +679,36 @@ pub(super) fn parse_incremental_plan(
     )
     .map_err(|_| malformed())?;
     validate_contract(&contract, request)?;
-    response.work_packets = packets(value, request)?;
+    // A navigation label carries no research scope. Missing labels can be
+    // derived from validated stable IDs without another model deliberation.
+    // Existing invalid labels and all substantive fields still fail validation.
+    let mut labelled = value.clone();
+    for packet in labelled
+        .get_mut("work_packets")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(malformed)?
+    {
+        let object = packet.as_object_mut().ok_or_else(malformed)?;
+        if !object.contains_key("task") {
+            let id = object
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|id| {
+                    !id.is_empty()
+                        && id.len() <= 48
+                        && id
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+                })
+                .ok_or_else(malformed)?;
+            let label = id.replace(['_', '-'], " ");
+            object.insert("task".into(), json!(label));
+            if response.normalizations.is_empty() {
+                response.normalizations.push("packet_label_from_id".into());
+            }
+        }
+    }
+    response.work_packets = packets(&labelled, request)?;
     if request.review_action == Some(agent_core::protocol::ReviewAction::Edit)
         && !response.work_packets.is_empty()
     {
@@ -893,6 +922,40 @@ mod tests {
         let mut missing = value.clone();
         missing["work_packets"][0]["requirement_ids"] = json!(["nonexistent"]);
         assert!(parse_incremental_plan(&missing, &req).is_err());
+    }
+    #[test]
+    fn missing_display_label_does_not_require_new_research_planning() {
+        let (req, mut value) = incremental_plan_fixture();
+        let scope = value["work_packets"][0]["scope"].clone();
+        value["work_packets"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("task");
+        assert!(packets(&value, &req).is_err()); // legacy remains strict
+        let parsed = parse_incremental_plan(&value, &req).unwrap();
+        assert_eq!(parsed.work_packets[0].task, "prices");
+        assert_eq!(parsed.work_packets[0].scope, scope.as_str().unwrap());
+        assert_eq!(parsed.normalizations, ["packet_label_from_id"]);
+        value["work_packets"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("stop_when");
+        assert!(parse_incremental_plan(&value, &req).is_err());
+    }
+    #[test]
+    #[ignore = "validates an operator-supplied private plan fixture without model calls"]
+    fn validate_private_incremental_plan() {
+        let input = std::fs::read(std::env::var("INCREMENTAL_PLAN_FIXTURE").unwrap()).unwrap();
+        let fixture: Value = serde_json::from_slice(&input).unwrap();
+        let request: PhaseRequest = serde_json::from_value(fixture["request"].clone()).unwrap();
+        assert!(request.incremental);
+        let parsed = parse_incremental_plan(&fixture["plan"], &request).unwrap();
+        assert!(!parsed.work_packets.is_empty());
+        assert!(
+            parsed
+                .normalizations
+                .contains(&"packet_label_from_id".into())
+        );
     }
     #[test]
     fn incremental_followup_cannot_move_the_completion_criteria() {
