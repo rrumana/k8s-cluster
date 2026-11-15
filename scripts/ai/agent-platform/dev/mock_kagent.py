@@ -152,7 +152,7 @@ class Fixture:
                                     {'id':'dependent','task':'Assess dependent evidence','scope':'Compare against base','exclusions':['Duplicating base'],'depends_on':['base'],'effort':'quick','stop_when':'Comparison captured'},
                                 ]
                                 answer['work_packets'] = packets
-                            elif 'E2E_FALLBACK' in payload:
+                            elif 'E2E_FALLBACK' in payload or 'E2E_SLICE_DEADLINE' in payload:
                                 packets = [{'id':'base','task':'Gather base evidence','scope':'Evidence for base','exclusions':['Unfinished comparison'],'depends_on':[],'effort':'quick','stop_when':'Source captured'}]
                                 answer['work_packets'] = packets
                             answer['answer_contract'] = {'requirements':[{'id':'core_question','question':'What does the fixture evidence show?','priority':'core'}], 'constraints':[], 'unknowns':[]}
@@ -162,7 +162,7 @@ class Fixture:
                             for packet in packets: packet['requirement_ids'] = ['core_question']
                 if prompt.get('prompt_version', 0) >= 6 and prompt.get('phase') == 'research':
                     answer = {'slice_state':'complete','finding':'Fixture finding with a traceable source.','stop_reason':'The narrow fixture question is answered.','next_action':''}
-                    if any(marker in payload for marker in ('E2E_CHECKPOINT_DAG','E2E_FALLBACK')) and prompt.get('work_packet',{}).get('id') == 'base' and prompt.get('slice') == 0:
+                    if any(marker in payload for marker in ('E2E_CHECKPOINT_DAG','E2E_FALLBACK','E2E_SLICE_DEADLINE')) and prompt.get('work_packet',{}).get('id') == 'base' and prompt.get('slice') == 0:
                         answer = {'slice_state':'continue','finding':'','stop_reason':'One sourced claim was saved.','next_action':'Check the remaining comparison.'}
                 if prompt.get('prompt_version', 0) >= 6 and prompt.get('phase') == 'review':
                     answer.update({'review_action':'accept','review_issues':[]})
@@ -187,7 +187,7 @@ class Fixture:
                 # Structured fixture metadata only: never store prompt/thought text.
                 self.events.append({'run_id':run_id, 'phase':'plan_audit' if is_plan_reviewer else prompt.get('phase'), 'revision':recursive(prompt.get('brief', {}),'revision'), 'agent':agent, 'packet_id':work.get('id'), 'depends_on':work.get('depends_on', []), 'prerequisite_findings':len(prompt.get('findings', [])), 'owner_clarifications':len(prompt.get('owner_clarifications', [])), 'search_limit':prompt.get('search_limit'), 'planner_retry':bool(prompt.get('validation_feedback')), 'has_artifact':answer is not None, 'scope_feedback_received':SCOPE_FEEDBACK in json.dumps(prompt.get('validation_feedback', {})), 'audit_approved':answer.get('approved') if is_plan_reviewer else None, 'audit_questions':len(answer.get('questions', [])) if is_plan_reviewer else 0, 'prompt_version':prompt.get('prompt_version')})
                 task_id = 'task-' + msgid
-                self.tasks[task_id] = {'session': sid, 'answer': answer, 'held': 'checkpoint' if prompt.get('phase') == 'research' and any(marker in payload for marker in ('E2E_CHECKPOINT_DAG','E2E_FALLBACK')) and prompt.get('work_packet',{}).get('id') == 'base' else ('cancel' if 'E2E_CANCEL' in payload and prompt.get('phase') != 'clarify' else ('review' if 'E2E_HOLD' in payload and 'review' in agent and not is_plan_reviewer else '')), 'agent': agent, 'cancelled': False, 'message_id': msgid}
+                self.tasks[task_id] = {'session': sid, 'answer': answer, 'held': 'checkpoint' if prompt.get('phase') == 'research' and any(marker in payload for marker in ('E2E_CHECKPOINT_DAG','E2E_FALLBACK','E2E_SLICE_DEADLINE')) and prompt.get('work_packet',{}).get('id') == 'base' else ('cancel' if 'E2E_CANCEL' in payload and prompt.get('phase') != 'clarify' else ('review' if 'E2E_HOLD' in payload and 'review' in agent and not is_plan_reviewer else '')), 'agent': agent, 'cancelled': False, 'message_id': msgid}
                 if is_plan_reviewer and ('E2E_AUDIT_AMBIGUOUS' in payload or 'E2E_AUDIT_HOLD' in payload):
                     self.tasks[task_id]['held'] = 'audit'
                 if is_plan_reviewer and 'E2E_AUDIT_AMBIGUOUS' in payload and msgid not in self.dropped_audits:
