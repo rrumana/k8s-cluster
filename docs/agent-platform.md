@@ -80,6 +80,8 @@ them. Checkpoints preserve claims with exact supporting quotes; later slices can
 reuse earlier passages from the same packet. A timeout or ambiguous cancellation
 never creates evidence or frees a permit. Snapshot manifests bind ordered finding
 and checkpoint references plus gaps to an immutable ID/digest.
+Blocked packets can contribute evidence while remaining explicit task gaps;
+completion requires the matching operation's completed packet receipt and evidence.
 
 If an investigator stops without a checkpoint, new workflows attempt one tool-free
 extraction from its saved passages after confirming termination. Exact quotes are
@@ -216,6 +218,9 @@ so one failed engine does not suspend healthy ones. Empty partial results explic
 indicate incomplete coverage.
 Bounded backoff respects `Retry-After`, while unrelated sites can still be read
 independently. These free engines provide no quota or availability guarantee.
+The IPv4 reader distinguishes a hostname with no address from other network errors.
+That result is cached briefly across paths and HTTP/HTTPS, with guidance to use
+another observed source; it does not establish permanent or IPv6 unavailability.
 Process-local search caches and cooldowns reset when the research MCP restarts.
 Metrics distinguish complete, partial and empty results, backend latency, and
 engine selection/failure/backoff events. Engine selection is not a provider wire
@@ -333,9 +338,11 @@ and [Storage and backups](storage-backups.md).
   four of six packets immediately. Investigators retained 36 passages but only
   three checkpoints; the first provisional review assessed zero requirements
   answered, two partial and five unanswered. A later reviewer stream failed.
-  The approved partial then encountered a fallback publication metadata conflict.
-  Passage extraction and exact fallback publication recovery are under qualification;
-  full-answer quality and retrieval throughput remain unqualified.
+  The approved partial encountered a fallback publication metadata conflict and
+  subsequently published after its exact-draft binding was repaired. Run `390beb29`
+  clarified in 14 seconds and planned in 67 seconds. Its first round produced thin
+  evidence; review requested targeted follow-ups. Passage extraction is deployed;
+  full-answer quality and sustained useful retrieval throughput remain unqualified.
 - Free search engines have no availability guarantee. IPv6 remains separate work:
   Eva router advertisements are disabled and search Pods use IPv4. Qualify a stable
   restricted egress path before considering dual stack; no IP rotation is planned.

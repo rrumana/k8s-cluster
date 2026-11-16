@@ -34,6 +34,8 @@ class FetchError(ValueError):
             detail['advice'] = 'Do not rephrase and retry before the retry interval. Use already available evidence, report the coverage gap, and do not guess URLs.'
         if self.code in ('NOT_FOUND', 'ACCESS_DENIED', 'AUTH_REQUIRED'):
             detail['advice'] = 'Use another observed source URL or report the coverage gap; do not guess paths or URLs.'
+        if self.code == 'DNS_NO_IPV4':
+            detail['advice'] = 'Use another observed source or report the coverage gap; changing the path or scheme will not fix this DNS result. Do not guess a hostname.'
         if hasattr(self, 'unavailable_engines'):
             detail['unavailable_engines'] = self.unavailable_engines
         return detail
@@ -66,7 +68,7 @@ _NEGATIVE_LIMIT = 512
 def _negative_check(url, origin):
     with _NEGATIVE_LOCK:
         current = time.monotonic()
-        for key in (("url", url), ("origin", origin)):
+        for key in (("url", url), ("origin", origin), ("host", origin[1])):
             entry = _NEGATIVE.get(key)
             if entry is None:
                 continue
@@ -78,13 +80,13 @@ def _negative_check(url, origin):
             raise FetchError(code, message, retryable, math.ceil(expiry-current))
 
 def _negative_record(url, origin, error):
-    if error.code not in ("NOT_FOUND", "ACCESS_DENIED", "AUTH_REQUIRED", "RATE_LIMITED", "UPSTREAM_HTTP_ERROR", "NETWORK_ERROR", "TIMEOUT"):
+    if error.code not in ("NOT_FOUND", "ACCESS_DENIED", "AUTH_REQUIRED", "RATE_LIMITED", "UPSTREAM_HTTP_ERROR", "NETWORK_ERROR", "TIMEOUT", "DNS_NO_IPV4"):
         return
     if error.code == "UPSTREAM_HTTP_ERROR" and not error.retryable:
         return
     # 404/403 apply only to the exact URL; rate limits apply to the origin.
-    key = ("origin", origin) if error.code in ("RATE_LIMITED", "NETWORK_ERROR", "TIMEOUT") else ("url", url)
-    default = 120 if error.code == "NOT_FOUND" else 60 if error.code in ("ACCESS_DENIED", "AUTH_REQUIRED", "RATE_LIMITED") else 10
+    key = ("host", origin[1]) if error.code == "DNS_NO_IPV4" else ("origin", origin) if error.code in ("RATE_LIMITED", "NETWORK_ERROR", "TIMEOUT") else ("url", url)
+    default = 120 if error.code in ("NOT_FOUND", "DNS_NO_IPV4") else 60 if error.code in ("ACCESS_DENIED", "AUTH_REQUIRED", "RATE_LIMITED") else 10
     delay = min(MAX_RETRY_AFTER, max(1, error.retry_after if error.retry_after is not None else default) + random.uniform(0, 1))
     error.retry_after = math.ceil(delay)
     with _NEGATIVE_LOCK:
@@ -119,7 +121,14 @@ def resolve_public(host, port):
     if literal is not None:
         addresses = [str(literal)]
     else:
-        addresses = sorted({r[4][0] for r in socket.getaddrinfo(host + ".", port, socket.AF_INET, socket.SOCK_STREAM)})
+        try:
+            addresses = sorted({r[4][0] for r in socket.getaddrinfo(host + ".", port, socket.AF_INET, socket.SOCK_STREAM)})
+        except socket.gaierror as error:
+            if error.errno in {socket.EAI_NONAME, getattr(socket, 'EAI_NODATA', socket.EAI_NONAME)}:
+                raise FetchError("DNS_NO_IPV4", "The public reader found no IPv4 address for this hostname", True) from None
+            raise
+        if not addresses:
+            raise FetchError("DNS_NO_IPV4", "The public reader found no IPv4 address for this hostname", True)
     parsed = [ipaddress.ip_address(ip) for ip in addresses]
     if not parsed or any(not isinstance(ip, ipaddress.IPv4Address) or not ip.is_global or ip.is_multicast or ip.is_reserved for ip in parsed):
         raise ValueError("Destination resolves to a private or reserved address")
@@ -155,6 +164,9 @@ def fetch(url, *, max_bytes=MAX_BYTES, accepted_types=None, binary=False):
         _negative_check(url, origin)
         try:
             ip = resolve_public(host, port)
+        except FetchError as error:
+            _negative_record(url, origin, error)
+            raise
         except OSError:
             error = FetchError("NETWORK_ERROR", "Public source connection or DNS lookup failed", True)
             _negative_record(url, origin, error)

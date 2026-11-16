@@ -20,6 +20,8 @@ use std::time::Duration;
 use subtle::ConstantTimeEq;
 use tokio::time::Instant;
 use uuid::Uuid;
+#[cfg(test)]
+mod completion_tests;
 mod extraction;
 #[cfg(test)]
 mod fallback_tests;
@@ -2528,6 +2530,16 @@ impl Service {
     }
     /// Freeze this cycle before observing/cancelling work; no global tombstone is
     /// created, so accepted evidence can still be reviewed and published.
+    async fn completed_incremental_packets(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        run_id: Uuid,
+        request: &PhaseRequest,
+    ) -> Result<std::collections::HashSet<(i16, String)>> {
+        let rows: Vec<(i16, String)> = sqlx::query_as("SELECT DISTINCT p.cycle::smallint,p.packet_id FROM research_phase_receipts r JOIN research_packet_operations p ON p.run_id=r.run_id AND p.revision=$2 AND p.cycle=(r.request->>'cycle')::int AND p.packet_id=r.request->'work'->>'id' AND p.slice=COALESCE((r.request->>'slice')::int,0) JOIN agent_operations o ON o.id=p.operation_id AND o.run_id=r.run_id AND o.step_key='phase-'||encode(sha256(convert_to(r.idempotency_key,'UTF8')),'hex') AND o.status='completed' WHERE r.run_id=$1 AND r.request->'brief'=$3 AND r.request->>'phase'='research' AND p.cycle<=$4 AND r.response->>'slice_state'='complete' AND (EXISTS(SELECT 1 FROM research_findings f WHERE f.operation_id=o.id AND f.run_id=p.run_id AND f.revision=p.revision AND f.cycle=p.cycle AND r.response->>'finding'='finding:'||f.operation_id::text) OR EXISTS(SELECT 1 FROM research_checkpoints c WHERE c.operation_id=o.id AND r.response->>'checkpoint'='checkpoint:'||c.id::text))")
+            .bind(run_id).bind(request.brief.revision as i64).bind(json!(request.brief)).bind(request.cycle as i32)
+            .fetch_all(&mut **tx).await?;
+        Ok(rows.into_iter().collect())
+    }
     async fn snapshot(&self, run_id: Uuid, request: &PhaseRequest) -> Result<PhaseResponse> {
         if !request.incremental || !request.evidence_refs || request.cycle == 0 {
             return Err(invalid());
@@ -2561,6 +2573,8 @@ impl Service {
             return Err(evidence_context_limit());
         }
         let mut gaps = request.gaps.clone();
+        let completed_packets =
+            Self::completed_incremental_packets(&mut tx, run_id, request).await?;
         let plans: Vec<(i32,Value)> = sqlx::query_as("SELECT (request->>'cycle')::int,response FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='plan' AND request->'brief'=$2 AND (request->>'cycle')::int<=$3 AND response IS NOT NULL ORDER BY (request->>'cycle')::int,created_at")
             .bind(run_id).bind(json!(request.brief)).bind(request.cycle as i32).fetch_all(&mut *tx).await?;
         for (cycle, plan) in plans {
@@ -2578,10 +2592,8 @@ impl Service {
                     .get("task")
                     .and_then(Value::as_str)
                     .ok_or_else(conflict)?;
-                let complete:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='research' AND request->'brief'=$2 AND request->'work'->>'id'=$3 AND (request->>'cycle')::int=$4 AND response->>'slice_state'='complete' AND (response->>'finding' IS NOT NULL OR response->>'checkpoint' IS NOT NULL))")
-                    .bind(run_id).bind(json!(request.brief)).bind(id).bind(cycle).fetch_one(&mut *tx).await?;
-                if !complete {
-                    let gap = format!("Unfinished research: {task}");
+                if !completed_packets.contains(&(cycle as i16, id.to_owned())) {
+                    let gap = format!("Cycle {cycle}: Unfinished research: {task}");
                     if !gaps.contains(&gap) {
                         gaps.push(gap);
                     }
@@ -2787,43 +2799,67 @@ impl Service {
         let mut completed = std::collections::HashMap::<(i16, String), usize>::new();
         for row in records {
             findings.push(format!("finding:{}", row.get::<Uuid, _>("operation_id")));
-            *completed
-                .entry((row.get("cycle"), row.get("task")))
-                .or_default() += 1;
-        }
-        if request.incremental {
-            let completed_checkpoints=sqlx::query("SELECT (r.request->>'cycle')::smallint AS cycle,r.request->>'task' AS task FROM research_phase_receipts r WHERE r.run_id=$1 AND r.request->'brief'=$2 AND r.request->>'phase'='research' AND (r.request->>'cycle')::int<=$3 AND r.response->>'slice_state'='complete' AND r.response->>'finding' IS NULL AND EXISTS(SELECT 1 FROM research_checkpoints c JOIN research_packet_operations p ON p.operation_id=c.operation_id JOIN agent_operations o ON o.id=c.operation_id WHERE p.run_id=r.run_id AND o.status='completed' AND 'checkpoint:'||c.id::text=r.response->>'checkpoint')")
-                .bind(run_id).bind(json!(request.brief)).bind(request.cycle as i32).fetch_all(&mut *tx).await?;
-            for row in completed_checkpoints {
+            if !request.incremental {
                 *completed
                     .entry((row.get("cycle"), row.get("task")))
                     .or_default() += 1;
             }
         }
+        let completed_packets = if request.incremental {
+            Self::completed_incremental_packets(&mut tx, run_id, request).await?
+        } else {
+            std::collections::HashSet::new()
+        };
         if findings.len() > 168 {
             return Err(evidence_context_limit());
         }
         let rows = sqlx::query("SELECT request,response FROM research_phase_receipts WHERE run_id=$1 AND request->'brief'=$2 AND request->>'phase'='plan' AND (request->>'cycle')::int <= $3 ORDER BY (request->>'cycle')::int,idempotency_key")
             .bind(run_id).bind(json!(request.brief)).bind(request.cycle as i32).fetch_all(&mut *tx).await?;
-        let mut plans = std::collections::BTreeMap::<u8, Vec<String>>::new();
+        let mut plans = std::collections::BTreeMap::<u8, Vec<(String, String)>>::new();
         for row in rows {
             let payload: Value = row.get("request");
             let cycle = payload.get("cycle").and_then(Value::as_u64).unwrap_or(0) as u8;
-            if let Some(value) = row.get::<Option<Value>, _>("response")
-                && let Some(tasks) = strings(value.get("tasks"))
-            {
-                plans.entry(cycle).or_insert(tasks);
+            if let Some(value) = row.get::<Option<Value>, _>("response") {
+                let tasks = if request.incremental {
+                    match value.get("work_packets") {
+                        None => Some(Vec::new()),
+                        Some(value) => value.as_array().and_then(|packets| {
+                            packets
+                                .iter()
+                                .map(|packet| {
+                                    Some((
+                                        packet.get("id")?.as_str()?.to_owned(),
+                                        packet.get("task")?.as_str()?.to_owned(),
+                                    ))
+                                })
+                                .collect()
+                        }),
+                    }
+                } else {
+                    strings(value.get("tasks")).map(|tasks| {
+                        tasks
+                            .into_iter()
+                            .map(|task| (String::new(), task))
+                            .collect()
+                    })
+                };
+                if let Some(tasks) = tasks {
+                    plans.entry(cycle).or_insert(tasks);
+                }
             }
         }
         let mut gaps = Vec::new();
         for cycle in 1..=request.cycle {
             match plans.get(&cycle) {
                 Some(tasks) => {
-                    for task in tasks {
-                        let available = completed.entry((cycle as i16, task.clone())).or_default();
-                        if *available > 0 {
-                            *available -= 1;
+                    for (id, task) in tasks {
+                        let is_complete = if request.incremental {
+                            completed_packets.contains(&(cycle as i16, id.clone()))
                         } else {
+                            let available = completed.entry((cycle as i16, task.clone())).or_default();
+                            if *available > 0 { *available -= 1; true } else { false }
+                        };
+                        if !is_complete {
                             gaps.push(if request.scoped_planning { planning::missing_gap(cycle, task, &request.gaps) } else { format!("Cycle {cycle}: {task}") });
                         }
                     }
@@ -4453,8 +4489,9 @@ mod tests {
                 .is_err()
         );
         tx.rollback().await.unwrap();
-        sqlx::raw_sql("CREATE TABLE agent_operations(run_id uuid NOT NULL,agent_namespace text NOT NULL,agent_name text NOT NULL,status text NOT NULL,started_at timestamptz,updated_at timestamptz NOT NULL,terminal_observed_at timestamptz)").execute(&db).await.unwrap();
-        sqlx::query("INSERT INTO agent_operations VALUES($1,'agents','plan','completed',now()-interval '301 seconds',now(),NULL)").bind(run).execute(&db).await.unwrap();
+        sqlx::raw_sql("CREATE TABLE agent_operations(run_id uuid NOT NULL,agent_namespace text NOT NULL,agent_name text NOT NULL,status text NOT NULL,started_at timestamptz,updated_at timestamptz NOT NULL,terminal_observed_at timestamptz,id uuid,step_key text)").execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO agent_operations VALUES($1,'agents','plan','completed',now()-interval '301 seconds',now(),NULL,NULL,NULL)").bind(run).execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO agent_operations VALUES($1,'agents','research','completed',NULL,now(),NULL,$2,'phase-'||encode(sha256(convert_to('research-key','UTF8')),'hex'))").bind(run).bind(operation).execute(&db).await.unwrap();
         let agent = |name: &str| session::ResourceReference {
             namespace: "agents".into(),
             name: name.into(),
@@ -4479,7 +4516,7 @@ mod tests {
             true,
         )
         .unwrap();
-        sqlx::raw_sql("CREATE TABLE runs(id uuid PRIMARY KEY,state jsonb NOT NULL); CREATE TABLE research_cancellations(run_id uuid PRIMARY KEY); CREATE TABLE research_findings(operation_id uuid,run_id uuid,revision bigint,cycle smallint,task text,created_at timestamptz DEFAULT now()); CREATE TABLE research_phase_receipts(run_id uuid,request jsonb,response jsonb,created_at timestamptz DEFAULT now())").execute(&db).await.unwrap();
+        sqlx::raw_sql("CREATE TABLE runs(id uuid PRIMARY KEY,state jsonb NOT NULL); CREATE TABLE research_cancellations(run_id uuid PRIMARY KEY); CREATE TABLE research_findings(operation_id uuid,run_id uuid,revision bigint,cycle smallint,task text,created_at timestamptz DEFAULT now()); CREATE TABLE research_phase_receipts(run_id uuid,request jsonb,response jsonb,created_at timestamptz DEFAULT now(),idempotency_key text)").execute(&db).await.unwrap();
         let mut run_state = Run::new(NewRun {
             kind: RunKind::Research,
             brief: "Compare sources".into(),
@@ -4501,16 +4538,16 @@ mod tests {
             )
             .bind(run)
             .bind(json!({"phase":"plan","brief":req.brief,"cycle":cycle}))
-            .bind(json!({"work_packets":[{"id":"same-id","task":task}]}))
+            .bind(json!({"work_packets":[{"id":"packet","task":task}]}))
             .execute(&db)
             .await
             .unwrap();
         }
         sqlx::query(
-            "INSERT INTO research_phase_receipts(run_id,request,response) VALUES($1,$2,$3)",
+            "INSERT INTO research_phase_receipts(run_id,request,response,idempotency_key) VALUES($1,$2,$3,'research-key')",
         )
         .bind(run)
-        .bind(json!({"phase":"research","brief":req.brief,"cycle":1,"work":{"id":"same-id"}}))
+        .bind(json!({"phase":"research","brief":req.brief,"cycle":1,"work":{"id":"packet"}}))
         .bind(json!({"slice_state":"complete","checkpoint":format!("checkpoint:{checkpoint}")}))
         .execute(&db)
         .await
@@ -4521,7 +4558,10 @@ mod tests {
         snapshot_request.cycle = 2;
         snapshot_request.gaps.clear();
         let snapshot_result = service.snapshot(run, &snapshot_request).await.unwrap();
-        assert_eq!(snapshot_result.gaps, vec!["Unfinished research: new task"]);
+        assert_eq!(
+            snapshot_result.gaps,
+            vec!["Cycle 2: Unfinished research: new task"]
+        );
         let contract:agent_core::protocol::AnswerContract=serde_json::from_value(json!({"requirements":[{"id":"roof","question":"How much?","priority":"core"}],"constraints":[],"unknowns":[]})).unwrap();
         let coverage:Vec<agent_core::protocol::RequirementCoverage>=serde_json::from_value(json!([{"requirement_id":"roof","status":"partial","evidence_claim_ids":[format!("checkpoint:{checkpoint}#a")],"explanation":"Some evidence exists."}])).unwrap();
         sqlx::query(
