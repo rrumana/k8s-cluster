@@ -55,16 +55,17 @@ assert.deepEqual(
 assert.equal(mapImageReference('ghcr.io/unknown/example:1.0.0', catalog), null);
 
 // Repository mappings must preserve tags/digests without claiming siblings.
-assert.deepEqual(mapImageReference('cr.agentgateway.dev/agentgateway:v1.7.0', catalog), {
-  source: 'cr.agentgateway.dev/agentgateway:v1.7.0',
-  destination: 'harbor.rcrumana.xyz/mirror/agentgateway:v1.7.0',
+const exactCatalog = { imageMappings: [{ sourcePrefix: "example.com/team/image", destinationPrefix: "harbor.rcrumana.xyz/mirror/test-image", matchExactRepository: true }] };
+assert.deepEqual(mapImageReference('example.com/team/image:v1.7.0', exactCatalog), {
+  source: 'example.com/team/image:v1.7.0',
+  destination: 'harbor.rcrumana.xyz/mirror/test-image:v1.7.0',
 });
-assert.deepEqual(mapImageReference('harbor.rcrumana.xyz/mirror/agentgateway@sha256:' + 'a'.repeat(64), catalog), {
-  source: 'cr.agentgateway.dev/agentgateway@sha256:' + 'a'.repeat(64),
-  destination: 'harbor.rcrumana.xyz/mirror/agentgateway@sha256:' + 'a'.repeat(64),
+assert.deepEqual(mapImageReference('harbor.rcrumana.xyz/mirror/test-image@sha256:' + 'a'.repeat(64), exactCatalog), {
+  source: 'example.com/team/image@sha256:' + 'a'.repeat(64),
+  destination: 'harbor.rcrumana.xyz/mirror/test-image@sha256:' + 'a'.repeat(64),
 });
-assert.equal(mapImageReference('cr.agentgateway.dev/agentgateway-other:v1', catalog), null);
-assert.equal(mapImageReference('harbor.rcrumana.xyz/mirror/agentgateway/other:v1', catalog), null);
+assert.equal(mapImageReference('example.com/team/image-other:v1', exactCatalog), null);
+assert.equal(mapImageReference('harbor.rcrumana.xyz/mirror/test-image/other:v1', exactCatalog), null);
 
 assert.deepEqual(
   mapImageReference('harbor.rcrumana.xyz/mirror/crisu1710/kube-syslog-sidecar:0.2.0', catalog),

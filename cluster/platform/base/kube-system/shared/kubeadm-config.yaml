@@ -9,8 +9,6 @@ data:
   ClusterConfiguration: |
     apiServer:
       extraArgs:
-      - name: runtime-config
-        value: certificates.k8s.io/v1beta1=true
       - name: encryption-provider-config
         value: /etc/kubernetes/encryption/provider.json
       - name: encryption-provider-config-automatic-reload

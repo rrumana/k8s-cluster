@@ -44,10 +44,7 @@
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/bitnami/", "sourcePrefix": "docker.io/bitnami/", "registryUrl": "https://index.docker.io" },
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/qdrant/", "sourcePrefix": "docker.io/qdrant/", "registryUrl": "https://index.docker.io" },
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/suse-bci/", "sourcePrefix": "registry.suse.com/bci/", "registryUrl": "https://registry.suse.com" },
-    { "destinationPrefix": "harbor.rcrumana.xyz/mirror/qmcgaw/", "sourcePrefix": "docker.io/qmcgaw/", "registryUrl": "https://index.docker.io" },
-    {"destinationPrefix": "harbor.rcrumana.xyz/mirror/huggingface/", "sourcePrefix": "ghcr.io/huggingface/", "registryUrl": "https://ghcr.io"},
-    {"destinationPrefix": "harbor.rcrumana.xyz/mirror/oauth2-proxy/", "sourcePrefix": "quay.io/oauth2-proxy/", "registryUrl": "https://quay.io"},
-    {"destinationPrefix": "harbor.rcrumana.xyz/mirror/agentgateway", "sourcePrefix": "cr.agentgateway.dev/agentgateway", "registryUrl": "https://cr.agentgateway.dev", "matchExactRepository": true}
+    { "destinationPrefix": "harbor.rcrumana.xyz/mirror/qmcgaw/", "sourcePrefix": "docker.io/qmcgaw/", "registryUrl": "https://index.docker.io" }
   ],
   "charts": [
     { "name": "cert-manager", "applicationPath": "cluster/platform/gitops/argocd/apps/cert-manager-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://charts.jetstack.io" },
