@@ -202,7 +202,7 @@ worker:
   # through GitOps after updating blueprints so startup discovery reads the
   # current files; keep the serving tier running.
   podAnnotations:
-    identity.rcrumana.xyz/blueprints-revision: "2026-11-16-retire-agent-platform"
+    identity.rcrumana.xyz/blueprints-revision: "2026-11-16-2"
   serviceAccountName: authentik
   automountServiceAccountToken: false
 
