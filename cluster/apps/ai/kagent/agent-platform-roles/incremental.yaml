@@ -91,6 +91,7 @@ metadata: {name: platform-research-bounded}
 spec:
   env:
   - {name: KAGENT_PLATFORM_BOUNDS, value: '1'}
+  - {name: KAGENT_PLATFORM_MCP_ONLY, value: '1'}
   kagent: {}
   workload:
     image: harbor.rcrumana.xyz/apps-private/kagent-research-runtime@sha256:07811822b9e06e448c19925ddb599dc5d944872eea2bb812f42551f65c36ae06
@@ -170,7 +171,7 @@ kind: Agent
 metadata: {name: platform-research-writer-incremental}
 spec:
   template: {ref: {name: platform-research-writer-incremental}}
-  harnessRef: {name: platform-research-isolated}
+  harnessRef: {name: platform-research-control}
 ---
 apiVersion: api.kagent.dev/v1alpha3
 kind: AgentTemplate
@@ -210,7 +211,7 @@ kind: Agent
 metadata: {name: platform-research-reviewer-incremental}
 spec:
   template: {ref: {name: platform-research-reviewer-incremental}}
-  harnessRef: {name: platform-research-isolated}
+  harnessRef: {name: platform-research-control}
 ---
 apiVersion: api.kagent.dev/v1alpha3
 kind: AgentTemplate
@@ -237,4 +238,4 @@ kind: Agent
 metadata: {name: platform-research-editor-incremental}
 spec:
   template: {ref: {name: platform-research-editor-incremental}}
-  harnessRef: {name: platform-research-isolated}
+  harnessRef: {name: platform-research-control}

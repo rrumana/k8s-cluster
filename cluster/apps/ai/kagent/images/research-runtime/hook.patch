@@ -2,10 +2,16 @@ diff --git a/go/adk/pkg/agent/agent.go b/go/adk/pkg/agent/agent.go
 index b5363b6..a33851d 100644
 --- a/go/adk/pkg/agent/agent.go
 +++ b/go/adk/pkg/agent/agent.go
-@@ -175,6 +175,12 @@ func createGoogleADKAgent(ctx context.Context, agentConfig *configv1.ADKAgentCon
+@@ -175,6 +175,18 @@ func createGoogleADKAgent(ctx context.Context, agentConfig *configv1.ADKAgentCon
  			makeOnToolErrorCallback(log),
  		},
  	}
++	if platformControlMode() {
++		toolsets = nil
++	}
++	if err := isolatePlatformTools(&llmAgentConfig); err != nil {
++		return nil, err
++	}
 +	if researchReportGate.Get() {
 +		attachResearchGate(&llmAgentConfig)
 +	}

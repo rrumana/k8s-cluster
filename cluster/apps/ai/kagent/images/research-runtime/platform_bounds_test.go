@@ -212,6 +212,9 @@ func (m *platformWireModel) GenerateContent(ctx context.Context, req *adkmodel.L
 		}
 		for _, group := range req.Config.Tools {
 			for _, declaration := range group.FunctionDeclarations {
+				if declaration.Name == "write_file" {
+					m.t.Fatal("native file tool exposed to MCP-only model")
+				}
 				if declaration.Name == platformBudgetTool {
 					m.t.Fatal("private budget exposed on model wire")
 				}
@@ -231,6 +234,7 @@ func TestResearchPlatformRunnerMCPBudgetAndCheckpoint(t *testing.T) {
 }
 
 func platformWireLifecycle(t *testing.T, adaptive bool) {
+	t.Setenv("KAGENT_PLATFORM_MCP_ONLY", "1")
 	clientTransport, serverTransport := mcp.NewInMemoryTransports()
 	server := mcp.NewServer(&mcp.Implementation{Name: "research-fixture", Version: "1"}, nil)
 	reservations, checkpoints, settlements := 0, 0, 0
@@ -271,7 +275,10 @@ func platformWireLifecycle(t *testing.T, adaptive bool) {
 	}
 	defer set.(io.Closer).Close()
 	model := &platformWireModel{t: t}
-	cfg := llmagent.Config{Name: "bounded", Model: model, Toolsets: []tool.Toolset{set}}
+	cfg := llmagent.Config{Name: "bounded", Model: model, Tools: []tool.Tool{researchTestTool("write_file")}, Toolsets: []tool.Toolset{set}}
+	if err := isolatePlatformTools(&cfg); err != nil {
+		t.Fatal(err)
+	}
 	attachPlatformBounds(&cfg)
 	a, err := llmagent.New(cfg)
 	if err != nil {
