@@ -42,7 +42,10 @@ The incremental pipeline uses the [shared planner](../cluster/apps/ai/kagent/age
 and dedicated [investigator, writer, editor and reviewer roles](../cluster/apps/ai/kagent/agent-platform-roles/incremental.yaml).
 The runtime exposes declared MCP tools only to investigators. Planning, writing,
 editing and review have no model tools; implicit filesystem, shell and delegation
-tools are disabled for these platform roles. Reports remain **model-generated
+tools are disabled for these platform roles. A complete JSON object ends a control
+response and closes its provider stream; the service still validates its contract.
+Incomplete or malformed objects are not completed automatically. Usage is unknown
+when the provider has not reported it before the stream closes. Reports remain **model-generated
 and unverified**. A saved passage proves what was returned; an exact quote, checked
 arithmetic or model review does not independently establish a claim's truth.
 Fixture mode is labeled `Test only`; unknown capability mode disables new work.
@@ -314,8 +317,11 @@ and [Storage and backups](storage-backups.md).
   in its post-answer clarification but requested another question round before
   planning. Run `5a1364b5` advanced directly from the answer to Plan, but both
   attempts misnumbered owner quote references and failed contract validation
-  after 142 seconds. Exact-quote reference resolution is under qualification;
-  full-answer quality and retrieval throughput remain unqualified.
+  after 142 seconds. Exact-quote reference resolution is deployed. Run `c0b554bd`
+  produced a contract-valid plan object after 64 seconds, then echoed input data;
+  its correction also overgenerated and exhausted the shared Plan window. Control
+  JSON boundaries are under qualification. Full-answer quality and retrieval
+  throughput remain unqualified.
 - Free search engines have no availability guarantee. IPv6 remains separate work:
   Eva router advertisements are disabled and search Pods use IPv4. Qualify a stable
   restricted egress path before considering dual stack; no IP rotation is planned.

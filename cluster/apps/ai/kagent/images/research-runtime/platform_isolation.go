@@ -1,13 +1,17 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"iter"
+	"log/slog"
 	"os"
 
 	"google.golang.org/adk/v2/agent/llmagent"
 	adkmodel "google.golang.org/adk/v2/model"
+	"google.golang.org/genai"
 )
 
 func platformControlMode() bool { return os.Getenv("KAGENT_PLATFORM_CONTROL") == "1" }
@@ -43,7 +47,24 @@ func (m platformControlModel) GenerateContent(ctx context.Context, req *adkmodel
 		req.Config.ToolConfig = nil
 	}
 	return func(yield func(*adkmodel.LLMResponse, error) bool) {
-		for response, err := range m.LLM.GenerateContent(ctx, req, stream) {
+		callCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		var scan controlJSONScanner
+		var pending []*adkmodel.LLMResponse
+		var finalResponse *adkmodel.LLMResponse
+		pendingBytes := 0
+		passthrough := false
+		flush := func() bool {
+			for _, item := range pending {
+				if !yield(item, nil) {
+					return false
+				}
+			}
+			pending = nil
+			return true
+		}
+	outer:
+		for response, err := range m.LLM.GenerateContent(callCtx, req, stream) {
 			if response != nil && response.Content != nil {
 				for _, part := range response.Content.Parts {
 					if part != nil && part.FunctionCall != nil {
@@ -52,9 +73,124 @@ func (m platformControlModel) GenerateContent(ctx context.Context, req *adkmodel
 					}
 				}
 			}
-			if !yield(response, err) {
-				return
+			if err != nil || response == nil || response.ErrorCode != "" {
+				if !flush() {
+					return
+				}
+				if !yield(response, err) {
+					return
+				}
+				continue
+			}
+			if passthrough {
+				if !yield(response, nil) {
+					return
+				}
+				continue
+			}
+			// A nonpartial ADK response is the complete aggregate, not a delta.
+			if !response.Partial {
+				scan = controlJSONScanner{}
+			}
+			pending = append(pending, response)
+			if response.Content != nil {
+				for _, part := range response.Content.Parts {
+					if part == nil {
+						continue
+					}
+					pendingBytes += len(part.Text)
+					if pendingBytes > 8*1024*1024 {
+						passthrough = true
+						break
+					}
+					if part.Thought || part.Text == "" {
+						continue
+					}
+					object, done, invalid := scan.add(part.Text)
+					if done {
+						slog.Info("control JSON boundary completed", "bytes", len(object))
+						// Stop the underlying HTTP stream before exposing the final event.
+						cancel()
+						final := *response
+						final.Partial, final.TurnComplete = false, true
+						final.FinishReason = genai.FinishReasonStop
+						final.Content = &genai.Content{Role: string(genai.RoleModel), Parts: []*genai.Part{{Text: object}}}
+						finalResponse = &final
+						break outer
+					}
+					if invalid {
+						passthrough = true
+						break
+					}
+				}
+			}
+			if passthrough || !response.Partial {
+				if !flush() {
+					return
+				}
+				pendingBytes = 0
+			}
+		}
+		if finalResponse != nil {
+			yield(finalResponse, nil)
+			return
+		}
+		flush()
+	}
+}
+
+// controlJSONScanner inspects each UTF-8 byte once. Only JSON whitespace may
+// precede the root; bracket characters within strings and escapes are ignored.
+// Invalid, oversized, and truncated responses retain the original stream.
+type controlJSONScanner struct {
+	buf                      []byte
+	stack                    []byte
+	started, quoted, escaped bool
+}
+
+func (s *controlJSONScanner) add(text string) (string, bool, bool) {
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if !s.started {
+			if c == ' ' || c == '\n' || c == '\r' || c == '\t' {
+				continue
+			}
+			if c != '{' {
+				return "", false, true
+			}
+			s.started = true
+		}
+		s.buf = append(s.buf, c)
+		if len(s.buf) > 8*1024*1024 {
+			return "", false, true
+		}
+		if s.quoted {
+			if s.escaped {
+				s.escaped = false
+			} else if c == '\\' {
+				s.escaped = true
+			} else if c == '"' {
+				s.quoted = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			s.quoted = true
+		case '{', '[':
+			s.stack = append(s.stack, c)
+		case '}', ']':
+			if len(s.stack) == 0 || (c == '}' && s.stack[len(s.stack)-1] != '{') || (c == ']' && s.stack[len(s.stack)-1] != '[') {
+				return "", false, true
+			}
+			s.stack = s.stack[:len(s.stack)-1]
+			if len(s.stack) == 0 {
+				if !json.Valid(s.buf) || !bytes.HasPrefix(s.buf, []byte("{")) {
+					return "", false, true
+				}
+				return string(s.buf), true, false
 			}
 		}
 	}
+	return "", false, false
 }
