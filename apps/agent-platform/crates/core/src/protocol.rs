@@ -61,6 +61,8 @@ pub struct PhaseRequest {
     #[serde(default, skip_serializing_if = "is_false")]
     pub adaptive_research: bool,
     #[serde(default, skip_serializing_if = "is_false")]
+    pub single_clarification: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
     pub fallback: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub coverage_wrapup: bool,

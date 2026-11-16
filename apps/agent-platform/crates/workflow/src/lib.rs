@@ -38,6 +38,7 @@ pub struct ResearchWorkflow {
     noninteractive: bool,
     incremental: bool,
     adaptive_research: bool,
+    single_clarification: bool,
     snapshot_id: Option<String>,
     snapshot_digest: Option<String>,
     answer_contract: Option<agent_core::protocol::AnswerContract>,
@@ -97,11 +98,14 @@ impl ResearchWorkflow {
         let scoped = adaptive && ctx.patched("clarified-scoped-research-v1");
         let incremental = scoped && input.incremental && ctx.patched("incremental-evidence-v1");
         let adaptive_research = incremental && ctx.patched("incremental-feedback-v2");
+        let single_clarification =
+            adaptive_research && ctx.patched("single-initial-clarification-v1");
         if scoped {
             ctx.state_mut(|s| {
                 s.scoped = true;
                 s.incremental = incremental;
                 s.adaptive_research = adaptive_research;
+                s.single_clarification = single_clarification;
                 s.noninteractive = input.noninteractive;
                 s.search_cap = (input.profile.budget_seconds / 12).clamp(16, 512) as u16;
             });
@@ -400,6 +404,7 @@ fn request(
         search_budget_remaining: None,
         incremental: false,
         adaptive_research: false,
+        single_clarification: false,
         fallback: false,
         coverage_wrapup: false,
         slice: 0,
@@ -593,6 +598,7 @@ fn request_v2(
         value.wrapping_up = s.soft_due;
         value.incremental = s.incremental;
         value.adaptive_research = s.adaptive_research;
+        value.single_clarification = s.single_clarification;
         value.snapshot_id = s.snapshot_id.clone();
         value.snapshot_digest = s.snapshot_digest.clone();
         value.answer_contract = s.answer_contract.clone();
@@ -667,6 +673,7 @@ fn cleanup_request(run_id: &str) -> PhaseRequest {
         search_budget_remaining: None,
         incremental: false,
         adaptive_research: false,
+        single_clarification: false,
         fallback: false,
         coverage_wrapup: false,
         slice: 0,
@@ -799,6 +806,10 @@ async fn clarification_preflight(
             s.cancelled || s.brief.as_ref().is_some_and(|b| b.revision != revision)
         })
         .await?;
+        if ctx.state(|s| s.single_clarification && !s.cancelled) {
+            ctx.state_mut(|s| s.clarified_revision = s.brief.as_ref().map(|b| b.revision));
+            return Ok(true);
+        }
     }
 }
 
@@ -839,7 +850,9 @@ async fn run_research_v2(
             });
             active_revision = Some(revision);
         }
-        if ctx.state(|s| s.scoped && s.clarified_revision != Some(revision)) {
+        if ctx.state(|s| {
+            s.scoped && !s.single_clarification && s.clarified_revision != Some(revision)
+        }) {
             if !clarification_preflight(ctx, run_id, ctx.state(|s| s.noninteractive)).await? {
                 return Ok(result(ctx, "clarification_required", None, None));
             }
@@ -2996,6 +3009,7 @@ mod tests {
             search_budget_remaining: None,
             incremental: false,
             adaptive_research: false,
+            single_clarification: false,
             fallback: false,
             coverage_wrapup: false,
             slice: 0,

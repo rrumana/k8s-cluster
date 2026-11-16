@@ -1541,7 +1541,13 @@ impl IncrementalActivities {
                 self.2.store(false, Ordering::SeqCst);
                 return Err(std::io::Error::other("confirmed remote cancellation").into());
             }
-            Phase::Clarify => out.searches_used = Some(0),
+            Phase::Clarify => {
+                out.searches_used = Some(0);
+                if request.brief.instructions[0] == "single-question" {
+                    out.questions = vec!["Which fixture?".into()];
+                    out.clarification_id = Some("question-1".into());
+                }
+            }
             Phase::Plan => {
                 if request.brief.instructions[0].starts_with("planning-exhausted")
                     && request.cycle == 2
@@ -2498,11 +2504,147 @@ async fn adaptive_revision_discards_inflight_provisional_feedback()
                     .lock()
                     .unwrap()
                     .iter()
+                    .any(|r| r.brief.revision == 2 && r.phase == Phase::Plan)
+            );
+            assert!(
+                !records
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r.brief.revision == 2 && r.phase == Phase::Clarify)
+            );
+            assert!(
+                records
+                    .lock()
+                    .unwrap()
+                    .iter()
                     .filter(|r| r.brief.revision == 2)
                     .all(|r| r
                         .feedback
                         .iter()
                         .all(|f| !f.contains("stale feedback marker")))
+            );
+            shutdown();
+            task.await??;
+            env.shutdown().await?;
+            Ok(())
+        })
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI"]
+async fn adaptive_single_clarification_then_plan_and_noninteractive_stop()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let options = LocalWorkflowEnvironmentOptions::builder()
+                .server_executable(EphemeralExe::ExistingPath(std::env::var("TEMPORAL_CLI")?))
+                .startup_timeout(Duration::from_secs(30))
+                .build();
+            let env = WorkflowEnvironment::start_local(options).await?;
+            let client = env.client().clone();
+            let runtime = Runtime::from_current_tokio(Default::default())?;
+            let queue = format!("single-clarification-{}", uuid::Uuid::new_v4());
+            let activities = IncrementalActivities::default();
+            let records = activities.0.clone();
+            let options = WorkerOptions::new(&queue)
+                .register_workflow::<ResearchWorkflow>()?
+                .register_activities(activities)
+                .build();
+            let mut worker = Worker::new(&runtime, client.clone(), options)?;
+            let shutdown = worker.shutdown_handle();
+            let task = tokio::task::spawn_local(async move { worker.run().await });
+            let start = |noninteractive| NewRun {
+                kind: RunKind::Research,
+                brief: "single-question".into(),
+                profile: Profile::default(),
+                noninteractive,
+                incremental: true,
+            };
+            let run_id = format!("single-{}", uuid::Uuid::new_v4());
+            let handle = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    start(false),
+                    WorkflowStartOptions::new(&queue, &run_id).build(),
+                )
+                .await?;
+            tokio::time::timeout(Duration::from_secs(15), async {
+                while !records
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r.run_id == run_id && r.phase == Phase::Clarify)
+                {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await?;
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert!(
+                !records
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r.run_id == run_id && r.phase == Phase::Plan)
+            );
+            handle
+                .signal(
+                    ResearchWorkflow::revise_brief,
+                    Brief {
+                        revision: 2,
+                        instructions: vec!["single-question".into(), "owner answer".into()],
+                    },
+                    WorkflowSignalOptions::default(),
+                )
+                .await?;
+            let output = tokio::time::timeout(
+                Duration::from_secs(20),
+                handle.get_result(Default::default()),
+            )
+            .await??;
+            assert_eq!(output.status, "completed");
+            let requests: Vec<_> = records
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|r| r.run_id == run_id)
+                .cloned()
+                .collect();
+            assert_eq!(
+                requests
+                    .iter()
+                    .filter(|r| r.phase == Phase::Clarify)
+                    .count(),
+                1
+            );
+            let plan = requests.iter().find(|r| r.phase == Phase::Plan).unwrap();
+            assert!(plan.single_clarification);
+            assert_eq!(
+                plan.brief.instructions,
+                vec!["single-question", "owner answer"]
+            );
+            let scheduled_id = format!("single-scheduled-{}", uuid::Uuid::new_v4());
+            let scheduled = client
+                .start_workflow(
+                    ResearchWorkflow::run,
+                    start(true),
+                    WorkflowStartOptions::new(&queue, &scheduled_id).build(),
+                )
+                .await?;
+            let output = tokio::time::timeout(
+                Duration::from_secs(20),
+                scheduled.get_result(Default::default()),
+            )
+            .await??;
+            assert_eq!(output.status, "clarification_required");
+            assert!(
+                !records
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r.run_id == scheduled_id && r.phase == Phase::Plan)
             );
             shutdown();
             task.await??;

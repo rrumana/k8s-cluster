@@ -348,6 +348,7 @@ def incremental_case(stack):
     assert final['status'] == 'completed' and final['instructions'] == [original, answer], final
     assert db_value(stack, f"SELECT count(*) FROM research_clarifications WHERE run_id='{clarified}' AND revision=1 AND answered_at IS NOT NULL AND answer='Keep fixture scope A.'") == '1'
     events = [e for e in control(stack)['events'] if e['run_id'] == clarified and e['revision'] == 2]
+    assert not any(e['phase'] == 'clarify' for e in events), events
     assert any(e['phase'] == 'plan' and e['owner_clarifications'] == 1 for e in events), events
     print('PASS: malformed clarification gets one phase-specific correction, owner answer persists and original brief reaches planning', flush=True)
 
