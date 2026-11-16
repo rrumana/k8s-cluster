@@ -544,7 +544,7 @@ impl Service {
         if !incremental {
             return Ok(());
         }
-        let (elapsed,active):(f64,bool)=sqlx::query_as("SELECT COALESCE(sum(GREATEST(0,EXTRACT(EPOCH FROM ((CASE WHEN status IN ('completed','failed','cancelled') THEN updated_at ELSE now() END)-started_at)))),0)::float8,COALESCE(bool_or(status NOT IN ('completed','failed','cancelled')),false) FROM agent_operations WHERE run_id=$1 AND agent_namespace=$2 AND agent_name=ANY($3) AND started_at IS NOT NULL")
+        let (elapsed,active):(f64,bool)=sqlx::query_as("SELECT COALESCE(sum(GREATEST(0,EXTRACT(EPOCH FROM ((CASE WHEN status IN ('completed','failed','cancelled') THEN COALESCE(terminal_observed_at,updated_at) ELSE now() END)-started_at)))),0)::float8,COALESCE(bool_or(status NOT IN ('completed','failed','cancelled')),false) FROM agent_operations WHERE run_id=$1 AND agent_namespace=$2 AND agent_name=ANY($3) AND started_at IS NOT NULL")
             .bind(run_id).bind(&self.roles.plan.namespace).bind(self.planning_role_names()).fetch_one(&mut **tx).await?;
         if elapsed >= 300.0 {
             return if active {
@@ -574,7 +574,7 @@ impl Service {
         if incremental != Some(true) {
             return Ok(());
         }
-        let elapsed:f64=sqlx::query_scalar("SELECT COALESCE(sum(GREATEST(0,EXTRACT(EPOCH FROM ((CASE WHEN status IN ('completed','failed','cancelled') THEN updated_at ELSE now() END)-started_at)))),0)::float8 FROM agent_operations WHERE run_id=$1 AND agent_namespace=$2 AND agent_name=ANY($3) AND started_at IS NOT NULL")
+        let elapsed:f64=sqlx::query_scalar("SELECT COALESCE(sum(GREATEST(0,EXTRACT(EPOCH FROM ((CASE WHEN status IN ('completed','failed','cancelled') THEN COALESCE(terminal_observed_at,updated_at) ELSE now() END)-started_at)))),0)::float8 FROM agent_operations WHERE run_id=$1 AND agent_namespace=$2 AND agent_name=ANY($3) AND started_at IS NOT NULL")
             .bind(request.run_id).bind(&self.roles.plan.namespace).bind(self.planning_role_names()).fetch_one(&self.db).await?;
         if elapsed < 300.0 {
             return Ok(());
@@ -1279,7 +1279,7 @@ impl Service {
         loop {
             self.enforce_running_planning_budget(request).await?;
             let remaining = if self.incremental_research_role.as_ref() == Some(&request.agent) {
-                let row=sqlx::query("SELECT id,EXTRACT(EPOCH FROM ((CASE WHEN status IN ('completed','failed','cancelled') THEN updated_at ELSE now() END)-started_at))::float8 AS elapsed,status FROM agent_operations WHERE run_id=$1 AND step_key=$2")
+                let row=sqlx::query("SELECT id,EXTRACT(EPOCH FROM ((CASE WHEN status IN ('completed','failed','cancelled') THEN COALESCE(terminal_observed_at,updated_at) ELSE now() END)-started_at))::float8 AS elapsed,status FROM agent_operations WHERE run_id=$1 AND step_key=$2")
                     .bind(request.run_id).bind(&request.step_key).fetch_optional(&self.db).await?;
                 row.and_then(|row| {
                     row.get::<Option<f64>, _>("elapsed").map(|elapsed| {
@@ -4335,8 +4335,8 @@ mod tests {
                 .is_err()
         );
         tx.rollback().await.unwrap();
-        sqlx::raw_sql("CREATE TABLE agent_operations(run_id uuid NOT NULL,agent_namespace text NOT NULL,agent_name text NOT NULL,status text NOT NULL,started_at timestamptz,updated_at timestamptz NOT NULL)").execute(&db).await.unwrap();
-        sqlx::query("INSERT INTO agent_operations VALUES($1,'agents','plan','completed',now()-interval '301 seconds',now())").bind(run).execute(&db).await.unwrap();
+        sqlx::raw_sql("CREATE TABLE agent_operations(run_id uuid NOT NULL,agent_namespace text NOT NULL,agent_name text NOT NULL,status text NOT NULL,started_at timestamptz,updated_at timestamptz NOT NULL,terminal_observed_at timestamptz)").execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO agent_operations VALUES($1,'agents','plan','completed',now()-interval '301 seconds',now(),NULL)").bind(run).execute(&db).await.unwrap();
         let agent = |name: &str| session::ResourceReference {
             namespace: "agents".into(),
             name: name.into(),
@@ -4484,6 +4484,18 @@ mod tests {
                 "planning budget exhausted"
             ))
         ));
+        tx.rollback().await.unwrap();
+        // Owner wait after a completed planner is not active planning time,
+        // even if a later legacy cleanup rewrites updated_at.
+        sqlx::query("UPDATE agent_operations SET started_at=now()-interval '620 seconds',terminal_observed_at=now()-interval '600 seconds',updated_at=now() WHERE run_id=$1")
+            .bind(run).execute(&db).await.unwrap();
+        let mut tx = db.begin().await.unwrap();
+        assert!(
+            service
+                .ensure_planning_admission(&mut tx, run, true)
+                .await
+                .is_ok()
+        );
         tx.rollback().await.unwrap();
         sqlx::query(
             "INSERT INTO research_reviews(draft_id,draft_digest,approved) VALUES($1,$2,true)",

@@ -57,6 +57,11 @@ async fn ambiguous_send_is_never_reissued_or_released() -> Result<(), Box<dyn st
     ))
     .execute(&db)
     .await?;
+    sqlx::raw_sql(include_str!(
+        "../../../migrations/0017_terminal_observation.sql"
+    ))
+    .execute(&db)
+    .await?;
     let run_id = Uuid::new_v4();
     sqlx::query("INSERT INTO runs(id,owner,idempotency_key,request,state) VALUES($1,'test','key','{}','{}')").bind(run_id).execute(&db).await?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -68,6 +73,8 @@ async fn ambiguous_send_is_never_reissued_or_released() -> Result<(), Box<dyn st
     let delete_confirmed2 = delete_confirmed.clone();
     let accept_retry = Arc::new(AtomicBool::new(false));
     let accept_retry2 = accept_retry.clone();
+    let completed = Arc::new(AtomicBool::new(false));
+    let completed2 = completed.clone();
     let visible2 = visible.clone();
     let message_id = Arc::new(Mutex::new(String::new()));
     let message_id2 = message_id.clone();
@@ -174,7 +181,11 @@ async fn ambiguous_send_is_never_reissued_or_released() -> Result<(), Box<dyn st
                         ..Default::default()
                     }],
                     status: Some(a2a::TaskStatus {
-                        state: 2,
+                        state: if completed2.load(Ordering::SeqCst) {
+                            3
+                        } else {
+                            2
+                        },
                         ..Default::default()
                     }),
                     ..Default::default()
@@ -372,6 +383,125 @@ async fn ambiguous_send_is_never_reissued_or_released() -> Result<(), Box<dyn st
     assert_eq!(
         held, 0,
         "only a confirmed deleted session releases capacity"
+    );
+    // A completed task's terminal time must survive a much later cancellation
+    // and repeated reconciliation; idle owner time is not model runtime.
+    let finished = Request {
+        step_key: "finished-step".into(),
+        ..request.clone()
+    };
+    accept_retry.store(true, Ordering::SeqCst);
+    assert_eq!(retry_executor.execute(&finished).await?, Progress::Running);
+    let finished_id = retry_executor
+        .operation_id(run_id, "finished-step")
+        .await?
+        .unwrap();
+    completed.store(true, Ordering::SeqCst);
+    assert_eq!(
+        retry_executor.execute(&finished).await?,
+        Progress::Completed
+    );
+    let before: (String, String, bool) = sqlx::query_as("SELECT terminal_observed_at::text,updated_at::text,cancel_requested FROM agent_operations WHERE id=$1")
+        .bind(finished_id).fetch_one(&db).await?;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(
+        retry_executor.cancel(finished_id, &request.agent).await?,
+        Progress::Completed
+    );
+    assert_eq!(
+        retry_executor.execute(&finished).await?,
+        Progress::Completed
+    );
+    let after: (String, String, bool) = sqlx::query_as("SELECT terminal_observed_at::text,updated_at::text,cancel_requested FROM agent_operations WHERE id=$1")
+        .bind(finished_id).fetch_one(&db).await?;
+    assert_eq!(before, after);
+    assert!(!after.2);
+    // Existing terminal rows have no trustworthy backfill; cancellation must
+    // preserve their original nullable timestamp, update time and flag too.
+    let legacy_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO agent_operations(id,run_id,step_key,session_request_id,message_id,status,agent_namespace,agent_name,request_sha256,updated_at) VALUES($1,$2,'legacy-terminal','legacy-session','legacy-message','completed','agents','researcher-candidate',decode(repeat('00',32),'hex'),now()-interval '1 hour')")
+        .bind(legacy_id).bind(run_id).execute(&db).await?;
+    let legacy_before: String =
+        sqlx::query_scalar("SELECT updated_at::text FROM agent_operations WHERE id=$1")
+            .bind(legacy_id)
+            .fetch_one(&db)
+            .await?;
+    assert_eq!(
+        retry_executor.cancel(legacy_id, &request.agent).await?,
+        Progress::Completed
+    );
+    let legacy: (Option<String>, String, bool) = sqlx::query_as("SELECT terminal_observed_at::text,updated_at::text,cancel_requested FROM agent_operations WHERE id=$1")
+        .bind(legacy_id).fetch_one(&db).await?;
+    assert_eq!(legacy, (None, legacy_before, false));
+    assert!(
+        sqlx::query("UPDATE agent_operations SET terminal_observed_at=now() WHERE id=$1")
+            .bind(finished_id)
+            .execute(&db)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM permits WHERE holder=$1")
+            .bind(finished_id)
+            .fetch_one(&db)
+            .await?,
+        0
+    );
+    // Terminal observation and cancellation race through the same row lock.
+    let racing = Request {
+        step_key: "racing-step".into(),
+        ..request.clone()
+    };
+    completed.store(false, Ordering::SeqCst);
+    assert_eq!(retry_executor.execute(&racing).await?, Progress::Running);
+    let racing_id = retry_executor
+        .operation_id(run_id, "racing-step")
+        .await?
+        .unwrap();
+    completed.store(true, Ordering::SeqCst);
+    let (observed, cancelled) = tokio::join!(
+        retry_executor.execute(&racing),
+        retry_executor.cancel(racing_id, &request.agent)
+    );
+    observed?;
+    cancelled?;
+    let row = sqlx::query("SELECT status,terminal_observed_at IS NOT NULL AS observed FROM agent_operations WHERE id=$1").bind(racing_id).fetch_one(&db).await?;
+    assert!(matches!(
+        row.get::<String, _>("status").as_str(),
+        "completed" | "cancelled"
+    ));
+    assert!(row.get::<bool, _>("observed"));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM permits WHERE holder=$1")
+            .bind(racing_id)
+            .fetch_one(&db)
+            .await?,
+        0
+    );
+    let prepared_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO agent_operations(id,run_id,step_key,session_request_id,message_id,status,agent_namespace,agent_name,request_sha256) VALUES($1,$2,'prepared-cancel','prepared-session','prepared-message','prepared','agents','researcher-candidate',decode(repeat('00',32),'hex'))")
+        .bind(prepared_id).bind(run_id).execute(&db).await?;
+    assert_eq!(
+        retry_executor.cancel(prepared_id, &request.agent).await?,
+        Progress::Cancelled
+    );
+    let prepared_time: String =
+        sqlx::query_scalar("SELECT terminal_observed_at::text FROM agent_operations WHERE id=$1")
+            .bind(prepared_id)
+            .fetch_one(&db)
+            .await?;
+    assert_eq!(
+        retry_executor.cancel(prepared_id, &request.agent).await?,
+        Progress::Cancelled
+    );
+    assert_eq!(
+        prepared_time,
+        sqlx::query_scalar::<_, String>(
+            "SELECT terminal_observed_at::text FROM agent_operations WHERE id=$1"
+        )
+        .bind(prepared_id)
+        .fetch_one(&db)
+        .await?
     );
     server.abort();
     sqlx::query("SET search_path TO public")

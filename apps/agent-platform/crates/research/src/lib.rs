@@ -126,7 +126,7 @@ impl Executor {
                 }
                 Outcome::Uncertain(_) => return Ok(Progress::Uncertain),
                 Outcome::Rejected(_) => {
-                    let updated = sqlx::query("UPDATE agent_operations SET status='failed',updated_at=now() WHERE id=$1 AND status='prepared' AND session_id IS NULL")
+                    let updated = sqlx::query("UPDATE agent_operations SET status='failed',terminal_observed_at=now(),updated_at=now() WHERE id=$1 AND status='prepared' AND session_id IS NULL")
                         .bind(id).execute(&self.db).await?.rows_affected();
                     if updated == 1 {
                         return Ok(Progress::Failed);
@@ -268,7 +268,7 @@ impl Executor {
         id: Uuid,
         agent: &session::ResourceReference,
     ) -> Result<Progress, Error> {
-        let row = sqlx::query("UPDATE agent_operations SET cancel_requested=true,status=CASE WHEN status='prepared' THEN 'cancelled' ELSE status END,updated_at=now() WHERE id=$1 AND agent_namespace=$2 AND agent_name=$3 RETURNING session_id,task_id,status")
+        let row = sqlx::query("UPDATE agent_operations SET cancel_requested=CASE WHEN status IN ('completed','failed','cancelled') THEN cancel_requested ELSE true END,terminal_observed_at=CASE WHEN status='prepared' THEN now() ELSE terminal_observed_at END,updated_at=CASE WHEN status IN ('completed','failed','cancelled') THEN updated_at ELSE now() END,status=CASE WHEN status='prepared' THEN 'cancelled' ELSE status END WHERE id=$1 AND agent_namespace=$2 AND agent_name=$3 RETURNING session_id,task_id,status")
             .bind(id).bind(&agent.namespace).bind(&agent.name).fetch_optional(&self.db).await?.ok_or(Error::Conflict)?;
         match row.get::<String, _>("status").as_str() {
             "cancelled" => return Ok(Progress::Cancelled),
@@ -313,7 +313,7 @@ impl Executor {
             tx.commit().await?;
             return Ok(Progress::Uncertain);
         }
-        sqlx::query("UPDATE agent_operations SET status='cancelled',updated_at=now() WHERE id=$1")
+        sqlx::query("UPDATE agent_operations SET status='cancelled',terminal_observed_at=now(),updated_at=now() WHERE id=$1")
             .bind(id)
             .execute(&mut *tx)
             .await?;
@@ -436,7 +436,7 @@ impl Executor {
                 _ => Progress::Cancelled,
             });
         }
-        sqlx::query("UPDATE agent_operations SET status=$2,updated_at=now() WHERE id=$1")
+        sqlx::query("UPDATE agent_operations SET status=$2,terminal_observed_at=now(),updated_at=now() WHERE id=$1")
             .bind(id)
             .bind(status)
             .execute(&mut *tx)
@@ -472,7 +472,7 @@ fn request_hash(req: &Request) -> Vec<u8> {
     hash.finalize().to_vec()
 }
 
-pub mod retrieval;
 mod evidence;
 mod quantitative;
+pub mod retrieval;
 pub mod service;
