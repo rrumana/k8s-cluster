@@ -76,7 +76,7 @@ spec:
   - {name: KAGENT_PLATFORM_CONTROL, value: '1'}
   kagent: {}
   workload:
-    image: harbor.rcrumana.xyz/apps-private/kagent-research-runtime@sha256:f8d2735a1c84161cfdcc5f54321057fbbe2de407dd91f379e816102136fbf170
+    image: harbor.rcrumana.xyz/apps-private/kagent-research-runtime@sha256:2ae792f294c159006480fb45bb37e6c44ee3d672f07b49981db2605db982c00a
   substrate:
     workerPoolRef: {name: kagent-default}
     snapshotPolicy: {location: 's3://kagent-snapshots/read-only/'}
@@ -89,7 +89,7 @@ spec:
   - {name: KAGENT_PLATFORM_MCP_ONLY, value: '1'}
   kagent: {}
   workload:
-    image: harbor.rcrumana.xyz/apps-private/kagent-research-runtime@sha256:f8d2735a1c84161cfdcc5f54321057fbbe2de407dd91f379e816102136fbf170
+    image: harbor.rcrumana.xyz/apps-private/kagent-research-runtime@sha256:2ae792f294c159006480fb45bb37e6c44ee3d672f07b49981db2605db982c00a
   substrate:
     workerPoolRef: {name: kagent-default}
     snapshotPolicy: {location: 's3://kagent-snapshots/read-only/'}
