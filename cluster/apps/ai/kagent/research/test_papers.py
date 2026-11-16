@@ -82,7 +82,7 @@ class PaperTools(unittest.TestCase):
     def test_unavailable_search_is_retryable_and_does_not_become_empty(self):
         class Response:
             status = 200
-            def read(self, _): return json.dumps({'results':[], 'unresponsive_engines':[['bing','rate limited'],['mwmbl','blocked'],['wikipedia','blocked']]}).encode()
+            def read(self, _): return json.dumps({'results':[], 'unresponsive_engines':[['duckduckgo','rate limited'],['google cse','blocked'],['wikipedia','blocked']]}).encode()
         with patch.object(server.http.client, 'HTTPConnection') as connection, patch.object(papers.random, 'uniform', return_value=0):
             connection.return_value.getresponse.return_value = Response()
             with self.assertRaises(public_fetch.FetchError) as first: server.search('rare subject')
@@ -91,14 +91,14 @@ class PaperTools(unittest.TestCase):
             for error in (first.exception, second.exception):
                 self.assertEqual(error.code, 'SEARCH_UNAVAILABLE')
                 self.assertGreater(error.retry_after, 0)
-                self.assertEqual(error.detail()['unavailable_engines'], [{'name':'bing','reason':'rate limited'},{'name':'mwmbl','reason':'blocked'},{'name':'wikipedia','reason':'blocked'}])
+                self.assertEqual(error.detail()['unavailable_engines'], [{'name':'duckduckgo','reason':'rate limited'},{'name':'google cse','reason':'blocked'},{'name':'wikipedia','reason':'blocked'}])
                 self.assertIn('do not guess URLs',error.detail()['advice'])
                 self.assertGreaterEqual(error.retry_after,30)
     def test_search_backoff_grows_and_retains_bounded_reasons(self):
         clock=[100.0]
         class Response:
             status=200
-            def read(self,_): return json.dumps({'results':[], 'unresponsive_engines':[['bing','CAPTCHA '+('x'*500)],['mwmbl','blocked'],['wikipedia','blocked']]}).encode()
+            def read(self,_): return json.dumps({'results':[], 'unresponsive_engines':[['duckduckgo','CAPTCHA '+('x'*500)],['google cse','blocked'],['wikipedia','blocked']]}).encode()
         with patch.object(papers.time,'monotonic',side_effect=lambda:clock[0]), patch.object(papers.time,'sleep'), patch.object(papers.random,'uniform',return_value=0), patch.object(server.http.client,'HTTPConnection') as conn:
             conn.return_value.getresponse.return_value=Response()
             for expected in (30,60,120,240,480,900):
@@ -113,21 +113,21 @@ class PaperTools(unittest.TestCase):
     def test_empty_partial_does_not_globally_block_healthy_providers(self):
         class Response:
             status=200
-            def read(self,_):return json.dumps({'results':[], 'unresponsive_engines':[['bing','parsing error']]}).encode()
+            def read(self,_):return json.dumps({'results':[], 'unresponsive_engines':[['duckduckgo','parsing error']]}).encode()
         with patch.object(server.http.client,'HTTPConnection') as conn, patch.object(papers.time,'sleep'):
             conn.return_value.getresponse.return_value=Response()
             for query in ('narrow first query','different followup query'):
                 result=server.search(query)
                 self.assertEqual(result['status'],'partial')
                 self.assertEqual(result['results'],[])
-                self.assertTrue(any(item[0] == 'bing' for item in result['unavailable_engines']))
+                self.assertTrue(any(item[0] == 'duckduckgo' for item in result['unavailable_engines']))
                 self.assertIn('do not establish full search coverage',result['notice'])
             self.assertEqual(conn.call_count,2)
             requested = conn.return_value.request.call_args_list[1].args[1]
-            self.assertIn('engines=mwmbl%2Cwikipedia', requested)
+            self.assertIn('engines=google+cse%2Cwikipedia', requested)
             self.assertNotIn('categories=', requested)
     def test_search_bangs_cannot_override_engine_backoff(self):
-        for query in ('safe !bing terms', '!!bing secret', 'terms <60 extra'):
+        for query in ('safe !duckduckgo terms', '!!duckduckgo secret', 'terms <60 extra'):
             with self.subTest(query=query), self.assertRaises(ValueError):
                 server.uncached_search(query)
     def test_retry_after_parsing_handles_dates_and_large_values(self):

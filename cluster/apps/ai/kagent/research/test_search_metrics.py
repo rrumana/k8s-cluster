@@ -26,17 +26,17 @@ class MetricsTests(unittest.TestCase):
         class Response:
             status = 200
             def read(self, _):
-                return json.dumps({'results': [], 'unresponsive_engines': [['bing', 'parsing error: sensitive-provider-detail']]}).encode()
+                return json.dumps({'results': [], 'unresponsive_engines': [['duckduckgo', 'parsing error: sensitive-provider-detail']]}).encode()
         with patch.object(server.http.client, 'HTTPConnection') as conn:
             conn.return_value.getresponse.return_value = Response()
             result = server.uncached_search('private-search-fixture')
             self.assertEqual(result['status'], 'partial')
             server.uncached_search('different-private-fixture')
             second_url = conn.return_value.request.call_args_list[1].args[1]
-            self.assertNotIn('bing', second_url)
+            self.assertNotIn('duckduckgo', second_url)
         output = server.metrics_text()
-        self.assertIn('kagent_research_search_engine_events_total{engine="bing",event="reported_failure",reason="parsing"} 1', output)
-        self.assertIn('kagent_research_search_engine_events_total{engine="bing",event="skipped_backoff",reason="none"} 1', output)
+        self.assertIn('kagent_research_search_engine_events_total{engine="duckduckgo",event="reported_failure",reason="parsing"} 1', output)
+        self.assertIn('kagent_research_search_engine_events_total{engine="duckduckgo",event="skipped_backoff",reason="none"} 1', output)
         self.assertIn('kagent_research_search_backend_seconds_count 2', output)
         self.assertIn('kagent_research_search_backend_seconds_bucket{le="+Inf"} 2', output)
         self.assertIn('# TYPE kagent_research_search_backend_seconds histogram', output)
@@ -51,7 +51,7 @@ class MetricsTests(unittest.TestCase):
             def read(self,_):
                 if self.first:
                     time.sleep(.2)
-                    return json.dumps({'results':[], 'unresponsive_engines':[['bing','CAPTCHA']]}).encode()
+                    return json.dumps({'results':[], 'unresponsive_engines':[['duckduckgo','CAPTCHA']]}).encode()
                 return json.dumps({'results':[], 'unresponsive_engines':[]}).encode()
         class Connection:
             def __init__(self,*args,**kwargs):pass
@@ -67,9 +67,9 @@ class MetricsTests(unittest.TestCase):
             second=pool.submit(server.search,'second distinct subject')
             self.assertEqual(first.result(timeout=3)['status'],'partial')
             self.assertEqual(second.result(timeout=3)['status'],'partial')
-        self.assertIn('engines=bing%2Cmwmbl%2Cwikipedia',urls[0])
-        self.assertIn('engines=mwmbl%2Cwikipedia',urls[1])
-        self.assertGreater(server.ENGINE_BACKOFF['bing'] - time.monotonic(), 86390)
+        self.assertIn('engines=duckduckgo%2Cgoogle+cse%2Cwikipedia',urls[0])
+        self.assertIn('engines=google+cse%2Cwikipedia',urls[1])
+        self.assertGreater(server.ENGINE_BACKOFF['duckduckgo'] - time.monotonic(), 86390)
 
     def test_older_inflight_success_cannot_clear_newer_engine_failure(self):
         urls=[];lock=threading.Lock();first_started=threading.Event()
@@ -78,7 +78,7 @@ class MetricsTests(unittest.TestCase):
             def __init__(self,first):self.first=first
             def read(self,_):
                 time.sleep(1.2 if self.first else .5)
-                failures=[['bing','too many requests']] if self.first else []
+                failures=[['duckduckgo','too many requests']] if self.first else []
                 return json.dumps({'results':[], 'unresponsive_engines':failures}).encode()
         class Connection:
             def __init__(self,*args,**kwargs):pass
@@ -94,8 +94,8 @@ class MetricsTests(unittest.TestCase):
             second=pool.submit(server.search,'second overlap subject')
             first.result(timeout=4);second.result(timeout=4)
         self.assertEqual(len(urls),2)
-        self.assertIn('engines=bing%2Cmwmbl%2Cwikipedia',urls[1])
-        self.assertGreater(server.ENGINE_BACKOFF['bing'] - time.monotonic(), 3590)
+        self.assertIn('engines=duckduckgo%2Cgoogle+cse%2Cwikipedia',urls[1])
+        self.assertGreater(server.ENGINE_BACKOFF['duckduckgo'] - time.monotonic(), 3590)
 
     def test_actual_backend_sends_remain_spaced_if_first_thread_is_delayed(self):
         starts=[]; lock=threading.Lock(); first=threading.Event()

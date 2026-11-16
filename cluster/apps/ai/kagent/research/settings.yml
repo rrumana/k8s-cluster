@@ -1,7 +1,9 @@
 use_default_settings:
   engines:
-    # Keep blocked providers out of the pool until separately requalified.
-    keep_only: [bing, mwmbl, wikipedia]
+    # Qualify actual result relevance, not only HTTP success/result counts.
+    # Bing returns unrelated SERPs; Mwmbl lacks coverage for detailed research.
+    # Brave remains rate-limited. Requalify excluded engines before restoring.
+    keep_only: [duckduckgo, google cse, wikipedia]
 general:
   debug: false
   enable_metrics: false
@@ -17,9 +19,9 @@ search:
     SearxEngineCaptcha: 86400
     SearxEngineTooManyRequests: 3600
 engines:
-  - name: bing
+  - name: duckduckgo
     disabled: false
-  - name: mwmbl
+  - name: google cse
     disabled: false
 server:
   bind_address: 0.0.0.0

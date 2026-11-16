@@ -24,7 +24,7 @@ BACKEND_BUCKETS = Counter()
 BACKEND_COUNT = 0
 BACKEND_BOUNDS = (0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0)
 METRICS_LOCK = threading.Lock()
-SEARCH_ENGINES = ('bing', 'mwmbl', 'wikipedia')  # Must match settings.yml.
+SEARCH_ENGINES = ('duckduckgo', 'google cse', 'wikipedia')  # Must match settings.yml.
 ENGINE_LOCK = threading.Lock()
 ENGINE_BACKOFF = {}
 ENGINE_FAILURES = {}
@@ -216,7 +216,7 @@ def uncached_search(query, limit=5):
         # plus zero results does not establish that the other engines failed.
         # Preserve backend-wide cooldown only when every configured engine
         # explicitly reports failure (or on transport/backend failures above).
-        if {'bing', 'mwmbl', 'wikipedia'} <= failed_names:
+        if set(SEARCH_ENGINES) <= failed_names:
             error = FetchError("SEARCH_UNAVAILABLE", "All configured search providers reported errors", True)
             error.unavailable_engines = engines
             raise error

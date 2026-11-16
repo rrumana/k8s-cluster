@@ -209,8 +209,12 @@ separate unverified contract. Public fetches reject private destinations and PDF
 use an isolated parser. Cluster MCP services expose bounded reads, without shell,
 Secrets or mutations.
 
-Public retrieval uses the free Bing, Mwmbl and Wikipedia engines in the
+Public retrieval uses the free DuckDuckGo, Google CSE and Wikipedia engines in the
 [SearXNG configuration](../cluster/apps/ai/kagent/research/settings.yml).
+Qualify engine changes by inspecting the top results for topic and requested
+qualifiers using representative research queries; HTTP success and result counts
+alone do not establish usable search. Bing is excluded for unrelated results, Mwmbl for
+insufficient research coverage, and Brave for rate limiting.
 Up to fourteen distinct searches are admitted through a FIFO queue; identical searches are
 cached/coalesced. Up to two SearX backend requests can overlap, with sends at least
 one second apart; document reads have separate capacity. Engine failures back off independently,
