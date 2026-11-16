@@ -13,6 +13,7 @@ pub enum Phase {
     Clarify,
     Plan,
     Research,
+    Extract,
     Snapshot,
     Draft,
     Edit,
@@ -62,6 +63,8 @@ pub struct PhaseRequest {
     pub adaptive_research: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub normalize_constraint_sources: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub extraction_recovery: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub single_clarification: bool,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -328,13 +331,16 @@ mod tests {
         let legacy = r#"{"run_id":"run","phase":"plan","brief":{"revision":1,"instructions":["public brief"]},"cycle":1,"task":null,"findings":[],"feedback":[],"draft_id":null}"#;
         let request: PhaseRequest = serde_json::from_str(legacy).unwrap();
         assert!(!request.normalize_constraint_sources);
+        assert!(!request.extraction_recovery);
         assert!(!request.evidence_refs && !request.partial);
         assert!(request.gaps.is_empty() && request.max_tasks.is_none());
         assert_eq!(serde_json::to_string(&request).unwrap(), legacy);
         let mut enabled = request;
         enabled.normalize_constraint_sources = true;
+        enabled.extraction_recovery = true;
         let value = serde_json::to_value(&enabled).unwrap();
         assert_eq!(value["normalize_constraint_sources"], true);
+        assert_eq!(value["extraction_recovery"], true);
         assert_eq!(
             serde_json::from_value::<PhaseRequest>(value).unwrap(),
             enabled

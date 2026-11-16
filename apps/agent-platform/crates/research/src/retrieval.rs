@@ -82,6 +82,205 @@ struct Claims {
     exp: u64,
 }
 
+/// Validated checkpoint content. The caller owns insertion and origin fencing.
+#[derive(Debug)]
+pub(crate) struct ValidatedCheckpoint {
+    pub id: Uuid,
+    pub content: Value,
+    pub digest: String,
+}
+
+/// Preserve public MCP tool errors separately from database/transport failures.
+#[derive(Debug)]
+pub(crate) enum CheckpointError {
+    Tool {
+        code: &'static str,
+        message: &'static str,
+    },
+    Status(StatusCode),
+}
+impl From<StatusCode> for CheckpointError {
+    fn from(status: StatusCode) -> Self {
+        Self::Status(status)
+    }
+}
+
+/// Validate exact copied quotes and optional cost rows against this packet's
+/// current/prior slices. Authentication, run/cancellation/terminal fences and
+/// any narrower frozen extraction-input allowlist belong to the caller.
+pub(crate) async fn validate_checkpoint(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    source_operation_id: Uuid,
+    args: &Value,
+    adaptive: bool,
+) -> Result<ValidatedCheckpoint, CheckpointError> {
+    macro_rules! reject_checkpoint {
+        ($code:expr, $message:expr) => {
+            return Err(CheckpointError::Tool {
+                code: $code,
+                message: $message,
+            })
+        };
+    }
+    let Some(checkpoint_id) = args
+        .get("checkpoint_id")
+        .and_then(Value::as_str)
+        .and_then(|s| Uuid::parse_str(s).ok())
+    else {
+        reject_checkpoint!(
+            "INVALID_CHECKPOINT_ID",
+            "Use a stable UUID for checkpoint_id."
+        );
+    };
+    let Some(claims) = args.get("claims").and_then(Value::as_array) else {
+        reject_checkpoint!("INVALID_CLAIM", "Provide a claims array.");
+    };
+    if claims.is_empty() {
+        reject_checkpoint!(
+            "EMPTY_CLAIMS",
+            "Save a checkpoint only after reading a source and identifying a supported claim."
+        );
+    }
+    if claims.len() > 64
+        || serde_json::to_vec(args)
+            .map_err(|_| StatusCode::BAD_REQUEST)?
+            .len()
+            > 262_144
+    {
+        reject_checkpoint!(
+            "INVALID_CLAIM",
+            "Checkpoint exceeds the claim or byte limit."
+        );
+    }
+    let mut claim_ids = std::collections::HashSet::new();
+    for claim in claims {
+        let Some(claim_id) = claim
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty() && s.len() <= 512)
+        else {
+            reject_checkpoint!("INVALID_CLAIM", "Each claim needs a nonempty unique id.");
+        };
+        if !claim_ids.insert(claim_id) {
+            reject_checkpoint!(
+                "INVALID_CLAIM",
+                "Claim IDs must be unique within the checkpoint."
+            );
+        }
+        let Some(statement) = claim.get("statement").and_then(Value::as_str) else {
+            reject_checkpoint!("INVALID_CLAIM", "Each claim needs a statement.");
+        };
+        if statement.trim().is_empty() || statement.len() > 8000 {
+            reject_checkpoint!(
+                "INVALID_CLAIM",
+                "Claim statement must be nonempty and within 8000 bytes."
+            );
+        }
+        let Some(supports) = claim.get("supports").and_then(Value::as_array) else {
+            reject_checkpoint!("INVALID_CLAIM", "Each claim needs a supports array.");
+        };
+        if supports.is_empty() || supports.len() > 32 {
+            reject_checkpoint!(
+                "INVALID_CLAIM",
+                "Each claim needs one to 32 exact passage supports."
+            );
+        }
+        for support in supports {
+            let Some(passage_id) = support.get("passage_id").and_then(Value::as_str) else {
+                reject_checkpoint!(
+                    "INVALID_PASSAGE_ID",
+                    "Use a pass_ ID returned by read_document or read_paper, not a URL or document ID."
+                );
+            };
+            if passage_id.len() != 69
+                || !passage_id.starts_with("pass_")
+                || !passage_id[5..]
+                    .bytes()
+                    .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+            {
+                reject_checkpoint!(
+                    "INVALID_PASSAGE_ID",
+                    "Use a pass_ ID returned by read_document or read_paper, not a URL or document ID."
+                );
+            }
+            let Some(quote) = support.get("quote").and_then(Value::as_str) else {
+                reject_checkpoint!(
+                    "QUOTE_NOT_FOUND",
+                    "Supply an exact nonempty quote from the copied passage."
+                );
+            };
+            if quote.trim().is_empty() || quote.len() > 8000 {
+                reject_checkpoint!(
+                    "QUOTE_NOT_FOUND",
+                    "Supply an exact nonempty quote from the copied passage."
+                );
+            }
+            let passages: Vec<Value> = sqlx::query_scalar("SELECT p.passage FROM research_passages p JOIN research_packet_operations source ON source.operation_id=p.operation_id JOIN research_packet_operations current_op ON current_op.operation_id=$1 WHERE source.run_id=current_op.run_id AND source.revision=current_op.revision AND source.cycle=current_op.cycle AND source.packet_id=current_op.packet_id AND source.slice<=current_op.slice AND p.passage_id=$2")
+                .bind(source_operation_id).bind(passage_id).fetch_all(&mut **tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            if passages.is_empty() {
+                reject_checkpoint!(
+                    "PASSAGE_NOT_FOUND",
+                    "Read this source passage first; only passages copied for this packet can support a claim."
+                );
+            }
+            if !passages.iter().any(|p| {
+                p.get("untrusted_source_text")
+                    .and_then(Value::as_str)
+                    .is_some_and(|text| text.contains(quote))
+            }) {
+                reject_checkpoint!(
+                    "QUOTE_NOT_FOUND",
+                    "The quote must match copied passage text exactly."
+                );
+            }
+        }
+    }
+    if args.get("cost_calculation").is_some() {
+        reject_checkpoint!(
+            "INVALID_ESTIMATE",
+            "Supply estimate inputs only; calculation output is server generated."
+        );
+    }
+    let mut content = args.clone();
+    if let Some(estimates) = args.get("estimates") {
+        let inputs = json!({"estimates":estimates});
+        let calculated = match if adaptive {
+            crate::quantitative::calculate_costs_for_policy(&inputs, true)
+        } else {
+            crate::quantitative::calculate_costs(&inputs)
+        } {
+            Ok(v) => v,
+            Err(reason) => reject_checkpoint!("INVALID_ESTIMATE", reason),
+        };
+        for estimate in calculated["estimates"]
+            .as_array()
+            .ok_or(StatusCode::BAD_REQUEST)?
+        {
+            for id in estimate["claim_ids"]
+                .as_array()
+                .ok_or(StatusCode::BAD_REQUEST)?
+            {
+                if !id.as_str().is_some_and(|s| claim_ids.contains(s)) {
+                    reject_checkpoint!(
+                        "INVALID_ESTIMATE",
+                        "Each estimate must reference a claim ID in this checkpoint."
+                    );
+                }
+            }
+        }
+        content["cost_calculation"] = calculated;
+    }
+    let digest = format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(&content).map_err(|_| StatusCode::BAD_REQUEST)?)
+    );
+    Ok(ValidatedCheckpoint {
+        id: checkpoint_id,
+        content,
+        digest,
+    })
+}
+
 impl Retrieval {
     /// Load trusted keys at startup. Use a dedicated audience and the Substrate CA.
     pub async fn new(
@@ -670,158 +869,17 @@ impl Retrieval {
             let args = request
                 .pointer("/params/arguments")
                 .ok_or(StatusCode::BAD_REQUEST)?;
-            let Some(checkpoint_id) = args
-                .get("checkpoint_id")
-                .and_then(Value::as_str)
-                .and_then(|s| Uuid::parse_str(s).ok())
-            else {
-                reject_checkpoint!(
-                    "INVALID_CHECKPOINT_ID",
-                    "Use a stable UUID for checkpoint_id."
-                );
+            let ValidatedCheckpoint {
+                id: checkpoint_id,
+                content,
+                digest,
+            } = match validate_checkpoint(&mut tx, op, args, adaptive).await {
+                Ok(validated) => validated,
+                Err(CheckpointError::Tool { code, message }) => {
+                    reject_checkpoint!(code, message);
+                }
+                Err(CheckpointError::Status(status)) => return Err(status),
             };
-            let Some(claims) = args.get("claims").and_then(Value::as_array) else {
-                reject_checkpoint!("INVALID_CLAIM", "Provide a claims array.");
-            };
-            if claims.is_empty() {
-                reject_checkpoint!(
-                    "EMPTY_CLAIMS",
-                    "Save a checkpoint only after reading a source and identifying a supported claim."
-                );
-            }
-            if claims.len() > 64
-                || serde_json::to_vec(args)
-                    .map_err(|_| StatusCode::BAD_REQUEST)?
-                    .len()
-                    > 262_144
-            {
-                reject_checkpoint!(
-                    "INVALID_CLAIM",
-                    "Checkpoint exceeds the claim or byte limit."
-                );
-            }
-            let mut claim_ids = std::collections::HashSet::new();
-            for claim in claims {
-                let Some(claim_id) = claim
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.trim().is_empty() && s.len() <= 512)
-                else {
-                    reject_checkpoint!("INVALID_CLAIM", "Each claim needs a nonempty unique id.");
-                };
-                if !claim_ids.insert(claim_id) {
-                    reject_checkpoint!(
-                        "INVALID_CLAIM",
-                        "Claim IDs must be unique within the checkpoint."
-                    );
-                }
-                let Some(statement) = claim.get("statement").and_then(Value::as_str) else {
-                    reject_checkpoint!("INVALID_CLAIM", "Each claim needs a statement.");
-                };
-                if statement.trim().is_empty() || statement.len() > 8000 {
-                    reject_checkpoint!(
-                        "INVALID_CLAIM",
-                        "Claim statement must be nonempty and within 8000 bytes."
-                    );
-                }
-                let Some(supports) = claim.get("supports").and_then(Value::as_array) else {
-                    reject_checkpoint!("INVALID_CLAIM", "Each claim needs a supports array.");
-                };
-                if supports.is_empty() || supports.len() > 32 {
-                    reject_checkpoint!(
-                        "INVALID_CLAIM",
-                        "Each claim needs one to 32 exact passage supports."
-                    );
-                }
-                for support in supports {
-                    let Some(passage_id) = support.get("passage_id").and_then(Value::as_str) else {
-                        reject_checkpoint!(
-                            "INVALID_PASSAGE_ID",
-                            "Use a pass_ ID returned by read_document or read_paper, not a URL or document ID."
-                        );
-                    };
-                    if passage_id.len() != 69
-                        || !passage_id.starts_with("pass_")
-                        || !passage_id[5..]
-                            .bytes()
-                            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
-                    {
-                        reject_checkpoint!(
-                            "INVALID_PASSAGE_ID",
-                            "Use a pass_ ID returned by read_document or read_paper, not a URL or document ID."
-                        );
-                    }
-                    let Some(quote) = support.get("quote").and_then(Value::as_str) else {
-                        reject_checkpoint!(
-                            "QUOTE_NOT_FOUND",
-                            "Supply an exact nonempty quote from the copied passage."
-                        );
-                    };
-                    if quote.trim().is_empty() || quote.len() > 8000 {
-                        reject_checkpoint!(
-                            "QUOTE_NOT_FOUND",
-                            "Supply an exact nonempty quote from the copied passage."
-                        );
-                    }
-                    let passages: Vec<Value> = sqlx::query_scalar("SELECT p.passage FROM research_passages p JOIN research_packet_operations source ON source.operation_id=p.operation_id JOIN research_packet_operations current_op ON current_op.operation_id=$1 WHERE source.run_id=current_op.run_id AND source.revision=current_op.revision AND source.cycle=current_op.cycle AND source.packet_id=current_op.packet_id AND source.slice<=current_op.slice AND p.passage_id=$2")
-                        .bind(op).bind(passage_id).fetch_all(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-                    if passages.is_empty() {
-                        reject_checkpoint!(
-                            "PASSAGE_NOT_FOUND",
-                            "Read this source passage first; only passages copied for this packet can support a claim."
-                        );
-                    }
-                    if !passages.iter().any(|p| {
-                        p.get("untrusted_source_text")
-                            .and_then(Value::as_str)
-                            .is_some_and(|text| text.contains(quote))
-                    }) {
-                        reject_checkpoint!(
-                            "QUOTE_NOT_FOUND",
-                            "The quote must match copied passage text exactly."
-                        );
-                    }
-                }
-            }
-            if args.get("cost_calculation").is_some() {
-                reject_checkpoint!(
-                    "INVALID_ESTIMATE",
-                    "Supply estimate inputs only; calculation output is server generated."
-                );
-            }
-            let mut content = args.clone();
-            if let Some(estimates) = args.get("estimates") {
-                let inputs = json!({"estimates":estimates});
-                let calculated = match if adaptive {
-                    crate::quantitative::calculate_costs_for_policy(&inputs, true)
-                } else {
-                    crate::quantitative::calculate_costs(&inputs)
-                } {
-                    Ok(v) => v,
-                    Err(reason) => reject_checkpoint!("INVALID_ESTIMATE", reason),
-                };
-                for estimate in calculated["estimates"]
-                    .as_array()
-                    .ok_or(StatusCode::BAD_REQUEST)?
-                {
-                    for id in estimate["claim_ids"]
-                        .as_array()
-                        .ok_or(StatusCode::BAD_REQUEST)?
-                    {
-                        if !id.as_str().is_some_and(|s| claim_ids.contains(s)) {
-                            reject_checkpoint!(
-                                "INVALID_ESTIMATE",
-                                "Each estimate must reference a claim ID in this checkpoint."
-                            );
-                        }
-                    }
-                }
-                content["cost_calculation"] = calculated;
-            }
-            let digest = format!(
-                "{:x}",
-                Sha256::digest(serde_json::to_vec(&content).map_err(|_| StatusCode::BAD_REQUEST)?)
-            );
             sqlx::query("INSERT INTO research_checkpoints(id,operation_id,content,digest) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING")
                 .bind(checkpoint_id).bind(op).bind(&content).bind(&digest).execute(&mut *tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
             let saved: Option<(Uuid, Value, String)> = sqlx::query_as(
@@ -1352,6 +1410,192 @@ mod tests {
     }
     #[tokio::test]
     #[ignore = "requires a disposable empty PostgreSQL DATABASE_URL"]
+    async fn checkpoint_validation_and_extraction_origin_are_scoped() {
+        async fn validate(
+            db: &PgPool,
+            source: Uuid,
+            args: &Value,
+        ) -> Result<ValidatedCheckpoint, CheckpointError> {
+            let mut tx = db.begin().await.unwrap();
+            let result = validate_checkpoint(&mut tx, source, args, true).await;
+            tx.rollback().await.unwrap();
+            result
+        }
+        fn tool_error(result: Result<ValidatedCheckpoint, CheckpointError>, expected: &str) {
+            match result.unwrap_err() {
+                CheckpointError::Tool { code, .. } => assert_eq!(code, expected),
+                other => panic!("unexpected checkpoint error: {other:?}"),
+            }
+        }
+        fn database_code(error: sqlx::Error, expected: &str) {
+            assert_eq!(
+                error.as_database_error().unwrap().code().as_deref(),
+                Some(expected)
+            );
+        }
+        let db = PgPoolOptions::new()
+            .max_connections(4)
+            .connect(&std::env::var("DATABASE_URL").unwrap())
+            .await
+            .unwrap();
+        sqlx::raw_sql("CREATE TABLE agent_operations(id uuid PRIMARY KEY); CREATE TABLE research_packet_operations(operation_id uuid PRIMARY KEY REFERENCES agent_operations(id),run_id uuid NOT NULL,revision bigint NOT NULL,cycle integer NOT NULL,packet_id text NOT NULL,slice integer NOT NULL); CREATE TABLE research_passages(operation_id uuid REFERENCES research_packet_operations(operation_id),passage_id text NOT NULL,passage jsonb NOT NULL); CREATE TABLE research_checkpoints(id uuid PRIMARY KEY,operation_id uuid NOT NULL REFERENCES agent_operations(id),content jsonb NOT NULL,digest text NOT NULL); CREATE FUNCTION research_immutable() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'immutable'; END $$;")
+            .execute(&db).await.unwrap();
+        let run = Uuid::new_v4();
+        let other_run = Uuid::new_v4();
+        let sources = [
+            (Uuid::new_v4(), run, 1_i64, 1_i32, "packet", 0_i32),
+            (Uuid::new_v4(), run, 1, 1, "packet", 1),
+            (Uuid::new_v4(), run, 1, 1, "other-packet", 0),
+            (Uuid::new_v4(), other_run, 1, 1, "packet", 0),
+            (Uuid::new_v4(), run, 2, 1, "packet", 0),
+            (Uuid::new_v4(), run, 1, 2, "packet", 0),
+            (Uuid::new_v4(), run, 1, 1, "packet", 2),
+        ];
+        let mut passage_ids = Vec::new();
+        for (index, (id, run, revision, cycle, packet, slice)) in sources.iter().enumerate() {
+            sqlx::query("INSERT INTO agent_operations VALUES($1)")
+                .bind(id)
+                .execute(&db)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO research_packet_operations VALUES($1,$2,$3,$4,$5,$6)")
+                .bind(id)
+                .bind(run)
+                .bind(revision)
+                .bind(cycle)
+                .bind(packet)
+                .bind(slice)
+                .execute(&db)
+                .await
+                .unwrap();
+            let passage = format!("pass_{index:064x}");
+            sqlx::query("INSERT INTO research_passages VALUES($1,$2,$3)")
+                .bind(id)
+                .bind(&passage)
+                .bind(json!({"untrusted_source_text":"An exact café quote."}))
+                .execute(&db)
+                .await
+                .unwrap();
+            passage_ids.push(passage);
+        }
+        let source = sources[1].0;
+        let legacy_id = Uuid::new_v4();
+        sqlx::query("INSERT INTO research_checkpoints VALUES($1,$2,'{}',$3)")
+            .bind(legacy_id)
+            .bind(source)
+            .bind("a".repeat(64))
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../../migrations/0018_evidence_extraction.sql"
+        ))
+        .execute(&db)
+        .await
+        .unwrap();
+        let legacy_origin: Option<Uuid> = sqlx::query_scalar(
+            "SELECT extraction_operation_id FROM research_checkpoints WHERE id=$1",
+        )
+        .bind(legacy_id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(legacy_origin, None);
+
+        let args = json!({"checkpoint_id":Uuid::new_v4(),"claims":[{"id":"claim","statement":"Observed","supports":[{"passage_id":passage_ids[0],"quote":"café"}]}],"estimates":[{"id":"cost","component":"wiring","scenario":"upgrade","basis":"incremental","unit":"circuit","unit_type":"per_unit","quantity_unit":"circuit","include_in_total":true,"low_cents":100,"high_cents":200,"quantity":2,"geography":"test","as_of":"2026","inclusions":[],"exclusions":[],"assumptions":[],"claim_ids":["claim"]}]});
+        let validated = validate(&db, source, &args).await.unwrap();
+        assert_eq!(validated.content["cost_calculation"]["schema_version"], 2);
+        assert_eq!(
+            validated.content["cost_calculation"]["estimates"][0]["total_low_cents"],
+            200
+        );
+        // A terminal source may use its own copied passage or an earlier slice
+        // of exactly the same packet, never another packet or a future slice.
+        let mut own_passage = args.clone();
+        own_passage["claims"][0]["supports"][0]["passage_id"] = json!(passage_ids[1]);
+        validate(&db, source, &own_passage).await.unwrap();
+        for passage in &passage_ids[2..] {
+            let mut foreign = args.clone();
+            foreign["claims"][0]["supports"][0]["passage_id"] = json!(passage);
+            tool_error(validate(&db, source, &foreign).await, "PASSAGE_NOT_FOUND");
+        }
+        tool_error(
+            validate(&db, Uuid::new_v4(), &args).await,
+            "PASSAGE_NOT_FOUND",
+        );
+        let mut wrong_quote = args.clone();
+        wrong_quote["claims"][0]["supports"][0]["quote"] = json!("cafe");
+        tool_error(validate(&db, source, &wrong_quote).await, "QUOTE_NOT_FOUND");
+        let mut wrong_claim = args.clone();
+        wrong_claim["estimates"][0]["claim_ids"] = json!(["not-a-claim"]);
+        tool_error(
+            validate(&db, source, &wrong_claim).await,
+            "INVALID_ESTIMATE",
+        );
+        let mut wrong_unit = args.clone();
+        wrong_unit["estimates"][0]["quantity_unit"] = json!("kW");
+        tool_error(validate(&db, source, &wrong_unit).await, "INVALID_ESTIMATE");
+        let mut fabricated_calculation = args.clone();
+        fabricated_calculation["cost_calculation"] = json!({"subtotals":[]});
+        tool_error(
+            validate(&db, source, &fabricated_calculation).await,
+            "INVALID_ESTIMATE",
+        );
+
+        let extraction = Uuid::new_v4();
+        let duplicate_extraction = Uuid::new_v4();
+        for id in [extraction, duplicate_extraction] {
+            sqlx::query("INSERT INTO agent_operations VALUES($1)")
+                .bind(id)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+        sqlx::query("INSERT INTO research_extractions(operation_id,source_operation_id,input,input_digest,reserved_input_tokens,reserved_output_tokens,reserved_tokens) VALUES($1,$2,$3,$4,100,200,300)")
+            .bind(extraction).bind(source).bind(json!({"passage_ids":[passage_ids[0]]})).bind("b".repeat(64)).execute(&db).await.unwrap();
+        let fake_origin = sqlx::query("INSERT INTO research_checkpoints(id,operation_id,content,digest,extraction_operation_id) VALUES($1,$2,'{}',$3,$4)")
+            .bind(Uuid::new_v4()).bind(sources[2].0).bind("c".repeat(64)).bind(extraction).execute(&db).await.unwrap_err();
+        database_code(fake_origin, "23503");
+        sqlx::query("INSERT INTO research_checkpoints(id,operation_id,content,digest,extraction_operation_id) VALUES($1,$2,$3,$4,$5)")
+            .bind(validated.id).bind(source).bind(&validated.content).bind(&validated.digest).bind(extraction).execute(&db).await.unwrap();
+        let duplicate_checkpoint = sqlx::query("INSERT INTO research_checkpoints(id,operation_id,content,digest,extraction_operation_id) VALUES($1,$2,'{}',$3,$4)")
+            .bind(Uuid::new_v4()).bind(source).bind("c".repeat(64)).bind(extraction).execute(&db).await.unwrap_err();
+        database_code(duplicate_checkpoint, "23505");
+        let duplicate_source = sqlx::query("INSERT INTO research_extractions(operation_id,source_operation_id,input,input_digest,reserved_input_tokens,reserved_output_tokens,reserved_tokens) VALUES($1,$2,'{}',$3,100,200,300)")
+            .bind(duplicate_extraction).bind(source).bind("d".repeat(64)).execute(&db).await.unwrap_err();
+        database_code(duplicate_source, "23505");
+        let fake_same_operation = sqlx::query("INSERT INTO research_extractions(operation_id,source_operation_id,input,input_digest,reserved_input_tokens,reserved_output_tokens,reserved_tokens) VALUES($1,$1,'{}',$2,100,200,300)")
+            .bind(sources[2].0).bind("d".repeat(64)).execute(&db).await.unwrap_err();
+        database_code(fake_same_operation, "23514");
+        let immutable =
+            sqlx::query("UPDATE research_extractions SET input='{}' WHERE operation_id=$1")
+                .bind(extraction)
+                .execute(&db)
+                .await
+                .unwrap_err();
+        database_code(immutable, "P0001");
+        let immutable = sqlx::query("DELETE FROM research_extractions WHERE operation_id=$1")
+            .bind(extraction)
+            .execute(&db)
+            .await
+            .unwrap_err();
+        database_code(immutable, "P0001");
+        // The migration neither changes legacy checkpoint identity nor invents
+        // a research slice for the independent extraction operation.
+        sqlx::query("INSERT INTO research_checkpoints(id,operation_id,content,digest) VALUES($1,$2,'{}',$3)")
+            .bind(Uuid::new_v4()).bind(source).bind("e".repeat(64)).execute(&db).await.unwrap();
+        let fake_slice: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM research_packet_operations WHERE operation_id=$1",
+        )
+        .bind(extraction)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(fake_slice, 0);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a disposable empty PostgreSQL DATABASE_URL"]
     async fn operation_budget_is_atomic_and_deduplicated() {
         let db = PgPoolOptions::new()
             .max_connections(16)
@@ -1373,6 +1617,12 @@ mod tests {
         .unwrap();
         sqlx::raw_sql(include_str!(
             "../../../migrations/0016_adaptive_research.sql"
+        ))
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../../migrations/0018_evidence_extraction.sql"
         ))
         .execute(&db)
         .await
@@ -1623,6 +1873,14 @@ mod tests {
             .0
             .unwrap();
         assert_eq!(first["result"]["isError"], false);
+        let origin: Option<Uuid> = sqlx::query_scalar(
+            "SELECT extraction_operation_id FROM research_checkpoints WHERE id=$1",
+        )
+        .bind(checkpoint)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(origin, None);
         assert_eq!(
             gateway
                 .process(&session2, "uid2", Some(mcp2), call.clone())

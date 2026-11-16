@@ -39,6 +39,7 @@ pub struct ResearchWorkflow {
     incremental: bool,
     adaptive_research: bool,
     normalize_constraint_sources: bool,
+    extraction_recovery: bool,
     single_clarification: bool,
     snapshot_id: Option<String>,
     snapshot_digest: Option<String>,
@@ -103,12 +104,15 @@ impl ResearchWorkflow {
             adaptive_research && ctx.patched("single-initial-clarification-v1");
         let normalize_constraint_sources =
             adaptive_research && ctx.patched("deterministic-constraint-sources-v1");
+        let extraction_recovery =
+            normalize_constraint_sources && ctx.patched("retained-passage-extraction-v1");
         if scoped {
             ctx.state_mut(|s| {
                 s.scoped = true;
                 s.incremental = incremental;
                 s.adaptive_research = adaptive_research;
                 s.normalize_constraint_sources = normalize_constraint_sources;
+                s.extraction_recovery = extraction_recovery;
                 s.single_clarification = single_clarification;
                 s.noninteractive = input.noninteractive;
                 s.search_cap = (input.profile.budget_seconds / 12).clamp(16, 512) as u16;
@@ -409,6 +413,7 @@ fn request(
         incremental: false,
         adaptive_research: false,
         normalize_constraint_sources: false,
+        extraction_recovery: false,
         single_clarification: false,
         fallback: false,
         coverage_wrapup: false,
@@ -604,6 +609,7 @@ fn request_v2(
         value.incremental = s.incremental;
         value.adaptive_research = s.adaptive_research;
         value.normalize_constraint_sources = s.normalize_constraint_sources;
+        value.extraction_recovery = s.extraction_recovery;
         value.single_clarification = s.single_clarification;
         value.snapshot_id = s.snapshot_id.clone();
         value.snapshot_digest = s.snapshot_digest.clone();
@@ -680,6 +686,7 @@ fn cleanup_request(run_id: &str) -> PhaseRequest {
         incremental: false,
         adaptive_research: false,
         normalize_constraint_sources: false,
+        extraction_recovery: false,
         single_clarification: false,
         fallback: false,
         coverage_wrapup: false,
@@ -1514,12 +1521,44 @@ async fn run_feedback_packets(
             req.checkpoint = prior.clone();
             req.next_action = next_action;
             ensure_v2_request_size(&req)?;
-            running.push((
-                packet,
-                slice,
-                prior,
-                Box::pin(ctx.execute_activity(ResearchActivities::call, req, activity_options())),
-            ));
+            let mut extract = req.clone();
+            extract.phase = Phase::Extract;
+            if ctx.state(|s| s.extraction_recovery) {
+                ensure_v2_request_size(&extract)?;
+            }
+            // Create the original activity eagerly, as legacy histories did.
+            // Only the subsequent recovery is gated by the new patch.
+            let research = ctx.execute_activity(ResearchActivities::call, req, activity_options());
+            let execution = async move {
+                let result = research.await;
+                let recoverable = match &result {
+                    Ok(value) => {
+                        matches!(
+                            value.slice_state,
+                            Some(SliceState::Blocked | SliceState::NoProgress)
+                        ) && value.checkpoint.is_none()
+                    }
+                    Err(error) => {
+                        matches!(error.reason(), Some(IncomingError::Application(f)) if f.is_non_retryable() && matches!(f.type_name(), Some("INVALID_AGENT_OUTPUT" | "SLICE_TIME_LIMIT")))
+                    }
+                };
+                if recoverable
+                    && ctx.state(|s| {
+                        s.extraction_recovery
+                            && !s.soft_due
+                            && !s.cancelled
+                            && s.brief.as_ref().is_some_and(|b| b.revision == revision)
+                    })
+                    && let Err(error) = ctx
+                        .execute_activity(ResearchActivities::call, extract, activity_options())
+                        .await
+                    && !matches!(error.reason(), Some(IncomingError::Application(f)) if f.is_non_retryable() && f.type_name() == Some("INVALID_AGENT_OUTPUT"))
+                {
+                    return Err(error);
+                }
+                result
+            };
+            running.push((packet, slice, prior, Box::pin(execution)));
         }
         if ctx.state(|s| s.soft_due) {
             for (packet, _, _, _) in pending.drain(..) {
@@ -2951,6 +2990,18 @@ fn valid_response_inner(
                 })
         }
         Phase::Research => present(&value.finding) || value.slice_state.is_some(),
+        Phase::Extract => {
+            matches!(
+                value.slice_state,
+                Some(
+                    agent_core::protocol::SliceState::Blocked
+                        | agent_core::protocol::SliceState::NoProgress
+                )
+            ) && value.checkpoint.as_ref().is_none_or(|s| {
+                s.strip_prefix("checkpoint:")
+                    .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+            })
+        }
         Phase::Snapshot => present(&value.snapshot_id) && valid_digest(&value.snapshot_digest),
         Phase::Draft | Phase::Assemble => {
             present(&value.draft_id) && (!require_digest || valid_digest(&value.draft_digest))
@@ -3017,6 +3068,7 @@ mod tests {
             incremental: false,
             adaptive_research: false,
             normalize_constraint_sources: false,
+            extraction_recovery: false,
             single_clarification: false,
             fallback: false,
             coverage_wrapup: false,
@@ -3038,6 +3090,21 @@ mod tests {
                 "cycle":1,"task":"task","findings":[],"feedback":[],"draft_id":null
             })
         );
+    }
+    #[test]
+    fn extraction_response_cannot_claim_completion_or_invalid_checkpoint() {
+        use agent_core::protocol::SliceState;
+        let mut value = PhaseResponse {
+            slice_state: Some(SliceState::NoProgress),
+            ..Default::default()
+        };
+        assert!(valid_response(&Phase::Extract, &value));
+        value.checkpoint = Some("checkpoint:bad".into());
+        assert!(!valid_response(&Phase::Extract, &value));
+        value.checkpoint = Some("checkpoint:00000000-0000-0000-0000-000000000001".into());
+        assert!(valid_response(&Phase::Extract, &value));
+        value.slice_state = Some(SliceState::Complete);
+        assert!(!valid_response(&Phase::Extract, &value));
     }
     #[test]
     fn evidence_context_limit_is_nonretryable_only_when_explicit() {

@@ -20,6 +20,9 @@ use std::time::Duration;
 use subtle::ConstantTimeEq;
 use tokio::time::Instant;
 use uuid::Uuid;
+mod extraction;
+#[cfg(test)]
+mod fallback_tests;
 #[path = "planning.rs"]
 mod planning;
 
@@ -66,6 +69,7 @@ pub struct Service {
     incremental_draft_role: Option<session::ResourceReference>,
     incremental_review_role: Option<session::ResourceReference>,
     incremental_edit_role: Option<session::ResourceReference>,
+    incremental_extract_role: Option<session::ResourceReference>,
     plan_review_role: Option<session::ResourceReference>,
 }
 impl Service {
@@ -95,6 +99,7 @@ impl Service {
             incremental_draft_role: None,
             incremental_review_role: None,
             incremental_edit_role: None,
+            incremental_extract_role: None,
             plan_review_role: None,
         })
     }
@@ -269,6 +274,34 @@ impl Service {
         self.incremental_edit_role = edit;
         Ok(self)
     }
+
+    pub fn with_incremental_extract_role(
+        mut self,
+        role: session::ResourceReference,
+    ) -> std::result::Result<Self, &'static str> {
+        let mut roles = vec![
+            &self.roles.plan,
+            &self.roles.research,
+            &self.roles.draft,
+            &self.roles.review,
+        ];
+        roles.extend(self.scoped_research_role.iter());
+        roles.extend(self.incremental_research_role.iter());
+        roles.extend(self.incremental_draft_role.iter());
+        roles.extend(self.incremental_review_role.iter());
+        roles.extend(self.incremental_edit_role.iter());
+        roles.extend(self.editor_role.iter());
+        roles.extend(self.repair_role.iter());
+        roles.extend(self.plan_review_role.iter());
+        if role.namespace != self.roles.research.namespace
+            || role.name.trim().is_empty()
+            || roles.contains(&&role)
+        {
+            return Err("extractor must be a distinct role in the research namespace");
+        }
+        self.incremental_extract_role = Some(role);
+        Ok(self)
+    }
 }
 #[derive(Debug)]
 pub struct ServiceError(pub StatusCode, pub &'static str);
@@ -381,6 +414,8 @@ async fn activity(
     if request.brief.revision == 0
         || (request.adaptive_research && (!request.incremental || !request.scoped_planning))
         || (request.single_clarification && !request.adaptive_research)
+        || (request.extraction_recovery && !request.adaptive_research)
+        || (request.phase == Phase::Extract && !request.extraction_recovery)
         || request.brief.revision != request.brief.instructions.len() as u64
         || request
             .brief
@@ -414,6 +449,11 @@ async fn activity(
         Phase::Cancel => service.cancel_run(run_id).await?,
         Phase::Finalize => service.finalize(run_id, &request).await?,
         Phase::Snapshot => service.snapshot(run_id, &request).await?,
+        Phase::Extract => {
+            service
+                .extract_retained(run_id, &request, &step_key)
+                .await?
+        }
         Phase::Assemble => {
             service
                 .assemble(run_id, key, &request, draft.ok_or_else(invalid)?)
@@ -604,6 +644,27 @@ impl Service {
             "planning budget exhausted",
         ))
     }
+    // A previously approved fallback is bound by its immutable finalize receipt
+    // and seal. Later critic guidance must not rewrite the approved draft.
+    async fn approved_fallback_binding(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        run_id: Uuid,
+        request: &PhaseRequest,
+        draft_id: Uuid,
+        draft_digest: &str,
+    ) -> Result<bool> {
+        if !request.incremental
+            || request.phase != Phase::Publish
+            || !request.partial
+            || request.base_digest.as_deref() != Some(draft_digest)
+        {
+            return Ok(false);
+        }
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_phase_receipts r JOIN research_snapshot_seals s ON s.run_id=r.run_id AND s.revision=$3 AND s.cycle=$4 AND s.snapshot_id::text=$7 WHERE r.run_id=$1 AND r.request->>'phase'='finalize' AND r.request->>'fallback'='true' AND r.request->'brief'=$2 AND (r.request->>'cycle')::int=$4 AND r.request->>'draft_id'=$5 AND r.request->>'base_digest'=$6 AND r.request->>'snapshot_id'=$7 AND r.request->>'snapshot_digest'=$8 AND r.response->>'approved'='true' AND r.response->>'snapshot_id'=$7 AND r.response->>'snapshot_digest'=$8 AND r.response->'findings'=$9 AND r.response->'gaps'=$10)")
+            .bind(run_id).bind(json!(request.brief)).bind(request.brief.revision as i64).bind(request.cycle as i32)
+            .bind(draft_id.to_string()).bind(draft_digest).bind(request.snapshot_id.as_deref()).bind(request.snapshot_digest.as_deref())
+            .bind(json!(request.findings)).bind(json!(request.gaps)).fetch_one(&mut **tx).await.map_err(Into::into)
+    }
     async fn prepare(
         &self,
         run_id: Uuid,
@@ -673,7 +734,12 @@ impl Service {
             }
             return Err(error);
         }
-        if request.evidence_refs && matches!(request.phase, Phase::Plan | Phase::Research) {
+        if request.evidence_refs
+            && matches!(
+                request.phase,
+                Phase::Plan | Phase::Research | Phase::Extract
+            )
+        {
             let fenced: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_finalizations WHERE run_id=$1 AND revision=$2 AND cycle=$3)")
                 .bind(run_id).bind(request.brief.revision as i64).bind(request.cycle as i16).fetch_one(&mut *tx).await?;
             if fenced {
@@ -766,6 +832,17 @@ impl Service {
                 .bind(id).bind(run_id).bind(request.brief.revision as i64).fetch_optional(&mut *tx).await?.ok_or_else(conflict)?;
             let content: Value = row.get("content");
             let digest: String = row.get("digest");
+            let fallback_bound =
+                Self::approved_fallback_binding(&mut tx, run_id, request, id, &digest).await?;
+            if fallback_bound
+                && (content
+                    .get("critic_guidance")
+                    .and_then(Value::as_array)
+                    .is_none()
+                    || content.get("proposals").and_then(Value::as_array).is_none())
+            {
+                return Err(conflict());
+            }
             if content.get("brief") != Some(&json!(request.brief))
                 || (request.adaptive_research
                     && matches!(request.phase, Phase::Review | Phase::Publish)
@@ -778,11 +855,14 @@ impl Service {
                     && request.base_digest.as_deref() != Some(digest.as_str()))
                 || (matches!(request.phase, Phase::Review | Phase::Publish)
                     && (content.get("findings") != Some(&json!(request.findings))
-                        || content.get("critic_guidance") != Some(&json!(request.feedback))
+                        || (!fallback_bound
+                            && content.get("critic_guidance") != Some(&json!(request.feedback)))
                         || (request.evidence_refs
                             && (content.get("partial") != Some(&json!(request.partial))
                                 || content.get("gaps") != Some(&json!(request.gaps))
-                                || content.get("proposals") != Some(&json!(request.proposals))))))
+                                || (!fallback_bound
+                                    && content.get("proposals")
+                                        != Some(&json!(request.proposals)))))))
             {
                 return Err(conflict());
             }
@@ -2646,6 +2726,9 @@ impl Service {
         if let Some(role) = &self.incremental_research_role {
             role_names.push(role.name.clone());
         }
+        if let Some(role) = &self.incremental_extract_role {
+            role_names.push(role.name.clone());
+        }
         if let Some(role) = &self.plan_review_role {
             role_names.push(role.name.clone());
         }
@@ -3125,6 +3208,22 @@ impl Service {
             digest: row.get("digest"),
             test_only: row.get("test_only"),
         };
+        let fallback_bound =
+            Self::approved_fallback_binding(&mut tx, run_id, request, id, &draft.digest).await?;
+        if fallback_bound
+            && (draft
+                .content
+                .get("critic_guidance")
+                .and_then(Value::as_array)
+                .is_none()
+                || draft
+                    .content
+                    .get("proposals")
+                    .and_then(Value::as_array)
+                    .is_none())
+        {
+            return Err(conflict());
+        }
         if draft.test_only != self.test_mode
             || (request.adaptive_research
                 && draft.content.get("answer_contract") != Some(&json!(request.answer_contract)))
@@ -3134,11 +3233,13 @@ impl Service {
                         != Some(&json!(request.snapshot_digest))))
             || draft.content.get("brief") != Some(&json!(request.brief))
             || draft.content.get("findings") != Some(&json!(request.findings))
-            || draft.content.get("critic_guidance") != Some(&json!(request.feedback))
+            || (!fallback_bound
+                && draft.content.get("critic_guidance") != Some(&json!(request.feedback)))
             || (request.evidence_refs
                 && (draft.content.get("partial") != Some(&json!(request.partial))
                     || draft.content.get("gaps") != Some(&json!(request.gaps))
-                    || draft.content.get("proposals") != Some(&json!(request.proposals))))
+                    || (!fallback_bound
+                        && draft.content.get("proposals") != Some(&json!(request.proposals)))))
         {
             return Err(conflict());
         }
@@ -3165,11 +3266,20 @@ impl Service {
         } else {
             "MODEL-GENERATED: sources are model-reported and not independently verified; reviewer approval is not factual verification"
         };
-        let mut content = json!({"markdown":draft.content["markdown"],"brief":request.brief,"findings":request.findings,"critic_guidance":request.feedback,"approved_draft_id":id,"approved_digest":draft.digest,"qualification":qualification});
+        let critic_guidance = if fallback_bound {
+            draft.content["critic_guidance"].clone()
+        } else {
+            json!(request.feedback)
+        };
+        let mut content = json!({"markdown":draft.content["markdown"],"brief":request.brief,"findings":request.findings,"critic_guidance":critic_guidance,"approved_draft_id":id,"approved_digest":draft.digest,"qualification":qualification});
         if request.evidence_refs {
             content["partial"] = json!(request.partial);
             content["gaps"] = json!(request.gaps);
-            content["proposals"] = json!(request.proposals);
+            content["proposals"] = if fallback_bound {
+                draft.content["proposals"].clone()
+            } else {
+                json!(request.proposals)
+            };
         }
         if request.incremental {
             content["snapshot_id"] = json!(request.snapshot_id);
@@ -4219,6 +4329,7 @@ mod tests {
             adaptive_research: false,
             normalize_constraint_sources: false,
             single_clarification: false,
+            extraction_recovery: false,
             fallback: false,
             coverage_wrapup: false,
             slice: 0,

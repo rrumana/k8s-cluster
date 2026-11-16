@@ -185,6 +185,7 @@ spec:
         - {name: KAGENT_INCREMENTAL_DRAFT_AGENT, value: platform-research-writer-incremental}
         - {name: KAGENT_INCREMENTAL_REVIEW_AGENT, value: platform-research-reviewer-incremental}
         - {name: KAGENT_INCREMENTAL_EDIT_AGENT, value: platform-research-editor-incremental}
+        - {name: KAGENT_INCREMENTAL_EXTRACT_AGENT, value: platform-research-extractor-incremental}
         - {name: RETRIEVAL_JWT_ISSUER, value: 'https://idp.ate-system.svc'}
         - {name: RETRIEVAL_JWT_AUDIENCE, value: agent-platform-retrieval}
         - {name: RETRIEVAL_ATESPACE, value: kagent}

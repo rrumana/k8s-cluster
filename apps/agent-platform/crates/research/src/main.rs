@@ -131,6 +131,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         optional_role("KAGENT_INCREMENTAL_REVIEW_AGENT"),
         optional_role("KAGENT_INCREMENTAL_EDIT_AGENT"),
     )?;
+    if let Some(role) = optional_role("KAGENT_INCREMENTAL_EXTRACT_AGENT") {
+        service = service.with_incremental_extract_role(role)?;
+    }
     let reconciler = service.clone();
     tokio::spawn(async move {
         loop {

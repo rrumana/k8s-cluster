@@ -39,7 +39,7 @@ timestamp when available; older operations show an unknown start rather than
 treating a poll as activity.
 
 The incremental pipeline uses the [shared planner](../cluster/apps/ai/kagent/agent-platform-roles/roles.yaml)
-and dedicated [investigator, writer, editor and reviewer roles](../cluster/apps/ai/kagent/agent-platform-roles/incremental.yaml).
+and dedicated [investigator, extractor, writer, editor and reviewer roles](../cluster/apps/ai/kagent/agent-platform-roles/incremental.yaml).
 The runtime exposes declared MCP tools only to investigators. Planning, writing,
 editing and review have no model tools; implicit filesystem, shell and delegation
 tools are disabled for these platform roles. A complete JSON object ends a control
@@ -80,6 +80,14 @@ them. Checkpoints preserve claims with exact supporting quotes; later slices can
 reuse earlier passages from the same packet. A timeout or ambiguous cancellation
 never creates evidence or frees a permit. Snapshot manifests bind ordered finding
 and checkpoint references plus gaps to an immutable ID/digest.
+
+If an investigator stops without a checkpoint, new workflows attempt one tool-free
+extraction from its saved passages after confirming termination. Exact quotes are
+checked against that immutable input; qualifications remain attached to the claims.
+Extraction shares the packet/run budget, holds the packet's concurrency slot, and
+has a 180-second dispatch limit. It cannot repeat searches, renew the packet or
+erase its failure gap. No passages, exhausted capacity or invalid output leave an
+explicit stop reason. Recovered observations still require review for claim support.
 
 | Boundary | New adaptive limit |
 | --- | --- |
@@ -159,6 +167,7 @@ flowchart LR
     clarify["Clarify / retain unknowns"] --> plan["Plan + contract checks"]
     plan --> slices["Bounded evidence slices"]
     slices --> checkpoints["Durable passages + checkpoints"]
+    slices -->|"Stopped without checkpoint"| extract["Extract saved passages"] --> checkpoints
     checkpoints --> snapshot["Immutable snapshot"] --> draft["Provisional draft + exact review"]
     draft -->|"Targeted gaps; budget remains"| plan
     draft -->|"Approved exact draft"| seal["Confirm quiescence + seal"] --> publish["Publish / inbox"]
@@ -320,8 +329,13 @@ and [Storage and backups](storage-backups.md).
   after 142 seconds. Exact-quote reference resolution is deployed. Run `c0b554bd`
   produced a contract-valid plan object after 64 seconds, then echoed input data;
   its correction also overgenerated and exhausted the shared Plan window. Control
-  JSON boundaries are under qualification. Full-answer quality and retrieval
-  throughput remain unqualified.
+  JSON boundaries are deployed. Run `5fd68366` planned in 73 seconds and launched
+  four of six packets immediately. Investigators retained 36 passages but only
+  three checkpoints; the first provisional review assessed zero requirements
+  answered, two partial and five unanswered. A later reviewer stream failed.
+  The approved partial then encountered a fallback publication metadata conflict.
+  Passage extraction and exact fallback publication recovery are under qualification;
+  full-answer quality and retrieval throughput remain unqualified.
 - Free search engines have no availability guarantee. IPv6 remains separate work:
   Eva router advertisements are disabled and search Pods use IPv4. Qualify a stable
   restricted egress path before considering dual stack; no IP rotation is planned.

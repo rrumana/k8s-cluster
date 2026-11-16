@@ -188,7 +188,7 @@ impl RevisionActivities {
         self.0.lock().unwrap().push(request.clone());
         let mut response = PhaseResponse::default();
         match request.phase {
-            Phase::Snapshot => panic!("legacy fixture received incremental snapshot"),
+            Phase::Snapshot | Phase::Extract => panic!("legacy fixture received incremental phase"),
             Phase::Clarify => (),
             Phase::Plan => response.tasks = vec!["look up".into()],
             Phase::Research => {
@@ -321,7 +321,7 @@ impl InvalidOutputActivities {
         );
         self.0.lock().unwrap().push(step);
         let result = match request.phase {
-            Phase::Snapshot => panic!("legacy fixture received incremental snapshot"),
+            Phase::Snapshot | Phase::Extract => panic!("legacy fixture received incremental phase"),
             Phase::Clarify => Ok(PhaseResponse::default()),
             Phase::Plan => Ok(PhaseResponse {
                 tasks: vec!["bad".into(), "slow".into()],
@@ -478,7 +478,7 @@ impl AdaptiveActivities {
             .push(format!("{mode}:{:?}:{task}:start", req.phase));
         let mut out = PhaseResponse::default();
         match req.phase {
-            Phase::Snapshot => panic!("legacy fixture received incremental snapshot"),
+            Phase::Snapshot | Phase::Extract => panic!("legacy fixture received incremental phase"),
             Phase::Clarify => (),
             Phase::Plan => {
                 if mode == "review-followup" && req.draft_id.is_some() {
@@ -791,7 +791,7 @@ impl RefinementActivities {
         self.0.lock().unwrap().push(req.clone());
         let mut out = PhaseResponse::default();
         match req.phase {
-            Phase::Snapshot => panic!("legacy fixture received incremental snapshot"),
+            Phase::Snapshot | Phase::Extract => panic!("legacy fixture received incremental phase"),
             Phase::Clarify => (),
             Phase::Plan if req.draft_id.is_none() => out.tasks = vec!["initial".into()],
             Phase::Plan => {
@@ -1027,7 +1027,7 @@ impl LargeFeedbackActivities {
         self.0.lock().unwrap().push(request.clone());
         let mut response = PhaseResponse::default();
         match request.phase {
-            Phase::Snapshot => panic!("legacy fixture received incremental snapshot"),
+            Phase::Snapshot | Phase::Extract => panic!("legacy fixture received incremental phase"),
             Phase::Clarify => (),
             Phase::Plan if request.cycle == 1 => response.tasks = vec!["initial task".into()],
             Phase::Plan => (),
@@ -1145,7 +1145,7 @@ impl ScopedActivities {
             );
         }
         match request.phase {
-            Phase::Snapshot => panic!("legacy fixture received incremental snapshot"),
+            Phase::Snapshot | Phase::Extract => panic!("legacy fixture received incremental phase"),
             Phase::Clarify
                 if request.brief.revision == 1
                     && request.brief.instructions[0] != "over budget"
@@ -1583,11 +1583,54 @@ impl IncrementalActivities {
                     stop_when: "enough".into(),
                     requirement_ids: vec!["r1".into()],
                 }];
+                if request.brief.instructions[0].starts_with("extraction-") {
+                    let mut second = out.work_packets[0].clone();
+                    second.id = "p2".into();
+                    second.task = "second".into();
+                    out.work_packets.push(second);
+                }
                 if request.brief.instructions[0] == "followup-provisional" && request.cycle == 2 {
                     let mut second = out.work_packets[0].clone();
                     second.id = "p2".into();
                     second.task = "second".into();
                     out.work_packets.push(second);
+                }
+            }
+            Phase::Research if request.brief.instructions[0].starts_with("extraction-") => {
+                if request.work.as_ref().unwrap().id == "p2" {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+                if request.brief.instructions[0] == "extraction-time-limit"
+                    && request.work.as_ref().unwrap().id == "p1"
+                {
+                    return Err(temporalio_common::error::ApplicationFailure::builder(
+                        std::io::Error::other("fixture limit"),
+                    )
+                    .type_name("SLICE_TIME_LIMIT".to_owned())
+                    .non_retryable(true)
+                    .build()
+                    .into());
+                }
+                out.slice_state = Some(SliceState::Blocked);
+            }
+            Phase::Extract => {
+                assert!(request.extraction_recovery);
+                if request.brief.instructions[0].starts_with("extraction-fence-")
+                    && request.brief.revision == 1
+                    && request.work.as_ref().unwrap().id == "p1"
+                {
+                    use std::sync::atomic::Ordering;
+                    self.2.store(true, Ordering::SeqCst);
+                    while !self.1.load(Ordering::SeqCst) {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                    self.2.store(false, Ordering::SeqCst);
+                }
+                out.slice_state = Some(SliceState::NoProgress);
+                if request.brief.instructions[0] != "extraction-empty"
+                    && request.work.as_ref().unwrap().id == "p1"
+                {
+                    out.checkpoint = Some("checkpoint:extracted".into());
                 }
             }
             Phase::Research if request.slice == 0 => {
@@ -1624,7 +1667,20 @@ impl IncrementalActivities {
             Phase::Snapshot => {
                 out.snapshot_id = Some("provisional".into());
                 out.snapshot_digest = Some("a".repeat(64));
-                out.findings = vec!["finding:partial".into()];
+                out.findings = if request.brief.instructions[0].starts_with("extraction-") {
+                    if request.brief.instructions[0] != "extraction-empty"
+                        && self.0.lock().unwrap().iter().any(|r| {
+                            r.phase == Phase::Extract
+                                && r.work.as_ref().is_some_and(|p| p.id == "p1")
+                        })
+                    {
+                        vec!["checkpoint:extracted".into()]
+                    } else {
+                        vec![]
+                    }
+                } else {
+                    vec!["finding:partial".into()]
+                };
                 if request.brief.instructions[0] == "fallback" {
                     out.gaps = vec!["Research remains in progress".into()];
                 }
@@ -1651,7 +1707,18 @@ impl IncrementalActivities {
                 out.searches_used = Some(2);
                 out.snapshot_id = Some("sealed".into());
                 out.snapshot_digest = Some("b".repeat(64));
-                out.findings = vec!["finding:one".into()];
+                out.findings = if request.brief.instructions[0].starts_with("extraction-") {
+                    if request.brief.instructions[0] == "extraction-empty" {
+                        vec![]
+                    } else {
+                        vec!["checkpoint:extracted".into()]
+                    }
+                } else {
+                    vec!["finding:one".into()]
+                };
+                if request.brief.instructions[0].starts_with("extraction-") {
+                    out.gaps = request.gaps.clone();
+                }
                 if request.brief.instructions[0] == "planning-exhausted-partial" {
                     out.gaps = vec!["Research remains incomplete".into()];
                 }
@@ -2653,6 +2720,206 @@ async fn adaptive_single_clarification_then_plan_and_noninteractive_stop()
                     .iter()
                     .any(|r| r.run_id == scheduled_id && r.phase == Phase::Plan)
             );
+            shutdown();
+            task.await??;
+            env.shutdown().await?;
+            Ok(())
+        })
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI"]
+async fn retained_passage_extraction_preserves_gaps_and_does_not_repeat_research()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            for (case, expected) in [
+                ("extraction-blocked", "completed"),
+                ("extraction-time-limit", "completed"),
+                ("extraction-empty", "insufficient_evidence"),
+            ] {
+                let (result, requests) = feedback_case(case, 1).await?;
+                assert_eq!(result.status, expected, "{case}");
+                let research: Vec<_> = requests
+                    .iter()
+                    .filter(|r| r.phase == Phase::Research)
+                    .collect();
+                let extraction: Vec<_> = requests
+                    .iter()
+                    .filter(|r| r.phase == Phase::Extract)
+                    .collect();
+                assert_eq!(research.len(), 2, "no search repetition: {case}");
+                assert_eq!(
+                    extraction.len(),
+                    2,
+                    "one extraction per terminal packet: {case}"
+                );
+                for extract in extraction {
+                    let source = research.iter().find(|r| r.work == extract.work).unwrap();
+                    assert!(extract.extraction_recovery);
+                    assert_eq!(
+                        (
+                            &extract.run_id,
+                            &extract.brief,
+                            extract.cycle,
+                            extract.slice,
+                            &extract.task
+                        ),
+                        (
+                            &source.run_id,
+                            &source.brief,
+                            source.cycle,
+                            source.slice,
+                            &source.task
+                        )
+                    );
+                }
+                assert!(
+                    requests
+                        .iter()
+                        .filter(|r| r.phase == Phase::Finalize)
+                        .any(|r| r.gaps.iter().any(|g| g.contains("first"))),
+                    "failure gap retained: {case}"
+                );
+                if case != "extraction-empty" {
+                    assert!(
+                        requests.iter().any(|r| r.phase == Phase::Draft
+                            && r.findings.contains(&"checkpoint:extracted".to_string())),
+                        "extracted checkpoint reaches snapshot: {case}"
+                    );
+                } else {
+                    assert!(!requests.iter().any(|r| r.phase == Phase::Draft));
+                }
+            }
+            Ok(())
+        })
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a local Temporal CLI"]
+async fn retained_extraction_is_fenced_by_revision_and_owner_cancel()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            use std::sync::atomic::Ordering;
+            let env = WorkflowEnvironment::start_local(
+                LocalWorkflowEnvironmentOptions::builder()
+                    .server_executable(EphemeralExe::ExistingPath(std::env::var("TEMPORAL_CLI")?))
+                    .startup_timeout(Duration::from_secs(30))
+                    .build(),
+            )
+            .await?;
+            let client = env.client().clone();
+            let runtime = Runtime::from_current_tokio(Default::default())?;
+            let queue = format!("extract-fence-{}", uuid::Uuid::new_v4());
+            let activities = IncrementalActivities::default();
+            let records = activities.0.clone();
+            let release = activities.1.clone();
+            let held = activities.2.clone();
+            let options = WorkerOptions::new(&queue)
+                .register_workflow::<ResearchWorkflow>()?
+                .register_activities(activities)
+                .build();
+            let mut worker = Worker::new(&runtime, client.clone(), options)?;
+            let shutdown = worker.shutdown_handle();
+            let task = tokio::task::spawn_local(async move { worker.run().await });
+            for cancel in [false, true] {
+                release.store(false, Ordering::SeqCst);
+                let name = if cancel {
+                    "extraction-fence-cancel"
+                } else {
+                    "extraction-fence-revision"
+                };
+                let run_id = format!("extract-fence-{}", uuid::Uuid::new_v4());
+                let handle = client
+                    .start_workflow(
+                        ResearchWorkflow::run,
+                        NewRun {
+                            kind: RunKind::Research,
+                            brief: name.into(),
+                            profile: Profile::default(),
+                            noninteractive: false,
+                            incremental: true,
+                        },
+                        WorkflowStartOptions::new(&queue, &run_id).build(),
+                    )
+                    .await?;
+                tokio::time::timeout(Duration::from_secs(15), async {
+                    while !held.load(Ordering::SeqCst) {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                })
+                .await?;
+                if cancel {
+                    handle
+                        .signal(
+                            ResearchWorkflow::cancel,
+                            (),
+                            WorkflowSignalOptions::default(),
+                        )
+                        .await?;
+                } else {
+                    handle
+                        .signal(
+                            ResearchWorkflow::revise_brief,
+                            Brief {
+                                revision: 2,
+                                instructions: vec![name.into(), "owner correction".into()],
+                            },
+                            WorkflowSignalOptions::default(),
+                        )
+                        .await?;
+                    tokio::time::timeout(Duration::from_secs(5), async {
+                        loop {
+                            if let Ok((Some(brief), _, _)) = handle
+                                .query(
+                                    ResearchWorkflow::status,
+                                    (),
+                                    WorkflowQueryOptions::default(),
+                                )
+                                .await
+                                && brief.revision == 2
+                            {
+                                break;
+                            }
+                            tokio::time::sleep(Duration::from_millis(20)).await;
+                        }
+                    })
+                    .await?;
+                    release.store(true, Ordering::SeqCst);
+                }
+                let result = tokio::time::timeout(
+                    Duration::from_secs(30),
+                    handle.get_result(Default::default()),
+                )
+                .await??;
+                let reqs: Vec<_> = records
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|r| r.run_id == run_id)
+                    .cloned()
+                    .collect();
+                if cancel {
+                    assert_eq!(result.status, "cancelled");
+                    assert!(
+                        !reqs
+                            .iter()
+                            .any(|r| matches!(r.phase, Phase::Draft | Phase::Publish))
+                    );
+                } else {
+                    assert_eq!(result.status, "completed");
+                    assert_eq!(result.brief.revision, 2);
+                    assert!(!reqs.iter().any(|r| r.brief.revision == 1
+                        && matches!(r.phase, Phase::Draft | Phase::Finalize | Phase::Publish)));
+                    assert!(
+                        reqs.iter()
+                            .any(|r| r.brief.revision == 2 && r.phase == Phase::Extract)
+                    );
+                }
+            }
             shutdown();
             task.await??;
             env.shutdown().await?;
