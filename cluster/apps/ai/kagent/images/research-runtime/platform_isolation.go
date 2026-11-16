@@ -52,6 +52,10 @@ func (m platformControlModel) GenerateContent(ctx context.Context, req *adkmodel
 		defer cancel()
 		callCtx = models.WithPlatformControl(callCtx)
 		var scan controlJSONScanner
+		var diagnostic controlBoundaryDiagnostic
+		defer func() {
+			slog.Info("control JSON boundary outcome", "prefix", diagnostic.prefix(), "scanner", diagnostic.state(), "visible_bytes", diagnostic.visibleBytes)
+		}()
 		var pending []*adkmodel.LLMResponse
 		var finalResponse *adkmodel.LLMResponse
 		pendingBytes := 0
@@ -67,6 +71,7 @@ func (m platformControlModel) GenerateContent(ctx context.Context, req *adkmodel
 		}
 	outer:
 		for response, err := range m.LLM.GenerateContent(callCtx, req, stream) {
+			diagnostic.observe(response)
 			if response != nil && response.Content != nil {
 				for _, part := range response.Content.Parts {
 					if part != nil && part.FunctionCall != nil {
@@ -102,6 +107,7 @@ func (m platformControlModel) GenerateContent(ctx context.Context, req *adkmodel
 					}
 					pendingBytes += len(part.Text)
 					if pendingBytes > 8*1024*1024 {
+						diagnostic.invalid = true
 						passthrough = true
 						break
 					}
@@ -110,6 +116,7 @@ func (m platformControlModel) GenerateContent(ctx context.Context, req *adkmodel
 					}
 					object, done, invalid := scan.add(part.Text)
 					if done {
+						diagnostic.complete = true
 						slog.Info("control JSON boundary completed", "bytes", len(object))
 						// Stop the underlying HTTP stream before exposing the final event.
 						cancel()
@@ -121,6 +128,7 @@ func (m platformControlModel) GenerateContent(ctx context.Context, req *adkmodel
 						break outer
 					}
 					if invalid {
+						diagnostic.invalid = true
 						passthrough = true
 						break
 					}
@@ -139,6 +147,74 @@ func (m platformControlModel) GenerateContent(ctx context.Context, req *adkmodel
 		}
 		flush()
 	}
+}
+
+// Diagnostics hold only byte counts and a finite prefix classifier, never text.
+// Partial responses are deltas; a later nonpartial aggregate replaces their
+// visible count and prefix. Thought parts are never inspected or counted.
+type controlBoundaryDiagnostic struct {
+	visibleBytes      int
+	prefixState       uint8
+	complete, invalid bool
+}
+
+func (d *controlBoundaryDiagnostic) observe(response *adkmodel.LLMResponse) {
+	if response == nil || response.Content == nil {
+		return
+	}
+	if !response.Partial {
+		d.visibleBytes = 0
+		d.prefixState = 0
+	}
+	for _, part := range response.Content.Parts {
+		if part == nil || part.Thought {
+			continue
+		}
+		d.visibleBytes += len(part.Text)
+		for i := 0; i < len(part.Text) && d.prefixState < 3; i++ {
+			c := part.Text[i]
+			switch d.prefixState {
+			case 0:
+				if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+					continue
+				}
+				if c == '{' {
+					d.prefixState = 4
+				} else if c == '`' {
+					d.prefixState = 1
+				} else {
+					d.prefixState = 5
+				}
+			case 1, 2:
+				if c == '`' {
+					d.prefixState++
+				} else {
+					d.prefixState = 5
+				}
+			}
+		}
+	}
+}
+func (d *controlBoundaryDiagnostic) prefix() string {
+	switch d.prefixState {
+	case 0:
+		return "empty"
+	case 3:
+		return "fence"
+	case 4:
+		return "raw_object"
+	default:
+		return "other"
+	}
+}
+func (d *controlBoundaryDiagnostic) state() string {
+	if d.complete {
+		return "complete"
+	}
+	if d.invalid {
+		return "invalid"
+	}
+	return "incomplete"
 }
 
 // controlJSONScanner inspects each UTF-8 byte once. Only JSON whitespace may
