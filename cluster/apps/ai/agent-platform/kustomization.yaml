@@ -25,7 +25,7 @@ images:
 # API schema/UI updates can roll independently of in-flight research activities.
 - name: agent-platform-api-image
   newName: harbor.rcrumana.xyz/apps-private/agent-platform
-  digest: sha256:05fe0aa663ed3dd57418799f1733d94d2527f0f629c3af4f49a29f4e69219d7a
+  digest: sha256:a94429f4019db721361ef019eba194ab8040bd74badd899e8950d871bdbee175
 - name: agent-platform-image
   newName: harbor.rcrumana.xyz/apps-private/agent-platform
-  digest: sha256:05fe0aa663ed3dd57418799f1733d94d2527f0f629c3af4f49a29f4e69219d7a
+  digest: sha256:a94429f4019db721361ef019eba194ab8040bd74badd899e8950d871bdbee175
