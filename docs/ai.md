@@ -27,6 +27,10 @@ In Open WebUI, select `DeepSeek-V4.1-Flash-1017`. Approved internal OpenAI-compa
 clients use `http://llm-gateway.ai.svc.cluster.local:4000/v1`, the same model ID and
 their workload credential; keep its value outside Git and command output.
 
+The deployed engine rejects structured-output options (`response_format` and
+`guided_*`). A prompt can request JSON, but callers must validate the result and
+handle malformed output; the server does not enforce its shape.
+
 | Service | Configuration | Responsibility |
 | --- | --- | --- |
 | Open WebUI | [Deployment](../cluster/apps/ai/openwebui/deployment.yaml), [settings](../cluster/apps/ai/openwebui/config.env) | Chat sessions, attachments and user settings |
