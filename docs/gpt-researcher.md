@@ -46,7 +46,8 @@ budget controller or research prompts are added.
 index under `/usr/src/app/outputs`. The lightweight UI also keeps browser-local
 history and supports export/import. Logs and caches are ephemeral.
 
-Runs execute in the application process; a restart can interrupt in-flight work.
+Runs execute in the application process. Keep the research tab connected: closing
+its WebSocket cancels the run, and a restart interrupts in-flight work.
 Completed files persist. Keep one replica/worker because the upstream JSON index
 has a process-local lock. The Deployment uses `Recreate` for upgrades.
 
