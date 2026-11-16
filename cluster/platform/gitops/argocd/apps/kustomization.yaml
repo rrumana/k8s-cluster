@@ -46,7 +46,6 @@ resources:
   - external-secrets-app.yaml
   - external-secrets-extras-app.yaml
   - egress-qos-app.yaml
-  - cilium-ipv6-egress-canary-app.yaml
   - metallb-app.yaml
   - metallb-config-app.yaml
   - haproxy-app.yaml
