@@ -380,6 +380,7 @@ async fn activity(
     let run_id = Uuid::parse_str(&request.run_id).map_err(|_| invalid())?;
     if request.brief.revision == 0
         || (request.adaptive_research && (!request.incremental || !request.scoped_planning))
+        || (request.single_clarification && !request.adaptive_research)
         || request.brief.revision != request.brief.instructions.len() as u64
         || request
             .brief
@@ -680,8 +681,12 @@ impl Service {
             }
         }
         if request.scoped_planning && request.phase == Phase::Plan {
-            let clarified: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='clarify' AND request->'brief'=$2 AND response IS NOT NULL AND COALESCE(response->'questions','[]'::jsonb)='[]'::jsonb)")
-                .bind(run_id).bind(json!(request.brief)).fetch_one(&mut *tx).await?;
+            let clarified = if request.single_clarification {
+                planning::initial_clarification_complete(&mut tx, run_id, &request.brief).await?
+            } else {
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='clarify' AND request->'brief'=$2 AND response IS NOT NULL AND COALESCE(response->'questions','[]'::jsonb)='[]'::jsonb)")
+                    .bind(run_id).bind(json!(request.brief)).fetch_one(&mut *tx).await?
+            };
             if !clarified {
                 return Err(conflict());
             }
@@ -4212,6 +4217,7 @@ mod tests {
             search_budget_remaining: None,
             incremental: false,
             adaptive_research: false,
+            single_clarification: false,
             fallback: false,
             coverage_wrapup: false,
             slice: 0,

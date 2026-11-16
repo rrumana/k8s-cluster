@@ -50,9 +50,12 @@ Fixture mode is labeled `Test only`; unknown capability mode disables new work.
 The versioned incremental flow is selected by API `incremental: true`. Its manual
 UI defaults to four concurrent investigators, adjustable up to fourteen within
 sixteen shared A2A permits. Existing histories and scheduled public monitors retain
-their original contract. Initial clarification precedes the research clock;
-answered questions remain part of the ordered brief. Unanswered choices can remain
-explicit variables when useful unit costs or conditional comparisons are possible.
+their original contract. New adaptive runs use one initial clarification round
+before the research clock; an owner response advances directly to planning.
+Questions and answers remain part of the ordered brief. Later instructions do not
+restart generic clarification. Unanswered choices remain explicit variables when
+useful unit costs or conditional comparisons are possible; a planner can still
+request owner input if no useful core research can proceed.
 Later clarification does not pause or reset an already-started clock.
 
 The planner defines answer requirements, quoted owner constraints and explicit
@@ -302,8 +305,10 @@ and [Storage and backups](storage-backups.md).
   (SHA-256 `2b06e12e…32ce78`). Run `909443b4` accepted the owner's answers but
   exhausted its 180-second Plan window after six implicit filesystem-tool calls.
   Its failed record and partial output are retained. Runtime tool isolation and
-  immutable operation timing are being qualified against the same question;
-  full-answer quality and retrieval throughput remain unqualified.
+  immutable operation timing are deployed. Run `082a5c2e` made no native tool calls
+  in its post-answer clarification but requested another question round before
+  planning. The single-round policy and format-preserving correction are under
+  qualification; full-answer quality and retrieval throughput remain unqualified.
 - Free search engines have no availability guarantee. IPv6 remains separate work:
   Eva router advertisements are disabled and search Pods use IPv4. Qualify a stable
   restricted egress path before considering dual stack; no IP rotation is planned.

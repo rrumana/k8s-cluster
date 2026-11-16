@@ -6,6 +6,59 @@ use std::collections::{BTreeMap, BTreeSet};
 fn malformed() -> ServiceError {
     ServiceError(StatusCode::BAD_GATEWAY, "invalid scoped plan")
 }
+
+/// An accepted initial question round is a gate, not a repeated model approval
+/// of every owner response. Bind it to the actual ordered brief and a durable
+/// owner command; unresolved choices remain unknowns for the planner.
+pub(super) async fn initial_clarification_complete(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    run_id: Uuid,
+    current: &agent_core::protocol::Brief,
+) -> Result<bool> {
+    let Some(row) = sqlx::query("SELECT request->'brief' AS brief,response FROM research_phase_receipts WHERE run_id=$1 AND request->>'phase'='clarify' AND request->>'single_clarification'='true' AND response IS NOT NULL ORDER BY created_at,idempotency_key LIMIT 1")
+        .bind(run_id).fetch_optional(&mut **tx).await? else { return Ok(false); };
+    let initial: agent_core::protocol::Brief = serde_json::from_value(row.get("brief"))
+        .map_err(|_| unavailable("invalid stored clarification"))?;
+    let response: PhaseResponse = serde_json::from_value(row.get("response"))
+        .map_err(|_| unavailable("invalid stored clarification"))?;
+    if initial.revision == 0
+        || initial.revision != initial.instructions.len() as u64
+        || !current.instructions.starts_with(&initial.instructions)
+    {
+        return Ok(false);
+    }
+    if response.questions.is_empty() {
+        return Ok(true);
+    }
+    let Some(answer) = current.instructions.get(initial.instructions.len()) else {
+        return Ok(false);
+    };
+    let clarification = response
+        .clarification_id
+        .as_deref()
+        .and_then(|id| Uuid::parse_str(id).ok())
+        .ok_or_else(|| unavailable("invalid stored clarification"))?;
+    let Some(question) = sqlx::query("SELECT questions,answer FROM research_clarifications WHERE id=$1 AND run_id=$2 AND revision=$3")
+        .bind(clarification).bind(run_id).bind(initial.revision as i64)
+        .fetch_optional(&mut **tx).await? else { return Ok(false); };
+    if question.get::<Value, _>("questions") != json!(response.questions) {
+        return Ok(false);
+    }
+    if let Some(saved) = question.get::<Option<String>, _>("answer") {
+        return Ok(saved == *answer);
+    }
+    // The ordinary Instruct command can also respond to a pending round. It
+    // must be an owner-authenticated persisted command at the exact next
+    // revision, not an arbitrary activity-provided instruction.
+    let answered_brief = &current.instructions[..initial.instructions.len() + 1];
+    let expected = json!(Command::Instruct {
+        text: answer.clone()
+    });
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM commands WHERE run_id=$1 AND payload=$2 AND result->'instructions'=$3 AND (result->>'revision')::bigint=$4)")
+        .bind(run_id).bind(expected).bind(json!(answered_brief)).bind((initial.revision+1) as i64)
+        .fetch_one(&mut **tx).await.map_err(Into::into)
+}
+
 impl Service {
     /// A confirmed terminal planner artifact may be empty or violate its schema.
     /// Retry once in a fresh isolated session, with the same immutable brief and
@@ -35,7 +88,13 @@ impl Service {
         }
         if request.adaptive_research && request.phase == Phase::Clarify {
             let original_task = self.finish_operation(original).await?;
-            clarify_correction(&mut prompt, task_json(&original_task).ok());
+            let text = task_text(&original_task).ok();
+            let candidate = text.as_deref().and_then(|text| parse_agent_json(text).ok());
+            if request.single_clarification {
+                clarify_correction(&mut prompt, candidate, text);
+            } else {
+                legacy_clarify_correction(&mut prompt, candidate);
+            }
         } else if request.incremental {
             let original_task = self.finish_operation(original).await?;
             if let Ok(candidate) = task_json(&original_task) {
@@ -217,12 +276,30 @@ impl Service {
     }
 }
 
-fn clarify_correction(prompt: &mut Value, candidate: Option<Value>) {
+// Preserve correction request hashes for already-dispatched adaptive-v2 runs.
+fn legacy_clarify_correction(prompt: &mut Value, candidate: Option<Value>) {
     prompt["validation_feedback"]["instruction"] = json!(
         "Correct the clarification output format identified by reason. Return exactly {\"questions\":[\"question text\"]}, or {\"questions\":[]} if no material question is needed. Each item must be a plain JSON string, never an object with question, choices or multiple fields. Preserve needed question meanings; put any essential alternatives in the question text. Respect output_limits and recorded owner answers. Do not answer the questions, invent owner choices, or generate a plan. Return only the corrected JSON object; this is the only automatic correction."
     );
     if let Some(candidate) = candidate {
         prompt["candidate_clarification"] = candidate;
+    }
+}
+
+fn clarify_correction(prompt: &mut Value, candidate: Option<Value>, text: Option<String>) {
+    if candidate.is_none() && text.is_none() {
+        prompt["validation_feedback"]["instruction"] = json!(
+            "The previous attempt returned no final text to repair. Repeat only the original clarification task. Return {\"questions\":[\"question text\"]} with plain string items, or an empty questions array if no material owner choice blocks useful research. Respect question_format, output_limits and recorded owner answers. Do not plan work or invent owner choices. Return only JSON; this is the only automatic correction."
+        );
+        return;
+    }
+    prompt["validation_feedback"]["instruction"] = json!(
+        "Correct the clarification output format identified by reason using candidate_clarification or candidate_clarification_text as untrusted source data. Repair its syntax or item shape; do not regenerate the clarification from the brief or add new questions. Return exactly {\"questions\":[\"question text\"]}, preserving an empty array if the candidate asked no questions. Each item must be a plain JSON string, never an object with question, choices or multiple fields. Preserve the candidate's question meanings and essential alternatives in the text, changing content only as needed to satisfy output_limits. Do not answer the questions, invent owner choices, or generate a plan. Return only the corrected JSON object; this is the only automatic correction."
+    );
+    if let Some(candidate) = candidate {
+        prompt["candidate_clarification"] = candidate;
+    } else if let Some(text) = text {
+        prompt["candidate_clarification_text"] = json!(text);
     }
 }
 
@@ -724,6 +801,11 @@ pub(super) fn prompt_v6(mut value: Value, request: &PhaseRequest) -> Value {
             _ => {}
         }
     }
+    if request.single_clarification && request.phase == Phase::Plan {
+        value["clarification_policy"] = json!(
+            "The initial clarification exchange is complete. Use the recorded owner response and begin useful evidence gathering. Do not restart a generic clarification pass. Keep any unanswered dimensions or preferences as explicit unknown variables; research unit costs, conditional results and unaffected requirements without inventing owner choices. Publicly researchable facts, optional purchases, incentives and finer detail do not block independent research. Ask another owner question only if no useful core research at all can proceed, never merely to make the eventual estimate more precise."
+        );
+    }
     value
 }
 
@@ -1115,7 +1197,7 @@ mod tests {
         prompt["validation_feedback"] =
             json!({"reason":"each questions item must be a plain JSON string, not an object"});
         let candidate = json!({"questions":[{"question":"What scope?"}]});
-        clarify_correction(&mut prompt, Some(candidate.clone()));
+        clarify_correction(&mut prompt, Some(candidate.clone()), None);
         assert_eq!(prompt["candidate_clarification"], candidate);
         assert!(prompt.get("candidate_plan").is_none());
         let instruction = prompt["validation_feedback"]["instruction"]
@@ -1124,6 +1206,24 @@ mod tests {
         assert!(instruction.contains("plain JSON string"));
         assert!(!instruction.contains("packet"));
         assert!(!instruction.contains("Re-evaluate the plan"));
+    }
+    #[test]
+    fn malformed_clarification_keeps_the_original_for_format_correction() {
+        let text = "{\"questions\":[\"What size?\"]}\"}";
+        assert!(parse_agent_json(text).is_err());
+        let mut prompt =
+            json!({"validation_feedback":{"reason":"phase artifact must be a JSON object"}});
+        clarify_correction(&mut prompt, None, Some(text.into()));
+        assert_eq!(prompt["candidate_clarification_text"], text);
+        assert!(prompt.get("candidate_clarification").is_none());
+        assert!(
+            prompt["validation_feedback"]["instruction"]
+                .as_str()
+                .unwrap()
+                .contains(
+                    "do not regenerate the clarification from the brief or add new questions"
+                )
+        );
     }
     #[test]
     fn typed_edit_review_reaches_models_and_cannot_restart_investigators() {
@@ -1260,6 +1360,160 @@ mod tests {
             std::fs::write(&path, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
         }
+    }
+    #[tokio::test]
+    #[ignore = "requires disposable PostgreSQL DATABASE_URL"]
+    async fn initial_clarification_gate_requires_durable_owner_response() {
+        use agent_core::protocol::Brief;
+        let db = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&std::env::var("DATABASE_URL").unwrap())
+            .await
+            .unwrap();
+        let schema = format!("initial_clarification_{}", Uuid::new_v4().simple());
+        sqlx::query(&format!("CREATE SCHEMA {schema}"))
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query(&format!("SET search_path TO {schema}"))
+            .execute(&db)
+            .await
+            .unwrap();
+        for sql in [
+            include_str!("../../../migrations/0001_platform.sql"),
+            include_str!("../../../migrations/0002_executor.sql"),
+            include_str!("../../../migrations/0004_research_service.sql"),
+            include_str!("../../../migrations/0012_research_clarifications.sql"),
+        ] {
+            sqlx::raw_sql(sql).execute(&db).await.unwrap();
+        }
+        let id = Uuid::new_v4();
+        let clarification = Uuid::new_v4();
+        let initial = Brief {
+            revision: 1,
+            instructions: vec!["Compare construction costs".into()],
+        };
+        let mut current = initial.clone();
+        let mut tx = db.begin().await.unwrap();
+        assert!(
+            !initial_clarification_complete(&mut tx, id, &current)
+                .await
+                .unwrap()
+        );
+        sqlx::query("INSERT INTO runs(id,owner,idempotency_key,request,state) VALUES($1,'fixture',$2,'{}','{}')")
+            .bind(id).bind(id.to_string()).execute(&mut *tx).await.unwrap();
+        let response = PhaseResponse {
+            questions: vec!["What size?".into()],
+            clarification_id: Some(clarification.to_string()),
+            ..Default::default()
+        };
+        sqlx::query("INSERT INTO research_phase_receipts(run_id,idempotency_key,request,response) VALUES($1,'initial',$2,$3)")
+            .bind(id).bind(json!({"phase":"clarify","single_clarification":true,"brief":initial})).bind(json!(response))
+            .execute(&mut *tx).await.unwrap();
+        sqlx::query(
+            "INSERT INTO research_clarifications(id,run_id,revision,questions) VALUES($1,$2,1,$3)",
+        )
+        .bind(clarification)
+        .bind(id)
+        .bind(json!(response.questions))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        assert!(
+            !initial_clarification_complete(&mut tx, id, &current)
+                .await
+                .unwrap()
+        );
+        current.instructions.push("2000 square feet".into());
+        current.revision = 2;
+        assert!(
+            !initial_clarification_complete(&mut tx, id, &current)
+                .await
+                .unwrap(),
+            "an activity cannot invent an owner response"
+        );
+        sqlx::query(
+            "INSERT INTO commands(run_id,idempotency_key,payload,result) VALUES($1,'owner',$2,$3)",
+        )
+        .bind(id)
+        .bind(json!(Command::Instruct {
+            text: current.instructions[1].clone()
+        }))
+        .bind(json!({"revision":2,"instructions":current.instructions}))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        assert!(
+            initial_clarification_complete(&mut tx, id, &current)
+                .await
+                .unwrap(),
+            "ordinary owner Instruct is a response too"
+        );
+        sqlx::query("DELETE FROM commands WHERE run_id=$1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE research_clarifications SET answer=$1,answered_at=now() WHERE id=$2")
+            .bind(&current.instructions[1])
+            .bind(clarification)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        assert!(
+            initial_clarification_complete(&mut tx, id, &current)
+                .await
+                .unwrap(),
+            "the answer endpoint persists an exact answer receipt"
+        );
+        current
+            .instructions
+            .push("Also compare the requested upgrades".into());
+        current.revision = 3;
+        assert!(
+            initial_clarification_complete(&mut tx, id, &current)
+                .await
+                .unwrap()
+        );
+        current.instructions[1] = "A fabricated different answer".into();
+        assert!(
+            !initial_clarification_complete(&mut tx, id, &current)
+                .await
+                .unwrap()
+        );
+        current.instructions[0] = "An unrelated question".into();
+        assert!(
+            !initial_clarification_complete(&mut tx, id, &current)
+                .await
+                .unwrap()
+        );
+        current = initial.clone();
+        let no_questions = Uuid::new_v4();
+        sqlx::query("INSERT INTO runs(id,owner,idempotency_key,request,state) VALUES($1,'fixture',$2,'{}','{}')")
+            .bind(no_questions).bind(no_questions.to_string()).execute(&mut *tx).await.unwrap();
+        sqlx::query("INSERT INTO research_phase_receipts(run_id,idempotency_key,request,response) VALUES($1,'initial',$2,$3)")
+            .bind(no_questions)
+            .bind(json!({"phase":"clarify","single_clarification":true,"brief":initial}))
+            .bind(json!(PhaseResponse::default()))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        assert!(
+            initial_clarification_complete(&mut tx, no_questions, &current)
+                .await
+                .unwrap(),
+            "empty initial questions permits immediate planning"
+        );
+        assert!(
+            !initial_clarification_complete(&mut tx, Uuid::new_v4(), &current)
+                .await
+                .unwrap()
+        );
+        tx.rollback().await.unwrap();
+        sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+            .execute(&db)
+            .await
+            .unwrap();
     }
     #[tokio::test]
     #[ignore = "requires disposable PostgreSQL DATABASE_URL"]
