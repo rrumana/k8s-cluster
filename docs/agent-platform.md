@@ -293,12 +293,13 @@ and [Storage and backups](storage-backups.md).
 
 ## Temporary work notes — not operational documentation
 
-- The latest unassisted housing qualification preserved the original 2,429-byte
-  question (SHA-256 `2b06e12e…32ce78`) and failed during Clarify: both completed
-  outputs were valid JSON but returned question objects instead of strings
-  (seven initially, four on correction). No questions were accepted and no
-  investigators, evidence or report were produced. Preserve this failed baseline;
-  housing-answer quality and retrieval throughput remain unqualified.
+- The unassisted housing benchmark uses the original 2,429-byte question
+  (SHA-256 `2b06e12e…32ce78`). Run `909443b4` reached accepted clarifications on
+  its first attempt in 22 seconds and awaits owner input; its research clock has
+  not started. One question unnecessarily reopens the explicit backup-load scope.
+  The earlier question-format failure is retained as a failed baseline; the
+  contract and correction fix is deployed. Full-answer quality and retrieval
+  throughput remain unqualified.
 - Free search engines have no availability guarantee. IPv6 remains separate work:
   Eva router advertisements are disabled and search Pods use IPv4. Qualify a stable
   restricted egress path before considering dual stack; no IP rotation is planned.
