@@ -1612,9 +1612,44 @@ impl IncrementalActivities {
                     .into());
                 }
                 out.slice_state = Some(SliceState::Blocked);
+                out.stop_reason = Some("model_interrupted".into());
+                if matches!(
+                    request.brief.instructions[0].as_str(),
+                    "extraction-existing-checkpoint" | "extraction-recovery-failed"
+                ) {
+                    out.checkpoint = Some("checkpoint:existing".into());
+                }
             }
             Phase::Extract => {
                 assert!(request.extraction_recovery);
+                if request.brief.instructions[0] == "extraction-nonblocking"
+                    && request.work.as_ref().unwrap().id == "p1"
+                {
+                    // With fanout=1 an inline recovery would prevent p2 from
+                    // starting and this assertion would time out.
+                    tokio::time::timeout(Duration::from_secs(5), async {
+                        loop {
+                            if self.0.lock().unwrap().iter().any(|r| {
+                                r.phase == Phase::Research
+                                    && r.work.as_ref().is_some_and(|p| p.id == "p2")
+                            }) {
+                                break;
+                            }
+                            tokio::time::sleep(Duration::from_millis(20)).await;
+                        }
+                    })
+                    .await
+                    .expect("next packet must start while recovery is pending");
+                }
+                if request.brief.instructions[0] == "extraction-recovery-failed" {
+                    return Err(temporalio_common::error::ApplicationFailure::builder(
+                        std::io::Error::other("fixture recovery failed"),
+                    )
+                    .type_name("INVALID_ACTIVITY_RESPONSE".to_owned())
+                    .non_retryable(true)
+                    .build()
+                    .into());
+                }
                 if request.brief.instructions[0].starts_with("extraction-fence-")
                     && request.brief.revision == 1
                     && request.work.as_ref().unwrap().id == "p1"
@@ -1668,7 +1703,9 @@ impl IncrementalActivities {
                 out.snapshot_id = Some("provisional".into());
                 out.snapshot_digest = Some("a".repeat(64));
                 out.findings = if request.brief.instructions[0].starts_with("extraction-") {
-                    if request.brief.instructions[0] != "extraction-empty"
+                    if request.brief.instructions[0] == "extraction-recovery-failed" {
+                        vec!["checkpoint:existing".into()]
+                    } else if request.brief.instructions[0] != "extraction-empty"
                         && self.0.lock().unwrap().iter().any(|r| {
                             r.phase == Phase::Extract
                                 && r.work.as_ref().is_some_and(|p| p.id == "p1")
@@ -1708,7 +1745,9 @@ impl IncrementalActivities {
                 out.snapshot_id = Some("sealed".into());
                 out.snapshot_digest = Some("b".repeat(64));
                 out.findings = if request.brief.instructions[0].starts_with("extraction-") {
-                    if request.brief.instructions[0] == "extraction-empty" {
+                    if request.brief.instructions[0] == "extraction-recovery-failed" {
+                        vec!["checkpoint:existing".into()]
+                    } else if request.brief.instructions[0] == "extraction-empty" {
                         vec![]
                     } else {
                         vec!["checkpoint:extracted".into()]
@@ -2738,6 +2777,9 @@ async fn retained_passage_extraction_preserves_gaps_and_does_not_repeat_research
                 ("extraction-blocked", "completed"),
                 ("extraction-time-limit", "completed"),
                 ("extraction-empty", "insufficient_evidence"),
+                ("extraction-nonblocking", "completed"),
+                ("extraction-existing-checkpoint", "completed"),
+                ("extraction-recovery-failed", "completed"),
             ] {
                 let (result, requests) = feedback_case(case, 1).await?;
                 assert_eq!(result.status, expected, "{case}");
@@ -2782,10 +2824,23 @@ async fn retained_passage_extraction_preserves_gaps_and_does_not_repeat_research
                         .any(|r| r.gaps.iter().any(|g| g.contains("first"))),
                     "failure gap retained: {case}"
                 );
+                if case == "extraction-recovery-failed" {
+                    assert!(
+                        requests
+                            .iter()
+                            .filter(|r| r.phase == Phase::Finalize)
+                            .any(|r| r.gaps.iter().any(|g| g.contains("recovery failed")))
+                    );
+                }
                 if case != "extraction-empty" {
+                    let expected = if case == "extraction-recovery-failed" {
+                        "checkpoint:existing"
+                    } else {
+                        "checkpoint:extracted"
+                    };
                     assert!(
                         requests.iter().any(|r| r.phase == Phase::Draft
-                            && r.findings.contains(&"checkpoint:extracted".to_string())),
+                            && r.findings.contains(&expected.to_string())),
                         "extracted checkpoint reaches snapshot: {case}"
                     );
                 } else {

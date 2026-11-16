@@ -77,7 +77,8 @@ correction feedback. This checks quote provenance, not the planner's interpretat
 Investigators run bounded renewable slices against a shared packet budget. The
 model call uses the remaining 600-second slice deadline, including queueing,
 prompt processing and generation; there is no separate two-minute cutoff. The
-retrieval gateway copies source passage bytes, URL/hash and offsets before returning
+report reviewer also allows up to 600 seconds for generation within the run budget.
+The retrieval gateway copies source passage bytes, URL/hash and offsets before returning
 them. Checkpoints preserve claims with exact supporting quotes; later slices can
 reuse earlier passages from the same packet. A timeout or ambiguous cancellation
 never creates evidence or frees a permit. Snapshot manifests bind ordered finding
@@ -85,13 +86,16 @@ and checkpoint references plus gaps to an immutable ID/digest.
 Blocked packets can contribute evidence while remaining explicit task gaps;
 completion requires the matching operation's completed packet receipt and evidence.
 
-If an investigator stops without a checkpoint, new workflows attempt one tool-free
-extraction from its saved passages after confirming termination. Exact quotes are
-checked against that immutable input; qualifications remain attached to the claims.
-Extraction shares the packet/run budget, holds the packet's concurrency slot, and
-has a 600-second dispatch limit. It cannot repeat searches, renew the packet or
-erase its failure gap. No passages, exhausted capacity or invalid output leave an
-explicit stop reason. Recovered observations still require review for claim support.
+An interrupted investigator releases its scheduling slot while up to two background
+extractions recover saved passages not referenced by an earlier checkpoint. Recovery
+is tool-free and requires confirmed termination. It permits one additional generation
+per stopped slice when the packet budget is exhausted, charged to the unchanged run
+budget. Generation is bounded at 600 seconds; queueing and activity retries together
+are bounded at 660 seconds. The synthesis reserve stops waiting for recovery.
+Recovery cannot repeat searches, renew the packet or erase its failure gap. Failed
+recovery leaves a stop reason and does not fail the run. Recovered observations retain
+qualifications and an interruption note; exact quotes are checked against saved text,
+while claim support still requires review.
 
 | Boundary | New adaptive limit |
 | --- | --- |

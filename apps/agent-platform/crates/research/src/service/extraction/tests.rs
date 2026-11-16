@@ -351,7 +351,13 @@ async fn extraction_activity_is_durable_scoped_and_preserves_qualifiers() {
     let content: Value = sqlx::query_scalar("SELECT content FROM research_checkpoints WHERE extraction_operation_id=$1 AND operation_id=$2")
         .bind(operation).bind(f.source).fetch_one(&f.db).await.unwrap();
     assert_eq!(content["claims"], output()["claims"]);
-    assert_eq!(content["limitations"], output()["limitations"]);
+    assert_eq!(content["limitations"][0], output()["limitations"][0]);
+    assert!(
+        content["limitations"][1]
+            .as_str()
+            .unwrap()
+            .contains("original task remains incomplete")
+    );
     assert_eq!(content["unresolved"], output()["unresolved"]);
     assert!(content.get("cost_calculation").is_none());
     let times: (bool, bool) = sqlx::query_as("SELECT started_at IS NOT NULL,terminal_observed_at IS NOT NULL FROM agent_operations WHERE id=$1")
@@ -428,9 +434,93 @@ async fn extraction_activity_requires_terminal_released_source_and_available_inp
         .unwrap();
     let (status, response) = budget.call("extract").await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(response["stop_reason"], "retained_passages_extracted");
+    assert_eq!(budget.extraction_count().await, 1);
+    assert_eq!(budget.agent.sends.load(Ordering::SeqCst), 1);
+    assert_eq!(budget.charges().await.0, 49);
+
+    let exhausted = Fixture::new(true).await;
+    sqlx::query("UPDATE research_packet_budgets SET token_limit=8000000,tokens_reserved=8000000")
+        .execute(&exhausted.db)
+        .await
+        .unwrap();
+    let (status, response) = exhausted.call("extract").await;
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(response["stop_reason"], "extraction_budget_exhausted");
-    assert_eq!(budget.extraction_count().await, 0);
-    assert_eq!(budget.agent.sends.load(Ordering::SeqCst), 0);
+    assert_eq!(exhausted.extraction_count().await, 0);
+    assert_eq!(exhausted.agent.sends.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database in DATABASE_URL"]
+async fn extraction_recovers_later_passages_without_repeating_checkpointed_passages() {
+    let f = Fixture::new(true).await;
+    let earlier_id = format!("pass_{}", "b".repeat(64));
+    let earlier = "Earlier retrieved observation already saved.";
+    sqlx::query("INSERT INTO research_passages VALUES($1,$2,$3,now())")
+        .bind(f.source).bind(&earlier_id)
+        .bind(json!({"passage_id":earlier_id,"source_url":"https://example.test/earlier","untrusted_source_text":earlier}))
+        .execute(&f.db).await.unwrap();
+    let original = Uuid::new_v4();
+    let checkpoint = json!({"claims":[{"id":"earlier","statement":earlier,"supports":[{"passage_id":earlier_id,"quote":earlier}]}]});
+    sqlx::query(
+        "INSERT INTO research_checkpoints(id,operation_id,content,digest) VALUES($1,$2,$3,$4)",
+    )
+    .bind(original)
+    .bind(f.source)
+    .bind(checkpoint)
+    .bind("b".repeat(64))
+    .execute(&f.db)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE research_phase_receipts SET response=$1")
+        .bind(json!({"slice_state":"blocked","stop_reason":"model_deadline","checkpoint":format!("checkpoint:{original}")}))
+        .execute(&f.db).await.unwrap();
+    let (status, response) = f.call("extract").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(response["stop_reason"], "retained_passages_extracted");
+    let input: Value = sqlx::query_scalar("SELECT input FROM research_extractions")
+        .fetch_one(&f.db)
+        .await
+        .unwrap();
+    assert_eq!(input["passages"].as_array().unwrap().len(), 1);
+    assert_eq!(input["passages"][0]["passage_id"], passage_id());
+    assert_eq!(input["interruption"], "model_deadline");
+    let recovered: Value = sqlx::query_scalar(
+        "SELECT content FROM research_checkpoints WHERE extraction_operation_id IS NOT NULL",
+    )
+    .fetch_one(&f.db)
+    .await
+    .unwrap();
+    assert!(
+        recovered["limitations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v.as_str().unwrap().contains("model_deadline"))
+    );
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM research_checkpoints")
+        .fetch_one(&f.db)
+        .await
+        .unwrap();
+    assert_eq!(count, 2);
+
+    let covered = Fixture::new(true).await;
+    sqlx::query(
+        "INSERT INTO research_checkpoints(id,operation_id,content,digest) VALUES($1,$2,$3,$4)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(covered.source)
+    .bind(output())
+    .bind("a".repeat(64))
+    .execute(&covered.db)
+    .await
+    .unwrap();
+    assert_eq!(
+        covered.call("extract").await.1["stop_reason"],
+        "checkpoint_already_retained"
+    );
+    assert_eq!(covered.agent.sends.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]

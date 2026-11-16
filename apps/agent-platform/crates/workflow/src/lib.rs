@@ -1480,6 +1480,11 @@ async fn run_feedback_packets(
         Pin<Box<dyn Future<Output = WorkflowResult<Option<ProvisionalReview>>> + 'a>>;
     let mut provisional: Option<ProvisionalFuture<'_>> = None;
     let mut provisional_epoch = 0u64;
+    let background_recovery = ctx.patched("nonblocking-retained-recovery-v1");
+    let mut recovery_requests = BTreeMap::new();
+    let mut recovery_pending: VecDeque<PhaseRequest> = VecDeque::new();
+    type RecoveryFuture<'a> = Pin<Box<dyn Future<Output = WorkflowResult<PhaseResponse>> + 'a>>;
+    let mut recovering: Vec<(String, RecoveryFuture<'_>)> = Vec::new();
     loop {
         let mut i = 0;
         while i < pending.len() {
@@ -1494,7 +1499,10 @@ async fn run_feedback_packets(
                 i += 1;
             }
         }
-        while running.len() < fanout && !ctx.state(|s| s.soft_due || s.paused || s.cancelled) {
+        while running.len() < fanout
+            && (!background_recovery || running.len() + recovering.len() < 15)
+            && !ctx.state(|s| s.soft_due || s.paused || s.cancelled)
+        {
             let Some(index) = pending
                 .iter()
                 .position(|(p, _, _, _)| p.depends_on.iter().all(|d| done.contains_key(d)))
@@ -1526,6 +1534,9 @@ async fn run_feedback_packets(
             if ctx.state(|s| s.extraction_recovery) {
                 ensure_v2_request_size(&extract)?;
             }
+            if background_recovery {
+                recovery_requests.insert((packet.id.clone(), slice), extract.clone());
+            }
             // Create the original activity eagerly, as legacy histories did.
             // Only the subsequent recovery is gated by the new patch.
             let research = ctx.execute_activity(ResearchActivities::call, req, activity_options());
@@ -1542,7 +1553,8 @@ async fn run_feedback_packets(
                         matches!(error.reason(), Some(IncomingError::Application(f)) if f.is_non_retryable() && matches!(f.type_name(), Some("INVALID_AGENT_OUTPUT" | "SLICE_TIME_LIMIT")))
                     }
                 };
-                if recoverable
+                if !background_recovery
+                    && recoverable
                     && ctx.state(|s| {
                         s.extraction_recovery
                             && !s.soft_due
@@ -1560,6 +1572,24 @@ async fn run_feedback_packets(
             };
             running.push((packet, slice, prior, Box::pin(execution)));
         }
+        // Research gets the available slots first. At most two recoveries share
+        // the fleet, with one of the sixteen slots reserved for draft/review.
+        while background_recovery
+            && recovering.len() < 2
+            && running.len() + recovering.len() < 15
+            && !ctx.state(|s| s.soft_due || s.paused || s.cancelled)
+        {
+            let Some(request) = recovery_pending.pop_front() else {
+                break;
+            };
+            let label = request.task.clone().unwrap_or_default();
+            let recovery = ctx.execute_activity(
+                ResearchActivities::call,
+                request,
+                ActivityOptions::schedule_to_close_timeout(Duration::from_secs(660)),
+            );
+            recovering.push((label, Box::pin(async move { Ok(recovery.await?) })));
+        }
         if ctx.state(|s| s.soft_due) {
             for (packet, _, _, _) in pending.drain(..) {
                 gaps.push(format!(
@@ -1567,9 +1597,23 @@ async fn run_feedback_packets(
                     packet.task
                 ));
             }
+            for request in recovery_pending.drain(..) {
+                gaps.push(recovery_gap(
+                    request.task.as_deref().unwrap_or_default(),
+                    "synthesis reserve reached",
+                ));
+            }
+            for (label, _) in &recovering {
+                gaps.push(recovery_gap(label, "synthesis reserve reached"));
+            }
             break;
         }
-        if running.is_empty() && pending.is_empty() && provisional.is_none() {
+        if running.is_empty()
+            && pending.is_empty()
+            && provisional.is_none()
+            && recovering.is_empty()
+            && recovery_pending.is_empty()
+        {
             break;
         }
         if running.is_empty() && !pending.is_empty() {
@@ -1589,6 +1633,7 @@ async fn run_feedback_packets(
             Tick,
             Finished(T),
             Provisional(Box<WorkflowResult<Option<ProvisionalReview>>>),
+            Recovered(String, WorkflowResult<PhaseResponse>),
         }
         let event = {
             let next = std::future::poll_fn(|cx| {
@@ -1609,19 +1654,71 @@ async fn run_feedback_packets(
             }
             .fuse();
             let timer = ctx.timer(Duration::from_secs(300)).fuse();
-            futures::pin_mut!(next, background, timer);
+            let recovery = std::future::poll_fn(|cx| {
+                for (i, (_, future)) in recovering.iter_mut().enumerate() {
+                    if let std::task::Poll::Ready(value) = future.as_mut().poll(cx) {
+                        let (label, _) = recovering.remove(i);
+                        return std::task::Poll::Ready((label, value));
+                    }
+                }
+                std::task::Poll::Pending
+            })
+            .fuse();
+            futures::pin_mut!(next, background, timer, recovery);
             temporalio_sdk::workflows::select! {
                 due = ctx.wait_condition(|s| s.soft_due) => { due?; Event::Due },
                 _ = timer => Event::Tick,
                 value = next => Event::Finished(value),
                 value = background => Event::Provisional(Box::new(value)),
+                (label, value) = recovery => Event::Recovered(label, value),
             }
         };
+        if background_recovery
+            && let Event::Finished((packet, slice, _, result)) = &event
+            && let Some(request) = recovery_requests.remove(&(packet.id.clone(), *slice))
+        {
+            let interrupted = match result {
+                Ok(value) => matches!(
+                    value.slice_state,
+                    Some(SliceState::Blocked | SliceState::NoProgress)
+                ),
+                Err(error) => {
+                    matches!(error.reason(), Some(IncomingError::Application(f)) if f.is_non_retryable() && matches!(f.type_name(), Some("INVALID_AGENT_OUTPUT" | "SLICE_TIME_LIMIT")))
+                }
+            };
+            if interrupted
+                && ctx.state(|s| {
+                    s.extraction_recovery
+                        && !s.soft_due
+                        && !s.cancelled
+                        && s.brief.as_ref().is_some_and(|b| b.revision == revision)
+                })
+            {
+                recovery_pending.push_back(request);
+            }
+        }
         let mut refresh_snapshot = false;
         let mut probe = false;
         match event {
             Event::Due => continue,
             Event::Tick => probe = true,
+            Event::Recovered(label, result) => {
+                probe = true;
+                match result {
+                    Ok(value) if value.checkpoint.is_some() => refresh_snapshot = true,
+                    Ok(value) => gaps.push(recovery_gap(
+                        &label,
+                        value
+                            .stop_reason
+                            .as_deref()
+                            .unwrap_or("no supported evidence recovered"),
+                    )),
+                    Err(_) => gaps.push(recovery_gap(
+                        &label,
+                        "recovery failed or reached its time limit",
+                    )),
+                }
+            }
             Event::Finished((packet, slice, prior, Ok(value))) => {
                 probe = true;
                 match value.slice_state {
@@ -1668,10 +1765,11 @@ async fn run_feedback_packets(
                         pending.push_back((packet, slice + 1, Some(next), Some(action)));
                     }
                     Some(SliceState::Continue | SliceState::NoProgress | SliceState::Blocked) => {
-                        gaps.push(format!(
-                            "Research stopped before completing: {}",
-                            packet.task
-                        ));
+                        gaps.push(if background_recovery {
+                            interrupted_gap(&packet.task, value.stop_reason.as_deref())
+                        } else {
+                            format!("Research stopped before completing: {}", packet.task)
+                        });
                         failed.insert(packet.id);
                     }
                     None => {
@@ -1823,7 +1921,10 @@ async fn run_feedback_packets(
         if probe
             && !attempted_review
             && provisional.is_none()
-            && (!pending.is_empty() || !running.is_empty())
+            && (!pending.is_empty()
+                || !running.is_empty()
+                || (background_recovery
+                    && (!recovering.is_empty() || !recovery_pending.is_empty())))
             && !ctx.state(|s| s.soft_due || s.paused)
         {
             let snapshot = request_v2(ctx, run_id, Phase::Snapshot, None, None)?;
@@ -2813,6 +2914,29 @@ fn invalid_output_response(status: reqwest::StatusCode, body: &[u8]) -> bool {
 }
 fn activity_options() -> ActivityOptions {
     ActivityOptions::start_to_close_timeout(Duration::from_secs(120))
+}
+
+fn interrupted_gap(task: &str, reason: Option<&str>) -> String {
+    let reason: String = reason.unwrap_or("interrupted").chars().take(80).collect();
+    bounded_gap(format!(
+        "Research stopped before completing ({reason}): {task}"
+    ))
+}
+
+fn recovery_gap(task: &str, reason: &str) -> String {
+    let reason: String = reason.chars().take(80).collect();
+    bounded_gap(format!(
+        "Retained-evidence recovery incomplete ({reason}): {task}"
+    ))
+}
+
+fn bounded_gap(mut value: String) -> String {
+    let mut end = value.len().min(600);
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    value.truncate(end);
+    value
 }
 
 pub struct ResearchActivities;
