@@ -21,6 +21,9 @@ search:
 engines:
   - name: duckduckgo
     disabled: false
+    # Prefer its specific matches when ranks tie. CSE thumbnails form a separate
+    # SearX result group, so qualify the merged first five as well as each engine.
+    weight: 1.1
   - name: google cse
     disabled: false
 server:
