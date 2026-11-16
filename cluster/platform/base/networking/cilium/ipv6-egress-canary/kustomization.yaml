@@ -5,8 +5,6 @@ namespace: kube-system
 
 resources:
   - upstream/ciliumegressgatewaypolicies.yaml
-  - node-addressing.yaml
-  - rbac.yaml
 
 patches:
   - target:
