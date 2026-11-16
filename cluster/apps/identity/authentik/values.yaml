@@ -92,11 +92,6 @@ global:
         secretKeyRef:
           name: authentik-config
           key: AUTHENTIK_OIDC_HARBOR_CLIENT_SECRET
-    - name: AUTHENTIK_OIDC_KAGENT_CLIENT_SECRET
-      valueFrom:
-        secretKeyRef:
-          name: authentik-config
-          key: AUTHENTIK_OIDC_KAGENT_CLIENT_SECRET
     # Gate new pods on the refreshed ESO key, not just the old Secret's existence.
     - name: AUTHENTIK_OIDC_OPENWEBUI_CLIENT_SECRET
       valueFrom:
@@ -207,7 +202,7 @@ worker:
   # through GitOps after updating blueprints so startup discovery reads the
   # current files; keep the serving tier running.
   podAnnotations:
-    identity.rcrumana.xyz/blueprints-revision: "2026-11-16-gpt-researcher"
+    identity.rcrumana.xyz/blueprints-revision: "2026-11-16-retire-agent-platform"
   serviceAccountName: authentik
   automountServiceAccountToken: false
 

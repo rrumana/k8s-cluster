@@ -19,7 +19,6 @@ resources:
   - hypermind.yaml
   - hypermind-auth-service.yaml
   - openwebui.yaml
-  - research.yaml
   - nextcloud.yaml
   - jellyfin.yaml
   - jellyseerr.yaml

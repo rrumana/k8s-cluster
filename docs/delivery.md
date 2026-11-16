@@ -50,7 +50,6 @@ Custom images require a reviewed build source and immutable published digest:
 | TensorFold DeepSeek 4.1 | [Pinned inputs](../scripts/ai/deepseek41/pins.json) and [build wrapper](../scripts/ai/deepseek41/build.sh) preserve recipe, engine, kernel-kit, model and base-image revisions. Keep model preparation and pair-runtime compatibility together; see [ai.md](ai.md). |
 | Immich ARM64 CUDA ML | [Dockerfile](../scripts/media/spark/Dockerfile.immich); rebuild with the server, preserve Python/OpenSSL/CUDA compatibility and test real inference. |
 | Nextcloud | [Dockerfile](../cluster/apps/productivity/nextcloud/image/Dockerfile) pins the application and OIDC plugin/checksum; rebuild and validate identity flows together. |
-| Kagent research runtime | [Build wrapper](../scripts/ai/kagent/build-research-runtime.sh) pins upstream source and applies [local Go code and hook patch](../cluster/apps/ai/kagent/images/research-runtime); preserve the revision and run the research/compaction tests. |
 
 Retain licenses/notices and image source/revision labels. A tag change or
 dependency-dashboard update is not a completed private-image rebuild.
@@ -77,27 +76,6 @@ on a fresh installation.
 
 Harbor is sourced from `https://helm.goharbor.io`. Replace its complete vendored
 chart when upgrading; changing only `Chart.yaml` leaves templates stale.
-Kagent/Substrate charts were imported from the following OCI packages; these
-are the upstream package digests **before local patches**:
-
-| Chart / OCI source | Upstream manifest digest |
-| --- | --- |
-| `ghcr.io/kagent-dev/kagent/helm/kagent` | `sha256:5681c815c5e0ef7b14844bb6826708f25d0139ad4e51768b0cd417f4642623b5` |
-| `ghcr.io/kagent-dev/kagent/helm/kagent-crds` | `sha256:847d26d3c088914a518e87d6045e5fe6c76b7910e284dec8f8ecebb5d6445186` |
-| `ghcr.io/kagent-dev/substrate/helm/substrate` | `sha256:2098ad8f79e8d00ffe5647286745ed1bf65531ce0b930175d83c8645345ac546` |
-| `ghcr.io/kagent-dev/substrate/helm/substrate-crds` | `sha256:2d1b331c4774dcb88d2d5ebcb017b294a43b4bfb5abeca719534bbc73c14c8d4` |
-| `ghcr.io/kagent-dev/substrate/helm/substrate-podcert` | `sha256:b21ec973ad28c9a417ce7167269bdf403a338ce96ff72cd422b5da987f9247cd` |
-| `ghcr.io/kagent-dev/substrate/helm/substrate-atelet` | `sha256:d1f92b24afe45c34b87f56446fb450f46c3e13869951df475867c7096ddf403f` |
-
-Local patches add UI RPC allowlisting/public-MCP restrictions, optional
-self-MCP registration, atelet credential-provider mounts, individual image
-digests, retained verified gVisor asset URLs, Eva placement, optional atelet
-priority, Substrate PostgreSQL CA mounts and optional kagent management RBAC.
-CRDs are unmodified. Keep bundled broad-authority tools disabled, preserve
-dependency archives/licenses and upstream version labels, and reapply/review
-these patches when replacing the full chart packages. Application values and
-[ai.md](ai.md) define the deployed authority boundary.
-
 ## Renovate and promotion
 
 The repository-scoped `renovate-bot` uses the Gitea token from Vault

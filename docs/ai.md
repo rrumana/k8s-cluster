@@ -3,8 +3,6 @@
 [Open WebUI](https://chat.rcrumana.xyz) provides authenticated chat through LiteLLM
 and the paired TensorFold deployment of `DeepSeek-V4.1-Flash-1017`. Both Spark
 machines serve one model together; neither is an independent inference replica.
-Agent execution, research and assistant features are covered in
-[Agent platform](agent-platform.md).
 
 ## Request path
 
@@ -53,19 +51,12 @@ inference on sustained low host memory.
 | Gateway default total generated tokens | 131,072 |
 | Gateway default thinking allocation | 32,768 tokens within the total |
 | Gateway inference timeout | 3,600 seconds |
-| Open WebUI reply limit | 12 tool rounds and 900 seconds between steps |
 
 A large output reservation reduces prompt capacity available to concurrent calls.
 The [gateway budget policy](../cluster/apps/ai/llm-gateway/budget_rules.py) honors
 smaller explicit requests, bounds thinking and leaves room for an answer. Thinking
 is disabled for tiny requests. Output limits apply to generated reasoning and
 answer text together, rather than granting a second independent answer budget.
-
-Open WebUI's [reply budget](../cluster/apps/ai/openwebui/turn_budget.py) accumulates
-usage across tool continuations. Exhaustion or missing usage requests a final
-synthesis with tools and thinking disabled; failed synthesis returns a limit
-notice. The time guard runs between steps and does not interrupt an in-flight
-model request. Its HTTP timeout allows the longer inference request to finish.
 
 ## Identity and persistence
 
@@ -118,9 +109,7 @@ utilities. Keep generated downloads, receipts and build workspaces outside Git.
 The host-local model directory is recovery input, not disposable Pod storage.
 
 Before upgrades, run the focused tests beside TensorFold, LiteLLM and Open WebUI,
-render their Kustomizations, and retain the pinned middleware-overlay checks. The
-[synthetic reply-budget check](../scripts/ai/checks/webui-budget-integration.py)
-exercises patched orchestration without saving chats or invoking real tools.
+and render their Kustomizations.
 
 Recover application data using [Storage and backups](storage-backups.md) and
 [Recovery](recovery.md), including the database, attachment files and matching
@@ -131,4 +120,3 @@ backup component establishes an independent, tested recovery copy.
 ## Temporary work notes — not operational documentation
 
 - Broader recovery qualification and independent backup automation remain open.
-- Agent features and their current limits belong in [Agent platform](agent-platform.md).

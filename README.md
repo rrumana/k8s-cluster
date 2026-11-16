@@ -18,8 +18,7 @@ those temporary changes.
 | [Security and access](docs/security-access.md) | Exposure, identity, secrets and client enrollment |
 | [Storage and backups](docs/storage-backups.md) | Ceph durability, volumes and household backup storage |
 | [Data services](docs/data-services.md) | PostgreSQL, Valkey and Qdrant |
-| [AI](docs/ai.md) | Inference, OpenWebUI, agents and their operating boundaries |
-| [GPT Researcher](docs/gpt-researcher.md) | Standalone upstream research UI, model/search connections and report storage |
+| [AI](docs/ai.md) | Inference, OpenWebUI and their operating boundaries |
 | [Media](docs/media.md) | ARR, shared media storage and GPU workloads |
 | [Observability](docs/observability.md) | Metrics, logs, audit delivery and alerts |
 | [Delivery](docs/delivery.md) | Gitea, Harbor, Renovate and artifact promotion |

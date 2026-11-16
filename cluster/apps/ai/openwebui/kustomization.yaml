@@ -22,10 +22,6 @@ configMapGenerator:
   - name: openwebui-migration-guard
     files:
       - migration-guard.py
-  - name: openwebui-turn-budget
-    files:
-      - patch-middleware.py
-      - turn_budget.py
 generatorOptions:
   annotations:
     argocd.argoproj.io/sync-wave: "-10"
