@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/kagent-dev/kagent/go/adk/pkg/models"
 	"google.golang.org/adk/v2/agent/llmagent"
 	adkmodel "google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
@@ -49,6 +50,7 @@ func (m platformControlModel) GenerateContent(ctx context.Context, req *adkmodel
 	return func(yield func(*adkmodel.LLMResponse, error) bool) {
 		callCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
+		callCtx = models.WithPlatformControl(callCtx)
 		var scan controlJSONScanner
 		var pending []*adkmodel.LLMResponse
 		var finalResponse *adkmodel.LLMResponse

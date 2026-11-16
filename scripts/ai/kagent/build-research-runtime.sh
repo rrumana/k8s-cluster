@@ -10,6 +10,7 @@ fi
 git -C "$build_root/kagent" checkout --detach a08cde76ad6482dd758a4220b14213d79185ac30
 git -C "$build_root/kagent" apply "$repo_root/cluster/apps/ai/kagent/images/research-runtime/hook.patch"
 git -C "$build_root/kagent" apply "$repo_root/cluster/apps/ai/kagent/images/research-runtime/stream-recovery.patch"
+git -C "$build_root/kagent" apply "$repo_root/cluster/apps/ai/kagent/images/research-runtime/stream-telemetry.patch"
 cp "$repo_root"/cluster/apps/ai/kagent/images/research-runtime/*.go "$build_root/kagent/go/adk/pkg/agent/"
 cp "$repo_root"/cluster/apps/ai/kagent/images/research-runtime/models/*.go "$build_root/kagent/go/adk/pkg/models/"
 cd "$build_root/kagent/go"

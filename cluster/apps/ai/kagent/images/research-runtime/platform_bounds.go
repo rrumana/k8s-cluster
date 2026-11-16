@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/kagent-dev/kagent/go/adk/pkg/models"
 	"github.com/kagent-dev/kagent/go/pkg/logging"
 	adkagent "google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
@@ -21,6 +22,7 @@ const platformDeadlineKey = "platform:request_deadline"
 const platformLegacyKey = "platform:legacy_request"
 const platformClosingKey = "platform:closing"
 const platformReservationKey = "platform:reservation"
+const platformTurnKey = "platform:turn_id"
 const platformOutputBound = 8192
 
 type platformRunnable interface {
@@ -92,6 +94,7 @@ func platformBeforeModel(ctx adkagent.Context, req *adkmodel.LLMRequest) (*adkmo
 		req.Tools = make(map[string]any)
 	}
 	req.Tools[platformDeadlineKey] = deadline
+	req.Tools[platformTurnKey] = turn
 	adaptive := platformAdaptive(ctx.UserContent())
 	if adaptive {
 		req.Tools[platformReservationKey] = platformReservation{ctx: ctx, tool: reserve, turn: turn, input: inputBound}
@@ -278,11 +281,13 @@ func (m platformModel) GenerateContent(ctx context.Context, req *adkmodel.LLMReq
 		legacy := req.Tools[platformLegacyKey] == true
 		deadline, ok := req.Tools[platformDeadlineKey].(time.Time)
 		reservation, settle := req.Tools[platformReservationKey].(platformReservation)
+		turn, _ := req.Tools[platformTurnKey].(string)
 		// Callback-to-wrapper metadata is consumed before the request reaches
 		// the provider or ADK postprocessing, where every entry must be a tool.
 		delete(req.Tools, platformLegacyKey)
 		delete(req.Tools, platformDeadlineKey)
 		delete(req.Tools, platformReservationKey)
+		delete(req.Tools, platformTurnKey)
 		if legacy {
 			for response, err := range m.LLM.GenerateContent(ctx, req, stream) {
 				if !yield(response, err) {
@@ -301,6 +306,7 @@ func (m platformModel) GenerateContent(ctx context.Context, req *adkmodel.LLMReq
 		}
 		callCtx, cancel := context.WithDeadline(ctx, callDeadline)
 		defer cancel()
+		callCtx = models.WithPlatformTurn(callCtx, turn)
 		for response, err := range m.LLM.GenerateContent(callCtx, req, stream) {
 			if err != nil || (response != nil && (response.ErrorCode != "" || response.Interrupted)) {
 				yield(platformStopped("model_interrupted"), nil)

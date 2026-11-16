@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kagent-dev/kagent/go/adk/pkg/models"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	adkagent "google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
@@ -198,17 +199,24 @@ type platformWireBudgetOutput struct {
 type platformWireModel struct {
 	calls int
 	t     *testing.T
+	turn  *string
 }
 
 func (m *platformWireModel) Name() string { return "fixture" }
 func (m *platformWireModel) GenerateContent(ctx context.Context, req *adkmodel.LLMRequest, _ bool) iter.Seq2[*adkmodel.LLMResponse, error] {
 	return func(yield func(*adkmodel.LLMResponse, error) bool) {
 		m.calls++
+		if m.turn == nil || *m.turn == "" || models.PlatformTurn(ctx) != *m.turn {
+			m.t.Fatal("provider context lost the exact reservation turn ID")
+		}
 		if _, ok := ctx.Deadline(); !ok || req.Config.MaxOutputTokens != platformOutputBound {
 			m.t.Fatal("wire generation has no bound")
 		}
 		if _, exists := req.Tools[platformReservationKey]; exists {
 			m.t.Fatal("private reservation reached provider")
+		}
+		if _, exists := req.Tools[platformTurnKey]; exists {
+			m.t.Fatal("private turn reached provider request")
 		}
 		for _, group := range req.Config.Tools {
 			for _, declaration := range group.FunctionDeclarations {
@@ -238,6 +246,7 @@ func platformWireLifecycle(t *testing.T, adaptive bool) {
 	clientTransport, serverTransport := mcp.NewInMemoryTransports()
 	server := mcp.NewServer(&mcp.Implementation{Name: "research-fixture", Version: "1"}, nil)
 	reservations, checkpoints, settlements := 0, 0, 0
+	var reservedTurn string
 	mcp.AddTool(server, &mcp.Tool{Name: platformBudgetTool}, func(_ context.Context, request *mcp.CallToolRequest, input platformWireBudgetInput) (*mcp.CallToolResult, platformWireBudgetOutput, error) {
 		if input.Action == "settle" {
 			if request.Params.Meta["fixture-actor"] != "researcher" || input.TurnID == "" || input.PromptTokens != 100 || input.OutputTokens != 20 || input.TotalTokens != 120 {
@@ -247,6 +256,7 @@ func platformWireLifecycle(t *testing.T, adaptive bool) {
 			return nil, platformWireBudgetOutput{Settled: true}, nil
 		}
 		reservations++
+		reservedTurn = input.TurnID
 		if request.Params.Meta["fixture-actor"] != "researcher" || input.TurnID == "" || input.Input < 4096 || input.Output != platformOutputBound {
 			t.Fatal("missing wire reservation/actor metadata")
 		}
@@ -274,7 +284,7 @@ func platformWireLifecycle(t *testing.T, adaptive bool) {
 		t.Fatal(err)
 	}
 	defer set.(io.Closer).Close()
-	model := &platformWireModel{t: t}
+	model := &platformWireModel{t: t, turn: &reservedTurn}
 	cfg := llmagent.Config{Name: "bounded", Model: model, Tools: []tool.Tool{researchTestTool("write_file")}, Toolsets: []tool.Toolset{set}}
 	if err := isolatePlatformTools(&cfg); err != nil {
 		t.Fatal(err)
