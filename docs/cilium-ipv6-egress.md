@@ -3,8 +3,8 @@
 This canary adds IPv6 to Cilium only on `eva-4`, keeping Kubernetes IPAM,
 `10.44.0.0/24` on that Node, native IPv4 routing, DSR and the existing Linkerd CNI
 chain. The cluster-wide Cilium Helm values stay IPv4-only. Existing application
-pods keep their IPv4 addresses; no application restart or node drain is part of
-this rollout. Restarting the one Cilium agent still regenerates its existing
+pods keep their IPv4 addresses; the shared SearXNG pod is recreated to acquire
+IPv6. Restarting the one Cilium agent still regenerates its existing
 endpoints, so verify their recovery and application connectivity immediately.
 
 ## Addressing and ownership
@@ -83,22 +83,33 @@ The policy selects only pods in `kube-system` bearing
 IPv6 destinations only, excluding the public LAN `/64`, ULA, link-local and
 multicast ranges. It does not capture GPT Researcher, browser workers,
 storage/database workloads or ordinary IPv4 requests. Production workload opt-in
-is prepared in `production/kagent-search-egress-policy.yaml`, deliberately outside
-the Kustomization. After the canary passes, add that file to desired resources
-and sync it before recreating the opted-in search pod. It requires namespace
+is enabled by `production/kagent-search-egress-policy.yaml`. Install that policy
+before recreating the opted-in search pod. It requires namespace
 `agent-research`, `app=kagent-search`, `homelab.rcrumana.xyz/ipv6-egress=eva-4`,
-and Eva 4 placement; it does not match GPT Researcher itself.
+and Eva 4 placement; it does not match GPT Researcher itself. The existing IPv4
+Service remains unchanged. SearXNG's native HTTP client uses Happy Eyeballs with
+IPv4 fallback; DuckDuckGo's configured endpoints currently lack IPv6. Its egress
+network policy permits public IPv6 HTTP(S), excluding the home LAN. Native
+SearXNG metrics are enabled for engine success, latency and error comparisons.
 
 ## Rollback
 
-Delete the optional probe Job, remove only the policy and NodeConfig from desired
+First remove SearXNG's IPv6 label, hostname pin and IPv6 egress permission from
+desired configuration. Remove both egress policies and the NodeConfig from desired
 resources, sync that change, and verify their absence. Keep the Node annotation
 and supplemental RBAC in place during this first rollback stage. Restart only Eva 4's Cilium agent to restore its
 inherited IPv4-only configuration; check original endpoint and application
-health again. Remove the
-IPv6 pod annotation explicitly after IPv6 is disabled; the retained minimal Node
-resource must not be deleted. Remove the supplemental RBAC after the restarted
-agent no longer writes annotations. Keep the CRD and host global IPv6 underlay;
+health again. Recreate SearXNG after disabling IPv6 to restore IPv4-only addressing.
+Delete the optional probe Job. After the agent is healthy with IPv6 disabled, remove `node-addressing.yaml`
+from the Kustomization and sync. Its `Prune=false,Delete=false` protection keeps
+the existing Node alive. Then remove only the fallback annotation explicitly:
+
+```sh
+kubectl annotate node eva-4 network.cilium.io/ipv6-pod-cidr-
+```
+
+Remove `rbac.yaml` from desired resources and sync only after the restarted
+agent no longer writes annotations. Never delete the Node resource. Keep the CRD and host global IPv6 underlay;
 they are independent of the Cilium canary. Do not remove IPv4 PodCIDRs, flush
 BPF maps or clear Cilium state as a rollback step.
 
@@ -112,6 +123,8 @@ Existing pods gain no IPv6 address until recreated. Policies provide stable
 source addressing, not request-by-request rotation, portable-IP failover or any
 guarantee of provider quota. Source IP is one possible dimension of service
 limits; bounded concurrency, caching and provider backoff remain necessary.
+The ISP prefix's renewal stability is unverified. These static addresses and LAN
+exclusions must be updated if OPNsense receives a different LAN prefix.
 
 References:
 

@@ -6,7 +6,7 @@ use_default_settings:
     keep_only: [duckduckgo, google cse, wikipedia]
 general:
   debug: false
-  enable_metrics: false
+  enable_metrics: true
 search:
   formats: [json]
   default_lang: en
@@ -33,6 +33,9 @@ server:
   public_instance: false
   image_proxy: false
 outgoing:
+  # Leave source selection to libcurl: IPv6-first Happy Eyeballs with IPv4
+  # fallback. Binding source_ips would force/cycle interfaces instead.
+  source_ips: null
   request_timeout: 6.0
   max_request_timeout: 10.0
   pool_connections: 20
