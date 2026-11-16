@@ -111,6 +111,12 @@ assert request('/runs/' + run_id)[1]['state'] == state
 # Planning task count is independent of the concurrent investigator ceiling.
 tasks = ['First task','First task','Second task','Third task'] + [f'Additional task {n}' for n in range(16)]
 receipt('large-plan', 'plan', 2, response={'tasks':tasks}, cycle=2)
+receipt('extract-phase', 'extract', 2, task='private extraction input', response={'finding':'private extracted passage'}, cycle=2)
+status, extraction_progress = request('/runs/' + run_id + '/progress')
+assert status == 200 and extraction_progress['phase'] == 'extract', extraction_progress
+assert len(extraction_progress['tasks']) == 20, extraction_progress
+assert 'private extraction input' not in json.dumps(extraction_progress)
+assert 'private extracted passage' not in json.dumps(extraction_progress)
 receipt('finalize', 'finalize', 2, cycle=2)
 status, progress = request('/runs/' + run_id + '/progress')
 assert status == 200 and progress['phase'] == 'finalize' and progress['wrapping_up'] is False, progress

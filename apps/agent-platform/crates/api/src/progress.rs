@@ -10,6 +10,24 @@ struct Operation {
     updated_at: String,
 }
 
+fn visible_phase(phase: &str) -> bool {
+    matches!(
+        phase,
+        "plan"
+            | "clarify"
+            | "research"
+            | "extract"
+            | "snapshot"
+            | "finalize"
+            | "draft"
+            | "edit"
+            | "assemble"
+            | "review"
+            | "publish"
+            | "cancel"
+    )
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Title {
@@ -100,21 +118,7 @@ pub(crate) async fn read(State(app): State<App>, Path(id): Path<Uuid>) -> Result
         let req: Value = receipt.get("request");
         let c = req.get("cycle").and_then(Value::as_u64).unwrap_or(0);
         let p = req.get("phase").and_then(Value::as_str).unwrap_or("");
-        if matches!(
-            p,
-            "plan"
-                | "clarify"
-                | "research"
-                | "snapshot"
-                | "finalize"
-                | "draft"
-                | "edit"
-                | "assemble"
-                | "review"
-                | "publish"
-                | "cancel"
-        ) && (cycle.is_none() || c >= cycle.unwrap_or(0))
-        {
+        if visible_phase(p) && (cycle.is_none() || c >= cycle.unwrap_or(0)) {
             // Receipts are ordered by creation. Later phases can return to a
             // writer fallback, so a static phase rank would hide real work.
             phase = Some(p.to_owned());
@@ -368,4 +372,15 @@ pub(crate) async fn read(State(app): State<App>, Path(id): Path<Uuid>) -> Result
     Ok(Json(
         json!({"run_id":id,"revision":revision,"status":state.get("status"),"phase":phase,"current_step":current_step,"cycle":cycle,"started_at":started,"research_started_at":research_started_at,"clock_started":clock_started,"updated_at":updated,"max_concurrency":max_concurrency,"awaiting_input":awaiting_input,"wrapping_up":wrapping_up,"latest_artifact":latest_artifact,"counts_by_type":counts_by_type,"counts":{"planned":planned,"active":active,"completed":completed},"tasks":tasks,"evidence":evidence,"stop_reason":stop_reason}),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::visible_phase;
+
+    #[test]
+    fn extraction_is_visible_but_untrusted_phase_text_is_not() {
+        assert!(visible_phase("extract"));
+        assert!(!visible_phase("raw passage or unrecognized phase"));
+    }
 }

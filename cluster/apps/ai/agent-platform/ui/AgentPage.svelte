@@ -70,7 +70,7 @@
     return Number.isNaN(time.getTime()) ? value : time.toLocaleString();
   }
   function phaseLabel(phase: string): string {
-    const labels: Record<string, string> = { clarify: 'A few details before research', plan: 'Planning research', research: 'Investigating sources', snapshot: 'Saving evidence snapshot', finalize: 'Collecting research findings', edit: 'Editing report', assemble: 'Assembling revisions', draft: 'Writing report', review: 'Reviewing report', publish: 'Preparing report', cancel: 'Cancelling research' };
+    const labels: Record<string, string> = { clarify: 'A few details before research', plan: 'Planning research', research: 'Investigating sources', extract: 'Extracting evidence', snapshot: 'Saving evidence snapshot', finalize: 'Collecting research findings', edit: 'Editing report', assemble: 'Assembling revisions', draft: 'Writing report', review: 'Reviewing report', publish: 'Preparing report', cancel: 'Cancelling research' };
     return labels[phase.toLowerCase()] ?? phase.replace(/_/g, ' ');
   }
   function currentPhaseLabel(value: Progress): string {
