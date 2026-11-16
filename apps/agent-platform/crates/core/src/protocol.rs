@@ -61,6 +61,8 @@ pub struct PhaseRequest {
     #[serde(default, skip_serializing_if = "is_false")]
     pub adaptive_research: bool,
     #[serde(default, skip_serializing_if = "is_false")]
+    pub normalize_constraint_sources: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
     pub single_clarification: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub fallback: bool,
@@ -325,9 +327,18 @@ mod tests {
     fn legacy_requests_keep_their_serialized_identity() {
         let legacy = r#"{"run_id":"run","phase":"plan","brief":{"revision":1,"instructions":["public brief"]},"cycle":1,"task":null,"findings":[],"feedback":[],"draft_id":null}"#;
         let request: PhaseRequest = serde_json::from_str(legacy).unwrap();
+        assert!(!request.normalize_constraint_sources);
         assert!(!request.evidence_refs && !request.partial);
         assert!(request.gaps.is_empty() && request.max_tasks.is_none());
         assert_eq!(serde_json::to_string(&request).unwrap(), legacy);
+        let mut enabled = request;
+        enabled.normalize_constraint_sources = true;
+        let value = serde_json::to_value(&enabled).unwrap();
+        assert_eq!(value["normalize_constraint_sources"], true);
+        assert_eq!(
+            serde_json::from_value::<PhaseRequest>(value).unwrap(),
+            enabled
+        );
     }
 
     #[test]
@@ -342,5 +353,14 @@ mod tests {
         let request: PhaseRequest = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(request.phase, Phase::Finalize);
         assert_eq!(serde_json::to_value(request).unwrap(), value);
+    }
+
+    #[test]
+    fn prior_adaptive_request_keeps_its_serialized_identity() {
+        let prior = r#"{"run_id":"run","phase":"plan","brief":{"revision":2,"instructions":["brief"]},"cycle":1,"task":null,"findings":[],"feedback":[],"draft_id":null,"incremental":true,"adaptive_research":true}"#;
+        let request: PhaseRequest = serde_json::from_str(prior).unwrap();
+        assert!(request.adaptive_research);
+        assert!(!request.normalize_constraint_sources);
+        assert_eq!(serde_json::to_string(&request).unwrap(), prior);
     }
 }

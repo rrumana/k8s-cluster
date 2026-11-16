@@ -2315,6 +2315,13 @@ async fn adaptive_review_does_not_block_continuation() -> Result<(), Box<dyn std
         .run_until(async {
             let (out, requests) = feedback_case("async-review", 2).await?;
             assert_eq!(out.status, "completed");
+            assert!(requests.iter().any(|r| r.phase == Phase::Plan));
+            assert!(
+                requests
+                    .iter()
+                    .filter(|r| r.adaptive_research)
+                    .all(|r| r.normalize_constraint_sources)
+            );
             assert!(
                 requests
                     .iter()

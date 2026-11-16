@@ -66,6 +66,11 @@ separate model scope auditor retained by legacy workflows. Material owner questi
 return to the composer. Follow-up work can mix investigators with editors, or use
 existing evidence without new research.
 
+New plans resolve misnumbered constraint references against exact quoted text in
+the ordered owner instructions. A valid reference is retained; otherwise the first
+matching instruction is recorded. Unmatched quotes fail validation with specific
+correction feedback. This checks quote provenance, not the planner's interpretation.
+
 Investigators run bounded renewable slices against a shared packet budget. The
 retrieval gateway copies source passage bytes, URL/hash and offsets before returning
 them. Checkpoints preserve claims with exact supporting quotes; later slices can
@@ -307,8 +312,10 @@ and [Storage and backups](storage-backups.md).
   Its failed record and partial output are retained. Runtime tool isolation and
   immutable operation timing are deployed. Run `082a5c2e` made no native tool calls
   in its post-answer clarification but requested another question round before
-  planning. The single-round policy and format-preserving correction are under
-  qualification; full-answer quality and retrieval throughput remain unqualified.
+  planning. Run `5a1364b5` advanced directly from the answer to Plan, but both
+  attempts misnumbered owner quote references and failed contract validation
+  after 142 seconds. Exact-quote reference resolution is under qualification;
+  full-answer quality and retrieval throughput remain unqualified.
 - Free search engines have no availability guarantee. IPv6 remains separate work:
   Eva router advertisements are disabled and search Pods use IPv4. Qualify a stable
   restricted egress path before considering dual stack; no IP rotation is planned.

@@ -311,7 +311,7 @@ def capture_evidence(run_id):
     sql = f"""SELECT jsonb_build_object(
       'run_id',r.id,'run_state',r.state,'run_created_at',r.created_at,'research_started_at',(SELECT min(created_at) FROM run_events WHERE run_id=r.id AND kind='research_started'),
       'phase_receipts',(SELECT coalesce(jsonb_agg(jsonb_build_object('idempotency_key',p.idempotency_key,'request',p.request-'brief','response',p.response,'created_at',p.created_at) ORDER BY p.created_at,p.idempotency_key),'[]'::jsonb) FROM research_phase_receipts p WHERE p.run_id=r.id),
-      'operations',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',o.id,'status',o.status,'agent_name',o.agent_name,'instruction_revision',o.instruction_revision,'created_at',o.created_at,'started_at',o.started_at,'updated_at',o.updated_at)),'[]'::jsonb) FROM agent_operations o WHERE o.run_id=r.id),
+      'operations',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',o.id,'status',o.status,'agent_name',o.agent_name,'instruction_revision',o.instruction_revision,'created_at',o.created_at,'started_at',o.started_at,'terminal_observed_at',o.terminal_observed_at,'updated_at',o.updated_at)),'[]'::jsonb) FROM agent_operations o WHERE o.run_id=r.id),
       'reviews',(SELECT coalesce(jsonb_agg(to_jsonb(v)),'[]'::jsonb) FROM research_reviews v JOIN research_artifacts a ON a.id=v.draft_id WHERE a.run_id=r.id),
       'tool_outcomes',(SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]'::jsonb) FROM research_tool_outcomes t JOIN research_packet_operations o ON o.operation_id=t.operation_id WHERE o.run_id=r.id),
       'packet_operations',(SELECT coalesce(jsonb_agg(to_jsonb(o)),'[]'::jsonb) FROM research_packet_operations o WHERE o.run_id=r.id),

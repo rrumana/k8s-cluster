@@ -4217,6 +4217,7 @@ mod tests {
             search_budget_remaining: None,
             incremental: false,
             adaptive_research: false,
+            normalize_constraint_sources: false,
             single_clarification: false,
             fallback: false,
             coverage_wrapup: false,

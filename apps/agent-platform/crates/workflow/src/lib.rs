@@ -38,6 +38,7 @@ pub struct ResearchWorkflow {
     noninteractive: bool,
     incremental: bool,
     adaptive_research: bool,
+    normalize_constraint_sources: bool,
     single_clarification: bool,
     snapshot_id: Option<String>,
     snapshot_digest: Option<String>,
@@ -100,11 +101,14 @@ impl ResearchWorkflow {
         let adaptive_research = incremental && ctx.patched("incremental-feedback-v2");
         let single_clarification =
             adaptive_research && ctx.patched("single-initial-clarification-v1");
+        let normalize_constraint_sources =
+            adaptive_research && ctx.patched("deterministic-constraint-sources-v1");
         if scoped {
             ctx.state_mut(|s| {
                 s.scoped = true;
                 s.incremental = incremental;
                 s.adaptive_research = adaptive_research;
+                s.normalize_constraint_sources = normalize_constraint_sources;
                 s.single_clarification = single_clarification;
                 s.noninteractive = input.noninteractive;
                 s.search_cap = (input.profile.budget_seconds / 12).clamp(16, 512) as u16;
@@ -404,6 +408,7 @@ fn request(
         search_budget_remaining: None,
         incremental: false,
         adaptive_research: false,
+        normalize_constraint_sources: false,
         single_clarification: false,
         fallback: false,
         coverage_wrapup: false,
@@ -598,6 +603,7 @@ fn request_v2(
         value.wrapping_up = s.soft_due;
         value.incremental = s.incremental;
         value.adaptive_research = s.adaptive_research;
+        value.normalize_constraint_sources = s.normalize_constraint_sources;
         value.single_clarification = s.single_clarification;
         value.snapshot_id = s.snapshot_id.clone();
         value.snapshot_digest = s.snapshot_digest.clone();
@@ -673,6 +679,7 @@ fn cleanup_request(run_id: &str) -> PhaseRequest {
         search_budget_remaining: None,
         incremental: false,
         adaptive_research: false,
+        normalize_constraint_sources: false,
         single_clarification: false,
         fallback: false,
         coverage_wrapup: false,
@@ -3009,6 +3016,7 @@ mod tests {
             search_budget_remaining: None,
             incremental: false,
             adaptive_research: false,
+            normalize_constraint_sources: false,
             single_clarification: false,
             fallback: false,
             coverage_wrapup: false,

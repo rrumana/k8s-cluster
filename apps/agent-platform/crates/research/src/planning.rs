@@ -6,6 +6,13 @@ use std::collections::{BTreeMap, BTreeSet};
 fn malformed() -> ServiceError {
     ServiceError(StatusCode::BAD_GATEWAY, "invalid scoped plan")
 }
+fn invalid_field(request: &PhaseRequest, reason: &'static str) -> ServiceError {
+    if request.normalize_constraint_sources {
+        ServiceError(StatusCode::BAD_GATEWAY, reason)
+    } else {
+        malformed()
+    }
+}
 
 /// An accepted initial question round is a gate, not a repeated model approval
 /// of every owner response. Bind it to the actual ordered brief and a durable
@@ -97,7 +104,17 @@ impl Service {
             }
         } else if request.incremental {
             let original_task = self.finish_operation(original).await?;
-            if let Ok(candidate) = task_json(&original_task) {
+            let candidate = if request.normalize_constraint_sources {
+                task_text(&original_task)
+                    .and_then(|text| parse_incremental_plan_envelope(&text).map(|(value, _)| value))
+            } else {
+                task_json(&original_task)
+            };
+            if let Ok(candidate) = candidate {
+                if request.normalize_constraint_sources {
+                    prompt["validation_feedback"]["constraint_sources"] =
+                        json!(constraint_source_errors(&candidate, request));
+                }
                 prompt["candidate_plan"] = candidate;
                 prompt["validation_feedback"]["instruction"] = json!(
                     "Repair only the identified defects in candidate_plan. Preserve unaffected packet IDs, scopes, owner constraints and answer requirements. Recheck affected dependencies and cost ownership. Do not restart clarification or expand the research question. Return the complete corrected JSON object; this is the only automatic correction."
@@ -806,6 +823,12 @@ pub(super) fn prompt_v6(mut value: Value, request: &PhaseRequest) -> Value {
             "The initial clarification exchange is complete. Use the recorded owner response and begin useful evidence gathering. Do not restart a generic clarification pass. Keep any unanswered dimensions or preferences as explicit unknown variables; research unit costs, conditional results and unaffected requirements without inventing owner choices. Publicly researchable facts, optional purchases, incentives and finer detail do not block independent research. Ask another owner question only if no useful core research at all can proceed, never merely to make the eventual estimate more precise."
         );
     }
+    if request.normalize_constraint_sources && request.phase == Phase::Plan {
+        value["constraint_source_policy"] = json!({
+            "instruction_count": request.brief.instructions.len(),
+            "instruction": "Each entire entry in brief.instructions is one instruction, regardless of numbered lines or items inside it. source_instruction is the 1-based array index of the complete entry containing the exact quote. Use the same index for multiple quotes from that entry; never number lines as instructions. answer_contract accepts only requirements, constraints, and unknowns; place explanatory content in those fields, not extra fields."
+        });
+    }
     value
 }
 
@@ -834,13 +857,60 @@ pub(super) fn parse_incremental_plan(
         }
         return Ok(response);
     }
-    let contract: AnswerContract = serde_json::from_value(
+    if request.normalize_constraint_sources
+        && value
+            .get("answer_contract")
+            .and_then(Value::as_object)
+            .is_some_and(|o| {
+                o.keys()
+                    .any(|k| !matches!(k.as_str(), "requirements" | "constraints" | "unknowns"))
+            })
+    {
+        return Err(invalid_field(
+            request,
+            "answer_contract contains unsupported fields; only requirements, constraints, and unknowns are allowed",
+        ));
+    }
+    let mut contract: AnswerContract = serde_json::from_value(
         value
             .get("answer_contract")
             .cloned()
             .ok_or_else(malformed)?,
     )
-    .map_err(|_| malformed())?;
+    .map_err(|_| invalid_field(request, "answer_contract has missing or invalid fields"))?;
+    if request.normalize_constraint_sources {
+        let mut normalized = false;
+        for c in &mut contract.constraints {
+            if c.quote.trim().is_empty() || c.quote.len() > 2048 {
+                continue;
+            }
+            if c.source_instruction
+                .checked_sub(1)
+                .and_then(|i| usize::try_from(i).ok())
+                .and_then(|i| request.brief.instructions.get(i))
+                .is_some_and(|s| s.contains(&c.quote))
+            {
+                continue;
+            }
+            let matches: Vec<_> = request
+                .brief
+                .instructions
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.contains(&c.quote))
+                .map(|(i, _)| i + 1)
+                .collect();
+            if let Some(index) = matches.first() {
+                c.source_instruction = *index as u64;
+                normalized = true;
+            }
+        }
+        if normalized {
+            response
+                .normalizations
+                .push("constraint_source_from_exact_quote".into());
+        }
+    }
     validate_contract(&contract, request)?;
     // A navigation label carries no research scope. Missing labels can be
     // derived from validated stable IDs without another model deliberation.
@@ -866,12 +936,21 @@ pub(super) fn parse_incremental_plan(
                 .ok_or_else(malformed)?;
             let label = id.replace(['_', '-'], " ");
             object.insert("task".into(), json!(label));
-            if response.normalizations.is_empty() {
+            if !response
+                .normalizations
+                .iter()
+                .any(|s| s == "packet_label_from_id")
+            {
                 response.normalizations.push("packet_label_from_id".into());
             }
         }
     }
-    response.work_packets = packets(&labelled, request)?;
+    response.work_packets = packets(&labelled, request).map_err(|_| {
+        invalid_field(
+            request,
+            "work_packets violate field, dependency, uniqueness, or search allocation bounds",
+        )
+    })?;
     if request.review_action == Some(agent_core::protocol::ReviewAction::Edit)
         && !response.work_packets.is_empty()
     {
@@ -893,7 +972,10 @@ pub(super) fn parse_incremental_plan(
                 .iter()
                 .any(|id| !ids.contains(id.as_str()))
         {
-            return Err(malformed());
+            return Err(invalid_field(
+                request,
+                "work packet requirement_ids must reference answer_contract requirements",
+            ));
         }
     }
     response.tasks = response
@@ -910,7 +992,10 @@ pub(super) fn parse_incremental_plan(
         && response.edit_tasks.is_empty()
         && !response.rewrite_required
     {
-        return Err(malformed());
+        return Err(invalid_field(
+            request,
+            "edit review requires edit tasks or a rewrite",
+        ));
     }
     if response.tasks.len() + response.edit_tasks.len() > request.max_tasks.unwrap_or(56) as usize
         || response
@@ -947,6 +1032,49 @@ pub(super) fn parse_incremental_plan(
     Ok(response)
 }
 
+fn constraint_source_errors(value: &Value, request: &PhaseRequest) -> Vec<Value> {
+    let Some(constraints) = value
+        .get("answer_contract")
+        .and_then(|c| c.get("constraints"))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    constraints
+        .iter()
+        .enumerate()
+        .take(64)
+        .filter_map(|(position, c)| {
+            let quote = c.get("quote").and_then(Value::as_str)?;
+            let index = c
+                .get("source_instruction")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            if quote.trim().is_empty() || quote.len() > 2048 {
+                return Some(json!({"constraint":position + 1,"error":"empty or oversized quote"}));
+            }
+            let matches: Vec<usize> = request
+                .brief
+                .instructions
+                .iter()
+                .enumerate()
+                .filter(|(_, text)| text.contains(quote))
+                .map(|(i, _)| i + 1)
+                .take(64)
+                .collect();
+            if index
+                .checked_sub(1)
+                .and_then(|i| usize::try_from(i).ok())
+                .and_then(|i| request.brief.instructions.get(i))
+                .is_some_and(|s| s.contains(quote))
+            {
+                return None;
+            }
+            Some(json!({"constraint":position + 1,"matching_instruction_indices":matches}))
+        })
+        .collect()
+}
+
 fn validate_contract(contract: &AnswerContract, request: &PhaseRequest) -> Result<()> {
     let valid = |s: &str, limit: usize| {
         !s.trim().is_empty() && s.len() <= limit && !s.chars().any(char::is_control)
@@ -961,7 +1089,10 @@ fn validate_contract(contract: &AnswerContract, request: &PhaseRequest) -> Resul
         || contract.constraints.len() > 64
         || contract.unknowns.len() > 32
     {
-        return Err(malformed());
+        return Err(invalid_field(
+            request,
+            "answer_contract requirement, constraint, or unknown count is invalid",
+        ));
     }
     let mut ids = BTreeSet::new();
     for r in &contract.requirements {
@@ -970,24 +1101,33 @@ fn validate_contract(contract: &AnswerContract, request: &PhaseRequest) -> Resul
             || !valid(&r.question, 1024)
             || !matches!(r.priority.as_str(), "core" | "supporting")
         {
-            return Err(malformed());
+            return Err(invalid_field(
+                request,
+                "answer_contract requirement id, question, priority, or uniqueness is invalid",
+            ));
         }
     }
     if !contract.requirements.iter().any(|r| r.priority == "core") {
-        return Err(malformed());
+        return Err(invalid_field(
+            request,
+            "answer_contract needs at least one core requirement",
+        ));
     }
     for c in &contract.constraints {
-        if !valid(&c.text, 1024)
-            || c.quote.trim().is_empty()
-            || c.quote.len() > 2048
-            || c.source_instruction == 0
+        if !valid(&c.text, 1024) || c.quote.trim().is_empty() || c.quote.len() > 2048 {
+            return Err(invalid_field(request, "invalid constraint text or quote"));
+        }
+        if c.source_instruction == 0
             || !request
                 .brief
                 .instructions
                 .get((c.source_instruction - 1) as usize)
                 .is_some_and(|s| s.contains(&c.quote))
         {
-            return Err(malformed());
+            return Err(invalid_field(
+                request,
+                "constraint source_instruction does not identify an exact quote",
+            ));
         }
     }
     let mut unknowns = BTreeSet::new();
@@ -998,7 +1138,10 @@ fn validate_contract(contract: &AnswerContract, request: &PhaseRequest) -> Resul
             || u.blocks.len() > ids.len()
             || u.blocks.iter().any(|r| !ids.contains(r.as_str()))
         {
-            return Err(malformed());
+            return Err(invalid_field(
+                request,
+                "answer_contract unknown id, description, or blocked requirement is invalid",
+            ));
         }
     }
     if request
@@ -1085,6 +1228,100 @@ mod tests {
         let mut missing = value.clone();
         missing["work_packets"][0]["requirement_ids"] = json!(["nonexistent"]);
         assert!(parse_incremental_plan(&missing, &req).is_err());
+    }
+    #[test]
+    fn exact_constraint_sources_are_repaired_without_changing_content() {
+        let (mut req, mut value) = incremental_plan_fixture();
+        req.normalize_constraint_sources = true;
+        req.brief.instructions = vec!["Shared owner text. Original requirement.".into(), "1) Answer A\n2) Answer B\n3) Shared owner text.\n4) Answer D\n5) Answer E\n6) Answer F\n7) Answer G".into()];
+        value["answer_contract"]["constraints"] = json!([
+            {"text":"Keep A","source_instruction":1,"quote":"Answer A"},
+            {"text":"Keep F","source_instruction":6,"quote":"Answer F"},
+            {"text":"Keep shared","source_instruction":9,"quote":"Shared owner text"},
+            {"text":"Keep chosen shared","source_instruction":2,"quote":"Shared owner text"}
+        ]);
+        let parsed = parse_incremental_plan(&value, &req).unwrap();
+        assert_eq!(
+            parsed.normalizations,
+            ["constraint_source_from_exact_quote"]
+        );
+        let constraints = parsed.answer_contract.unwrap().constraints;
+        assert_eq!(
+            constraints
+                .iter()
+                .map(|c| c.source_instruction)
+                .collect::<Vec<_>>(),
+            [2, 2, 1, 2]
+        );
+        assert_eq!(constraints[0].text, "Keep A");
+        assert_eq!(constraints[0].quote, "Answer A");
+        let diagnostics = constraint_source_errors(&value, &req);
+        assert_eq!(
+            diagnostics,
+            vec![
+                json!({"constraint":1,"matching_instruction_indices":[2]}),
+                json!({"constraint":2,"matching_instruction_indices":[2]}),
+                json!({"constraint":3,"matching_instruction_indices":[1,2]})
+            ]
+        );
+        let mut absent = value.clone();
+        absent["answer_contract"]["constraints"][0]["quote"] = json!("not present");
+        assert!(parse_incremental_plan(&absent, &req).is_err());
+        let mut extra = value.clone();
+        extra["answer_contract"]["constraints_note"] =
+            json!("Preserve this text in a declared field");
+        assert!(matches!(
+            parse_incremental_plan(&extra, &req),
+            Err(ServiceError(
+                StatusCode::BAD_GATEWAY,
+                "answer_contract contains unsupported fields; only requirements, constraints, and unknowns are allowed"
+            ))
+        ));
+        req.normalize_constraint_sources = false;
+        assert!(parse_incremental_plan(&value, &req).is_err());
+    }
+    #[test]
+    #[ignore = "validates a local private fixture without model calls"]
+    fn validate_private_constraint_normalization() {
+        let fixture: Value = serde_json::from_slice(
+            &std::fs::read(std::env::var("INCREMENTAL_PLAN_FIXTURE").unwrap()).unwrap(),
+        )
+        .unwrap();
+        let request: PhaseRequest = serde_json::from_value(fixture["request"].clone()).unwrap();
+        assert!(request.normalize_constraint_sources);
+        let response = parse_incremental_plan(&fixture["plan"], &request).unwrap();
+        eprintln!(
+            "accepted packets={} allocations={} normalizations={:?}",
+            response.work_packets.len(),
+            response
+                .work_packets
+                .iter()
+                .map(|p| u32::from(p.effort.search_limit()))
+                .sum::<u32>(),
+            response.normalizations
+        );
+        let original = fixture["plan"]["answer_contract"]["constraints"]
+            .as_array()
+            .unwrap();
+        let normalized = &response.answer_contract.as_ref().unwrap().constraints;
+        for (i, (before, after)) in original.iter().zip(normalized).enumerate() {
+            assert_eq!(before["text"], after.text);
+            assert_eq!(before["quote"], after.quote);
+            let old = before["source_instruction"].as_u64().unwrap();
+            if old != after.source_instruction {
+                eprintln!(
+                    "constraint {} source_instruction {} -> {}",
+                    i + 1,
+                    old,
+                    after.source_instruction
+                );
+            }
+        }
+        assert!(
+            response
+                .normalizations
+                .contains(&"constraint_source_from_exact_quote".into())
+        );
     }
     #[test]
     fn missing_display_label_does_not_require_new_research_planning() {
