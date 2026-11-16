@@ -40,7 +40,9 @@ treating a poll as activity.
 
 The incremental pipeline uses the [shared planner](../cluster/apps/ai/kagent/agent-platform-roles/roles.yaml)
 and dedicated [investigator, writer, editor and reviewer roles](../cluster/apps/ai/kagent/agent-platform-roles/incremental.yaml).
-Only investigators receive tools. Reports remain **model-generated
+The runtime exposes declared MCP tools only to investigators. Planning, writing,
+editing and review have no model tools; implicit filesystem, shell and delegation
+tools are disabled for these platform roles. Reports remain **model-generated
 and unverified**. A saved passage proves what was returned; an exact quote, checked
 arithmetic or model review does not independently establish a claim's truth.
 Fixture mode is labeled `Test only`; unknown capability mode disables new work.
@@ -76,6 +78,9 @@ and checkpoint references plus gaps to an immutable ID/digest.
 | Packet/run model budget | 48 turns / 1M-token budget charge per packet; 256 turns / 8M per run across revisions |
 | Retrieval | 8/24/48 searches per quick/standard/deep packet; 48 external tool admissions per slice |
 | Overall execution | Up to two hours; three final review cycles, plus early provisional review per round |
+
+New operation timing is fixed at terminal observation; later cleanup does
+not add to planning or investigation time.
 
 New adaptive acquisition closes at ten turns or 300 seconds: no further search
 or new URLs. Cached extraction continues until fourteen turns or 480 seconds,
@@ -294,12 +299,11 @@ and [Storage and backups](storage-backups.md).
 ## Temporary work notes — not operational documentation
 
 - The unassisted housing benchmark uses the original 2,429-byte question
-  (SHA-256 `2b06e12e…32ce78`). Run `909443b4` reached accepted clarifications on
-  its first attempt in 22 seconds and awaits owner input; its research clock has
-  not started. One question unnecessarily reopens the explicit backup-load scope.
-  The earlier question-format failure is retained as a failed baseline; the
-  contract and correction fix is deployed. Full-answer quality and retrieval
-  throughput remain unqualified.
+  (SHA-256 `2b06e12e…32ce78`). Run `909443b4` accepted the owner's answers but
+  exhausted its 180-second Plan window after six implicit filesystem-tool calls.
+  Its failed record and partial output are retained. Runtime tool isolation and
+  immutable operation timing are being qualified against the same question;
+  full-answer quality and retrieval throughput remain unqualified.
 - Free search engines have no availability guarantee. IPv6 remains separate work:
   Eva router advertisements are disabled and search Pods use IPv4. Qualify a stable
   restricted egress path before considering dual stack; no IP rotation is planned.
