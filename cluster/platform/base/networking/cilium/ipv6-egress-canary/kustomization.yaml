@@ -9,6 +9,7 @@ resources:
   - rbac.yaml
   - node-config.yaml
   - egress-policy.yaml
+  - production/kagent-search-egress-policy.yaml
 
 patches:
   - target:

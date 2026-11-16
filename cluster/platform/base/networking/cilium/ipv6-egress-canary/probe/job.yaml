@@ -16,6 +16,8 @@ spec:
         linkerd.io/inject: disabled
     spec:
       automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: harbor-pull-creds
       restartPolicy: Never
       nodeSelector:
         kubernetes.io/hostname: eva-4

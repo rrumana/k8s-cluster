@@ -1,4 +1,4 @@
-# Prepared opt-in: add to kustomization.yaml only after the bounded canary passes.
+# Only the explicitly labelled shared search pod uses this egress policy.
 apiVersion: cilium.io/v2
 kind: CiliumEgressGatewayPolicy
 metadata:
