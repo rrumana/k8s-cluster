@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"iter"
 	"time"
@@ -300,16 +301,16 @@ func (m platformModel) GenerateContent(ctx context.Context, req *adkmodel.LLMReq
 			yield(platformStopped("missing_budget_receipt"), nil)
 			return
 		}
-		callDeadline := time.Now().Add(120 * time.Second)
-		if deadline.Before(callDeadline) {
-			callDeadline = deadline
-		}
-		callCtx, cancel := context.WithDeadline(ctx, callDeadline)
+		callCtx, cancel := context.WithDeadline(ctx, deadline)
 		defer cancel()
 		callCtx = models.WithPlatformTurn(callCtx, turn)
 		for response, err := range m.LLM.GenerateContent(callCtx, req, stream) {
 			if err != nil || (response != nil && (response.ErrorCode != "" || response.Interrupted)) {
-				yield(platformStopped("model_interrupted"), nil)
+				reason := "model_interrupted"
+				if errors.Is(err, context.DeadlineExceeded) || errors.Is(callCtx.Err(), context.DeadlineExceeded) {
+					reason = "model_deadline"
+				}
+				yield(platformStopped(reason), nil)
 				return
 			}
 			if response != nil && !response.Partial {

@@ -75,6 +75,8 @@ matching instruction is recorded. Unmatched quotes fail validation with specific
 correction feedback. This checks quote provenance, not the planner's interpretation.
 
 Investigators run bounded renewable slices against a shared packet budget. The
+model call uses the remaining 600-second slice deadline, including queueing,
+prompt processing and generation; there is no separate two-minute cutoff. The
 retrieval gateway copies source passage bytes, URL/hash and offsets before returning
 them. Checkpoints preserve claims with exact supporting quotes; later slices can
 reuse earlier passages from the same packet. A timeout or ambiguous cancellation
@@ -87,7 +89,7 @@ If an investigator stops without a checkpoint, new workflows attempt one tool-fr
 extraction from its saved passages after confirming termination. Exact quotes are
 checked against that immutable input; qualifications remain attached to the claims.
 Extraction shares the packet/run budget, holds the packet's concurrency slot, and
-has a 180-second dispatch limit. It cannot repeat searches, renew the packet or
+has a 600-second dispatch limit. It cannot repeat searches, renew the packet or
 erase its failure gap. No passages, exhausted capacity or invalid output leave an
 explicit stop reason. Recovered observations still require review for claim support.
 

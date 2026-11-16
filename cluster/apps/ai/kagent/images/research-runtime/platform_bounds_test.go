@@ -26,6 +26,7 @@ type platformBudgetFixture struct {
 	calls     int
 	seen      map[string]bool
 	remaining int
+	seconds   int
 }
 
 func (f *platformBudgetFixture) Run(_ adkagent.Context, args any) (map[string]any, error) {
@@ -43,7 +44,11 @@ func (f *platformBudgetFixture) Run(_ adkagent.Context, args any) (map[string]an
 		panic("missing reservation")
 	}
 	f.remaining--
-	return map[string]any{"output": map[string]any{"allowed": f.remaining >= 0, "closing": f.remaining <= 1, "remaining_seconds": float64(60), "reason": "model_budget_exhausted"}}, nil
+	seconds := f.seconds
+	if seconds == 0 {
+		seconds = 60
+	}
+	return map[string]any{"output": map[string]any{"allowed": f.remaining >= 0, "closing": f.remaining <= 1, "remaining_seconds": float64(seconds), "reason": "model_budget_exhausted"}}, nil
 }
 func platformRequest(f *platformBudgetFixture) *adkmodel.LLMRequest {
 	return &adkmodel.LLMRequest{Tools: map[string]any{platformBudgetTool: f}, Config: &genai.GenerateContentConfig{Tools: []*genai.Tool{{FunctionDeclarations: []*genai.FunctionDeclaration{{Name: platformBudgetTool}, {Name: "search_public_web"}, {Name: "research_checkpoint"}}}}}}
@@ -103,18 +108,23 @@ func TestResearchPlatformMissingBudgetFailsClosed(t *testing.T) {
 }
 
 type platformModelFixture struct {
-	calls     int
-	truncated bool
-	deadline  bool
+	calls       int
+	truncated   bool
+	deadline    time.Time
+	err         error
+	interrupted bool
 }
 
 func (m *platformModelFixture) Name() string { return "fixture" }
 func (m *platformModelFixture) GenerateContent(ctx context.Context, _ *adkmodel.LLMRequest, _ bool) iter.Seq2[*adkmodel.LLMResponse, error] {
 	return func(yield func(*adkmodel.LLMResponse, error) bool) {
 		m.calls++
-		deadline, ok := ctx.Deadline()
-		m.deadline = ok && time.Until(deadline) <= 120*time.Second
-		if m.truncated {
+		m.deadline, _ = ctx.Deadline()
+		if m.err != nil {
+			yield(nil, m.err)
+		} else if m.interrupted {
+			yield(&adkmodel.LLMResponse{Interrupted: true}, nil)
+		} else if m.truncated {
 			yield(&adkmodel.LLMResponse{FinishReason: genai.FinishReasonMaxTokens, Content: &genai.Content{Parts: []*genai.Part{{FunctionCall: &genai.FunctionCall{Name: "search_public_web"}}}}}, nil)
 		} else {
 			yield(researchText("{}"), nil)
@@ -139,8 +149,73 @@ func TestResearchPlatformTruncatedToolsNeverExecute(t *testing.T) {
 			}
 		}
 	}
-	if fixture.calls != 1 || !fixture.deadline {
+	if fixture.calls != 1 || fixture.deadline.IsZero() || time.Until(fixture.deadline) > 60*time.Second {
 		t.Fatal("generation was not deadline-bound")
+	}
+}
+
+func TestResearchPlatformModelUsesReceiptAndParentDeadlines(t *testing.T) {
+	for _, parentLimited := range []bool{false, true} {
+		t.Run(fmt.Sprintf("parent-limited-%v", parentLimited), func(t *testing.T) {
+			req := platformRequest(&platformBudgetFixture{remaining: 2, seconds: 600})
+			if result, err := platformBeforeModel(newPlatformTestContext(), req); err != nil || result != nil {
+				t.Fatalf("receipt rejected: %v %v", result, err)
+			}
+			receipt := req.Tools[platformDeadlineKey].(time.Time)
+			ctx := context.Background()
+			want := receipt
+			if parentLimited {
+				var cancel context.CancelFunc
+				want = time.Now().Add(30 * time.Second)
+				ctx, cancel = context.WithDeadline(ctx, want)
+				defer cancel()
+			}
+			fixture := &platformModelFixture{}
+			for _, err := range (platformModel{fixture}).GenerateContent(ctx, req, true) {
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if fixture.calls != 1 || !fixture.deadline.Equal(want) {
+				t.Fatalf("provider deadline = %v, want %v", fixture.deadline, want)
+			}
+			if !parentLimited && time.Until(fixture.deadline) <= 120*time.Second {
+				t.Fatal("receipt deadline was capped at 120 seconds")
+			}
+		})
+	}
+}
+
+func TestResearchPlatformModelDeadlineErrorClassification(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		reason string
+	}{
+		{fmt.Errorf("provider: %w", context.DeadlineExceeded), "model_deadline"},
+		{context.Canceled, "model_interrupted"},
+		{fmt.Errorf("provider unavailable"), "model_interrupted"},
+	} {
+		t.Run(tc.reason+tc.err.Error(), func(t *testing.T) {
+			fixture := &platformModelFixture{err: tc.err}
+			req := &adkmodel.LLMRequest{Tools: map[string]any{platformDeadlineKey: time.Now().Add(time.Minute)}}
+			for response, err := range (platformModel{fixture}).GenerateContent(context.Background(), req, true) {
+				if err != nil || response == nil || !strings.Contains(response.Content.Parts[0].Text, `"stop_reason":"`+tc.reason+`"`) {
+					t.Fatalf("unexpected response: %v, %v", response, err)
+				}
+			}
+		})
+	}
+}
+
+func TestResearchPlatformInterruptedResponseAfterDeadline(t *testing.T) {
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	fixture := &platformModelFixture{interrupted: true}
+	req := &adkmodel.LLMRequest{Tools: map[string]any{platformDeadlineKey: time.Now().Add(time.Minute)}}
+	for response, err := range (platformModel{fixture}).GenerateContent(ctx, req, true) {
+		if err != nil || response == nil || !strings.Contains(response.Content.Parts[0].Text, `"stop_reason":"model_deadline"`) {
+			t.Fatalf("unexpected response: %v, %v", response, err)
+		}
 	}
 }
 func TestResearchPlatformUnreservedModelNeverCallsUpstream(t *testing.T) {

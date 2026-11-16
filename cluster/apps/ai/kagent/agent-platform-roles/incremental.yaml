@@ -19,7 +19,7 @@ spec:
     apiFormat: chatCompletions
     maxTokens: 8192
     reasoningEffort: high
-    timeout: 125
+    timeout: 600
   stream: true
 ---
 # Independent sessions, no long-term memory or cluster/account tools.

@@ -4,7 +4,7 @@ use agent_core::protocol::SliceState;
 use std::collections::BTreeSet;
 
 const OUTPUT_BOUND: i64 = 16_384;
-const EXTRACTION_SECONDS: f64 = 180.0;
+const EXTRACTION_SECONDS: f64 = 600.0;
 
 enum ExtractionCompletion {
     Task(Box<a2a::Task>),
