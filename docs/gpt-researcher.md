@@ -37,8 +37,11 @@ Retrieval uses native `searx` against
 `kagent-search.agent-research.svc.cluster.local:8080`, followed by the upstream
 `bs` scraper. Local keyword filtering requires no embedding or paid search API.
 Deep Research retains upstream defaults: breadth 3, depth 2 and concurrency 4.
-Model reasoning follows the shared gateway policy. No custom planner, reviewer,
-budget controller or research prompts are added.
+`TOTAL_WORDS` remains the upstream 1,200-word minimum requested in the prompt, not
+a hard length limit. `SMART_TOKEN_LIMIT=32768` sets the writer's total generation
+allowance, including reasoning. The shared gateway allocates up to 16,384 of those
+tokens to thinking. No custom planner, reviewer, budget controller or research
+prompts are added.
 
 ## Storage and operation
 
