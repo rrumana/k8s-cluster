@@ -184,14 +184,12 @@ spec:
         homelab.rcrumana.xyz/credential-revision: "20261111-v2"
       labels:
         app: kagent-search
-        homelab.rcrumana.xyz/ipv6-egress: eva-4
     spec:
       serviceAccountName: kagent-public-research
       automountServiceAccountToken: false
       priorityClassName: kagent-background
       nodeSelector:
         homelab.rcrumana.xyz/node-plane: storage
-        kubernetes.io/hostname: eva-4
       securityContext:
         runAsNonRoot: true
         runAsUser: 977
@@ -403,17 +401,6 @@ spec:
     matchLabels:
       app: kagent-search
   egress:
-  - toCIDRSet:
-    # Public IPv6 only; exclude the home LAN even though it uses a GUA prefix.
-    - cidr: 2000::/3
-      except:
-      - 2600:6c4e:187f:18fb::/64
-    toPorts:
-    - ports:
-      - port: '80'
-        protocol: TCP
-      - port: '443'
-        protocol: TCP
   - toCIDRSet:
     - cidr: 0.0.0.0/0
       except:
