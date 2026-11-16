@@ -1,0 +1,165 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gpt-researcher
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gpt-researcher-data
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: cephfs-replicated
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gpt-researcher
+spec:
+  selector: {app: gpt-researcher}
+  ports:
+  - name: http
+    port: 8000
+    targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gpt-researcher
+spec:
+  replicas: 1
+  # Upstream's filesystem report index has a process-local lock.
+  strategy: {type: Recreate}
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels: {app: gpt-researcher}
+  template:
+    metadata:
+      labels: {app: gpt-researcher}
+      annotations:
+        linkerd.io/inject: enabled
+    spec:
+      serviceAccountName: gpt-researcher
+      automountServiceAccountToken: false
+      imagePullSecrets: [{name: harbor-pull-creds}]
+      nodeSelector:
+        kubernetes.io/arch: amd64
+        homelab.rcrumana.xyz/node-plane: storage
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: gpt-researcher
+        image: harbor.rcrumana.xyz/mirror/gpt-researcher/gpt-researcher:3.8.0@sha256:696e2447d5c20ec40555057928c0854c5d4ce2a2bb12b45e5e86b9c39db4cdb0
+        ports: [{name: http, containerPort: 8000}]
+        envFrom:
+        - configMapRef: {name: gpt-researcher-config}
+        env:
+        - name: OPENAI_API_KEY
+          valueFrom:
+            secretKeyRef: {name: vllm-shared-secret, key: LITELLM_MASTER_KEY}
+        - {name: PYTHONDONTWRITEBYTECODE, value: '1'}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        resources:
+          requests: {cpu: 250m, memory: 512Mi}
+          limits: {cpu: '2', memory: 4Gi}
+        volumeMounts:
+        - {name: data, mountPath: /usr/src/app/outputs}
+        - {name: logs, mountPath: /usr/src/app/logs}
+        - {name: cache, mountPath: /home/gpt-researcher/.cache}
+        - {name: tmp, mountPath: /tmp}
+        startupProbe:
+          httpGet: {path: /openapi.json, port: http}
+          periodSeconds: 5
+          failureThreshold: 60
+        readinessProbe:
+          httpGet: {path: /openapi.json, port: http}
+          periodSeconds: 10
+          timeoutSeconds: 5
+        livenessProbe:
+          httpGet: {path: /openapi.json, port: http}
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 6
+      volumes:
+      - name: data
+        persistentVolumeClaim: {claimName: gpt-researcher-data}
+      - name: logs
+        emptyDir: {sizeLimit: 128Mi}
+      - name: cache
+        emptyDir: {sizeLimit: 512Mi}
+      - name: tmp
+        emptyDir: {sizeLimit: 1Gi}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gpt-researcher
+spec:
+  podSelector:
+    matchLabels: {app: gpt-researcher}
+  policyTypes: [Ingress, Egress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: ingress-haproxy}
+    ports: [{protocol: TCP, port: 8000}, {protocol: TCP, port: 4143}]
+  - from:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: monitoring}
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: service-mesh}
+    ports: [{protocol: TCP, port: 4191}]
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: kube-system}
+      podSelector:
+        matchLabels: {k8s-app: kube-dns}
+    ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+  - to:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: service-mesh}
+    ports:
+    - {protocol: TCP, port: 8080}
+    - {protocol: TCP, port: 8086}
+    - {protocol: TCP, port: 8090}
+  - to:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: ai}
+      podSelector:
+        matchLabels: {app: llm-gateway}
+    ports: [{protocol: TCP, port: 4000}, {protocol: TCP, port: 4143}]
+  - to:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: agent-research}
+      podSelector:
+        matchLabels: {app: kagent-search}
+    ports: [{protocol: TCP, port: 8080}]
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except:
+        - 0.0.0.0/8
+        - 10.0.0.0/8
+        - 100.64.0.0/10
+        - 127.0.0.0/8
+        - 169.254.0.0/16
+        - 172.16.0.0/12
+        - 192.168.0.0/16
+        - 198.18.0.0/15
+        - 224.0.0.0/4
+        - 240.0.0.0/4
+    ports: [{protocol: TCP, port: 80}, {protocol: TCP, port: 443}]

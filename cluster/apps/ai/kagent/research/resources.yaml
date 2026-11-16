@@ -381,6 +381,12 @@ spec:
     - podSelector:
         matchLabels:
           app: kagent-research
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ai
+      podSelector:
+        matchLabels:
+          app: gpt-researcher
     ports:
     - port: 8080
       protocol: TCP

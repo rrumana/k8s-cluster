@@ -18,5 +18,6 @@ spec:
     meshTLS:
       serviceAccounts:
         - {name: openwebui, namespace: ai}
+        - {name: gpt-researcher, namespace: ai}
         - {name: llm-gateway, namespace: ai}
         - {name: kagent-model, namespace: kagent}

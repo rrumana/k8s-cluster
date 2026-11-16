@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ai
+resources: [resources.yaml]
+configMapGenerator:
+- name: gpt-researcher-config
+  envs: [config.env]
+labels:
+- pairs:
+    app.kubernetes.io/part-of: gpt-researcher
+    app.kubernetes.io/managed-by: argocd
+  includeSelectors: false

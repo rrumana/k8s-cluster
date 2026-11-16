@@ -23,6 +23,7 @@ resources:
   - kagent-foundation-app.yaml
   - ai-inference-app.yaml
   - openwebui-app.yaml
+  - gpt-researcher-app.yaml
   - valkey-ai-app.yaml
   - namespaces-app.yaml
   - monitoring-shared-app.yaml

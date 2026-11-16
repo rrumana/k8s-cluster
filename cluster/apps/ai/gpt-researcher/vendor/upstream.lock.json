@@ -1,0 +1,27 @@
+{
+  "repository": "https://github.com/assafelovic/gpt-researcher",
+  "release": "v3.8.0",
+  "commit": "597a99e2ef879606229754ec0d575a89eb587464",
+  "license": "Apache-2.0",
+  "source_image": "ghcr.io/assafelovic/gpt-researcher:3.8.0",
+  "source_index_digest": "sha256:244630ae36f0f971e6d8a7714044d2adc9f6aca45b2016eadad0785211cc29d0",
+  "platform": "linux/amd64",
+  "source_platform_digest": "sha256:696e2447d5c20ec40555057928c0854c5d4ce2a2bb12b45e5e86b9c39db4cdb0",
+  "mirror_image": "harbor.rcrumana.xyz/mirror/gpt-researcher/gpt-researcher:3.8.0",
+  "mirror_digest": "sha256:696e2447d5c20ec40555057928c0854c5d4ce2a2bb12b45e5e86b9c39db4cdb0",
+  "verification": "Official OCI release revision and version labels verified; mirrored platform manifest and config equal upstream. No rebuild.",
+  "vendored_files": {
+    "Dockerfile": {
+      "sha256": "55dda3fed3489c82e0d03ce380cb532c4ed60eae6d8dcfc6524d0be8fbc66b92",
+      "source_url": "https://github.com/assafelovic/gpt-researcher/blob/597a99e2ef879606229754ec0d575a89eb587464/Dockerfile"
+    },
+    "docker-compose.yml": {
+      "sha256": "d102663aa2d90fafae7694c6a7988c643fd1a9c7ec215245d0a58493d026afd3",
+      "source_url": "https://github.com/assafelovic/gpt-researcher/blob/597a99e2ef879606229754ec0d575a89eb587464/docker-compose.yml"
+    },
+    "LICENSE": {
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "source_url": "https://github.com/assafelovic/gpt-researcher/blob/597a99e2ef879606229754ec0d575a89eb587464/LICENSE"
+    }
+  }
+}

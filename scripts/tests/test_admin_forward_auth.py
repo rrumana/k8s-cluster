@@ -29,6 +29,7 @@ ADMIN_UUID = "c582b58e-fc7d-446e-9a18-7c75d97c8801"
 
 ADMIN_INGRESSES = {
     "homepage": ("productivity", "dash.rcrumana.xyz", "dash-rcrumana-xyz-tls"),
+    "research": ("ai", "research.rcrumana.xyz", "research-rcrumana-xyz-tls"),
     "qbit": ("media", "qbit.rcrumana.xyz", "qbit-rcrumana-xyz-tls"),
     "radarr": ("media", "radarr.rcrumana.xyz", "radarr-rcrumana-xyz-tls"),
     "sonarr": ("media", "sonarr.rcrumana.xyz", "sonarr-rcrumana-xyz-tls"),
@@ -262,7 +263,7 @@ class AdminForwardAuthContracts(unittest.TestCase):
                 self.assertEqual(path[0]["backend"]["service"]["name"], "admin-authentik-outpost")
 
     def test_authcheck_and_callback_services_are_dedicated(self):
-        for namespace in ("productivity", "media", "other"):
+        for namespace in ("productivity", "media", "other", "ai"):
             with self.subTest(namespace=namespace):
                 services = {
                     service["metadata"]["name"]: service
@@ -281,6 +282,7 @@ class AdminForwardAuthContracts(unittest.TestCase):
     def test_admin_providers_share_the_embedded_outpost(self):
         provider_ids = {
             "homepage-admin-provider",
+            "research-provider",
             "qbit-provider",
             "radarr-provider",
             "sonarr-provider",

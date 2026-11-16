@@ -123,7 +123,7 @@ spec:
               'productivity'
             ] || (
               request.namespace == 'ai' &&
-              object.metadata.name == 'openwebui'
+              object.metadata.name in ['openwebui', 'research', 'research-auth']
             ) || (
               request.namespace == 'argocd' && object.metadata.name == 'argocd'
             ) || (
