@@ -94,7 +94,7 @@ spec:
   - {name: KAGENT_PLATFORM_MCP_ONLY, value: '1'}
   kagent: {}
   workload:
-    image: harbor.rcrumana.xyz/apps-private/kagent-research-runtime@sha256:85242c6e9f58ba2760f7b9710b4a191a7f205238be39dd4bff75eb2d57895d6b
+    image: harbor.rcrumana.xyz/apps-private/kagent-research-runtime@sha256:f8d2735a1c84161cfdcc5f54321057fbbe2de407dd91f379e816102136fbf170
   substrate:
     workerPoolRef: {name: kagent-default}
     snapshotPolicy: {location: 's3://kagent-snapshots/read-only/'}
