@@ -1,0 +1,28 @@
+# Annotation fallback requires annotate-k8s-node=true. Permit Cilium's metadata
+# update via the status subresource only for the single canary Node.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cilium-ipv6-egress-eva-4
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+rules:
+  - apiGroups: [""]
+    resources: [nodes/status]
+    resourceNames: [eva-4]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: cilium-ipv6-egress-eva-4
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cilium-ipv6-egress-eva-4
+subjects:
+  - kind: ServiceAccount
+    name: cilium
+    namespace: kube-system

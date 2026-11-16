@@ -62,6 +62,8 @@ Cilium provides workload networking underneath the application paths.
   routing, Kubernetes IPAM, BPF masquerading and kube-proxy replacement. Pod and
   Service CIDRs are `10.44.0.0/16` and `10.45.0.0/16`. DSR service forwarding and the
   Cilium/Linkerd CNI chain are deliberate configuration.
+  The [Eva 4 IPv6 egress canary](cilium-ipv6-egress.md) uses a per-node override
+  and ULA pod range; it preserves the cluster-wide IPv4 configuration.
 - [MetalLB](../cluster/platform/base/networking/metallb/config/ip-pool.yaml)
   advertises Service addresses from `192.168.1.230-192.168.1.250` on Eva interfaces.
   The API VIP is separate from that pool.

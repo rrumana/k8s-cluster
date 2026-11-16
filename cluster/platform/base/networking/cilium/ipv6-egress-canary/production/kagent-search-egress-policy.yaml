@@ -1,0 +1,29 @@
+# Prepared opt-in: add to kustomization.yaml only after the bounded canary passes.
+apiVersion: cilium.io/v2
+kind: CiliumEgressGatewayPolicy
+metadata:
+  name: ipv6-egress-eva-4-kagent-search
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  selectors:
+    - podSelector:
+        matchLabels:
+          io.kubernetes.pod.namespace: agent-research
+          app: kagent-search
+          homelab.rcrumana.xyz/ipv6-egress: eva-4
+      nodeSelector:
+        matchLabels:
+          kubernetes.io/hostname: eva-4
+  destinationCIDRs:
+    - "::/0"
+  excludedCIDRs:
+    - "2600:6c4e:187f:18fb::/64"
+    - "fc00::/7"
+    - "fe80::/10"
+    - "ff00::/8"
+  egressGateway:
+    nodeSelector:
+      matchLabels:
+        kubernetes.io/hostname: eva-4
+    egressIP: "2600:6c4e:187f:18fb::e4:1"
