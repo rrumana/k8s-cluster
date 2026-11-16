@@ -1665,7 +1665,16 @@ impl IncrementalActivities {
                 if request.brief.instructions[0] != "extraction-empty"
                     && request.work.as_ref().unwrap().id == "p1"
                 {
-                    out.checkpoint = Some("checkpoint:extracted".into());
+                    out.checkpoint = Some(
+                        if request.brief.instructions[0].starts_with("extraction-fence-")
+                            && request.brief.revision == 1
+                        {
+                            "checkpoint:stale-extracted"
+                        } else {
+                            "checkpoint:extracted"
+                        }
+                        .into(),
+                    );
                 }
             }
             Phase::Research if request.slice == 0 => {
@@ -2907,6 +2916,7 @@ async fn retained_extraction_is_fenced_by_revision_and_owner_cancel()
                     }
                 })
                 .await?;
+                let after_fence;
                 if cancel {
                     handle
                         .signal(
@@ -2915,6 +2925,23 @@ async fn retained_extraction_is_fenced_by_revision_and_owner_cancel()
                             WorkflowSignalOptions::default(),
                         )
                         .await?;
+                    tokio::time::timeout(Duration::from_secs(5), async {
+                        loop {
+                            if let Ok((_, _, true)) = handle
+                                .query(
+                                    ResearchWorkflow::status,
+                                    (),
+                                    WorkflowQueryOptions::default(),
+                                )
+                                .await
+                            {
+                                break;
+                            }
+                            tokio::time::sleep(Duration::from_millis(20)).await;
+                        }
+                    })
+                    .await?;
+                    after_fence = records.lock().unwrap().len();
                 } else {
                     handle
                         .signal(
@@ -2943,6 +2970,7 @@ async fn retained_extraction_is_fenced_by_revision_and_owner_cancel()
                         }
                     })
                     .await?;
+                    after_fence = records.lock().unwrap().len();
                     release.store(true, Ordering::SeqCst);
                 }
                 let result = tokio::time::timeout(
@@ -2950,6 +2978,19 @@ async fn retained_extraction_is_fenced_by_revision_and_owner_cancel()
                     handle.get_result(Default::default()),
                 )
                 .await??;
+                let after_signal: Vec<_> = records
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .skip(after_fence)
+                    .filter(|r| r.run_id == run_id)
+                    .cloned()
+                    .collect();
+                assert!(
+                    !after_signal.iter().any(|r| r.brief.revision == 1
+                        && matches!(r.phase, Phase::Draft | Phase::Finalize | Phase::Publish)),
+                    "no stale synthesis after the owner fence is observed"
+                );
                 let reqs: Vec<_> = records
                     .lock()
                     .unwrap()
@@ -2959,19 +3000,26 @@ async fn retained_extraction_is_fenced_by_revision_and_owner_cancel()
                     .collect();
                 if cancel {
                     assert_eq!(result.status, "cancelled");
+                    // A provisional draft may precede the owner's signal while
+                    // extraction is pending; it must never be finalized/published.
                     assert!(
                         !reqs
                             .iter()
-                            .any(|r| matches!(r.phase, Phase::Draft | Phase::Publish))
+                            .any(|r| matches!(r.phase, Phase::Finalize | Phase::Publish))
                     );
                 } else {
                     assert_eq!(result.status, "completed");
                     assert_eq!(result.brief.revision, 2);
                     assert!(!reqs.iter().any(|r| r.brief.revision == 1
-                        && matches!(r.phase, Phase::Draft | Phase::Finalize | Phase::Publish)));
+                        && matches!(r.phase, Phase::Finalize | Phase::Publish)));
                     assert!(
                         reqs.iter()
                             .any(|r| r.brief.revision == 2 && r.phase == Phase::Extract)
+                    );
+                    assert!(
+                        reqs.iter()
+                            .filter(|r| r.brief.revision == 2 && r.phase == Phase::Draft)
+                            .all(|r| !r.findings.contains(&"checkpoint:stale-extracted".into()))
                     );
                 }
             }

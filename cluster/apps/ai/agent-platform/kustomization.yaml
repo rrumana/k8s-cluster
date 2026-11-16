@@ -22,7 +22,10 @@ labels:
     app.kubernetes.io/managed-by: argocd
   includeSelectors: false
 images:
-# API schema/UI updates can roll independently of in-flight research activities.
+# Research orchestration/service updates can roll without restarting other routes.
+- name: agent-platform-research-image
+  newName: harbor.rcrumana.xyz/apps-private/agent-platform
+  digest: sha256:9a93cd323150b718c76b0e66c0b875bfd2b090fef49d54f866d0f963d2b79981
 - name: agent-platform-api-image
   newName: harbor.rcrumana.xyz/apps-private/agent-platform
   digest: sha256:6a508c33f5bcbfcfe5b8c64f9f6af00f2d1a6d095e632cda9f77dce6f1796964

@@ -145,7 +145,7 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
       - name: research
-        image: agent-platform-image
+        image: agent-platform-research-image
         command:
         - /bin/agent-research
         envFrom:
@@ -315,7 +315,7 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
       - name: worker
-        image: agent-platform-image
+        image: agent-platform-research-image
         command:
         - /bin/agent-workflow
         envFrom:
