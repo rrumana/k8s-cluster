@@ -15,6 +15,8 @@ components:
     env:
       SERVER_PORT: "8080"
       TITLE: Huly
+      HIDE_LOCAL_LOGIN: "true"
+      DISABLE_SIGNUP: "true"
       DEFAULT_LANGUAGE: en
       UPLOAD_URL: /files
       LAST_NAME_FIRST: "false"
@@ -30,14 +32,17 @@ components:
       REKONI_URL: https://huly.rcrumana.xyz/_rekoni
       COLLABORATOR_URL: wss://huly.rcrumana.xyz/_collaborator
   account:
-    digest: sha256:a77b42617b7c88e886458966c0001952c22f882feb44f78e9f6f8d89d7e73c1c
+    image: harbor.rcrumana.xyz/apps-private/huly-account:v0.7.426-oidc1@sha256:8bcb34b80ecb6d1d82b565a96ff47f8ba2b09bf04e8424b6e0fd4cfd094f8b6c
     port: 3000
     memory: 256Mi
     limit: 1Gi
     kafka: true
     storage: true
-    secrets: {SERVER_SECRET: SERVER_SECRET, DB_URL: DB_URL}
+    secrets: {SERVER_SECRET: SERVER_SECRET, DB_URL: DB_URL, OPENID_CLIENT_SECRET: OPENID_CLIENT_SECRET}
     env:
+      OPENID_CLIENT_ID: huly
+      OPENID_DISPLAY_NAME: Authentik
+      OPENID_ISSUER: https://auth.rcrumana.xyz/application/o/huly-login/
       ACCOUNT_PORT: "3000"
       SERVER_PORT: "3000"
       MODEL_ENABLED: "*"

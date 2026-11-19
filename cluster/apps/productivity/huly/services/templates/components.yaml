@@ -38,6 +38,24 @@ spec:
               labelSelector:
                 matchLabels: {app: huly-{{ $name }}}
       {{- end }}
+      {{- if eq $name "account" }}
+      # The released account service performs OIDC discovery once at startup.
+      initContainers:
+        - name: wait-for-issuer
+          image: harbor.rcrumana.xyz/proxy-dockerhub/curlimages/curl:8.21.0
+          args:
+            - --fail
+            - --silent
+            - --show-error
+            - --output
+            - /dev/null
+            - --max-time
+            - "10"
+            - {{ printf "%s.well-known/openid-configuration" $component.env.OPENID_ISSUER | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+      {{- end }}
       containers:
         - name: {{ $name }}
           image: {{ default (printf "%s/%s:%s@%s" $.Values.registry (default $name $component.repository) $.Values.version (default "" $component.digest)) $component.image }}

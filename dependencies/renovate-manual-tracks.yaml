@@ -73,4 +73,4 @@ dependencies:
     deployedArtifact: cluster/apps/productivity/huly/fulltext/Dockerfile
     # renovate: datasource=github-releases depName=hcengineering/platform versioning=loose
     currentVersion: v0.7.426
-    action: Update the service family together, rebuild fulltext and verify account migrations, workspace creation and attachment search.
+    action: Update the service family together, rebuild the account and fulltext images and verify native OIDC, workspace creation and attachment search.
