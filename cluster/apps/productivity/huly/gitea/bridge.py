@@ -159,22 +159,35 @@ class Huly:
 
 
 def issue_summary(client):
-    def projected(cls, field):
+    def projected(cls, *fields):
         result = client.call("find-all", data={"_class": cls, "query": {},
-                             "options": {"projection": {field: 1}, "total": True}})
+                             "options": {"projection": dict.fromkeys(fields, 1), "total": True}})
         docs = result["value"]
         if not isinstance(docs, list) or result["total"] != len(docs):
             raise ValueError("incomplete Huly summary query")
         return docs
 
-    statuses = {row["_id"]: row["name"] for row in projected("tracker:class:IssueStatus", "name")}
-    counts = Counter(dict.fromkeys(statuses.values(), 0))
+    statuses = projected("tracker:class:IssueStatus", "name", "category")
+    names = {row["_id"]: row["name"] for row in statuses}
+    categories = {row["_id"]: row["category"] for row in statuses}
+    counts = Counter(dict.fromkeys(names.values(), 0))
+    by_category = Counter()
     issues = projected(ISSUE, "status")
     for issue in issues:
-        counts[statuses.get(issue.get("status"), "Unknown status")] += 1
-    return {"rows": [{"label": "Total issues", "count": len(issues)}] + [
-        {"label": label, "count": count} for label, count in counts.items()
-    ]}
+        status = issue.get("status")
+        counts[names.get(status, "Unknown status")] += 1
+        by_category[categories.get(status)] += 1
+    return {
+        "counts": {
+            "backlog": by_category["task:statusCategory:UnStarted"],
+            "todo": by_category["task:statusCategory:ToDo"],
+            "inProgress": by_category["task:statusCategory:Active"],
+            "done": by_category["task:statusCategory:Won"],
+        },
+        "rows": [{"label": "Total issues", "count": len(issues)}] + [
+            {"label": label, "count": count} for label, count in counts.items()
+        ],
+    }
 
 
 class SummaryHandler(BaseHTTPRequestHandler):
