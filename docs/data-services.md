@@ -77,8 +77,49 @@ shares Ceph's failure domain and VolSync remains paused.
 
 ## Search engines
 
-OpenSearch serves operational logs and rebuildable Gitea indexes; Elasticsearch
-is a separate singleton productivity service. Their storage, native snapshots,
+OpenSearch serves operational logs, Gitea, Huly and Nextcloud. The previous
+Nextcloud Elasticsearch index and its storage are retained for rollback. Their storage, native snapshots,
 retention and upgrade/recovery constraints are in
 [observability.md](observability.md). Neither service should be recovered by
 starting an older binary against already upgraded data files.
+
+### Nextcloud full-text search
+
+The [private provider](../cluster/apps/productivity/nextcloud/search-provider)
+pins the upstream archive by commit and SHA-256. Its patch requires a document
+access match for searches and preserves extracted text on permission updates.
+The Nextcloud identity can read and write its file and probe indexes. The search
+deployment owns the attachment pipeline. Web and cron use the same provider and
+trusted CA. Tika listens on pod loopback for large or rejected attachments.
+HTTP 422 leaves titles and permissions searchable and records a warning.
+Transient parser and OpenSearch failures remain indexing errors.
+
+When updating the provider, verify the upstream source, update both Dockerfile
+pins and reapply the patch. Build and push the provider for AMD64 and ARM64.
+Pin the resulting manifest-list digest in the Nextcloud values. From the repo
+root, run the fixture against the deployed provider and the console suite.
+
+```sh
+kubectl -n productivity exec -i deploy/nextcloud -c nextcloud -- \
+  su -s /bin/sh www-data -c 'php -f /dev/stdin' \
+  < cluster/apps/productivity/nextcloud/search-provider/check-access.php
+kubectl -n productivity exec deploy/nextcloud -c nextcloud -- php occ fulltextsearch:test
+```
+
+To rebuild an inactive backend, copy `isolated-occ.php` to the Nextcloud
+container's `/tmp` and run the console as `www-data`. Set `SEARCH_BACKEND` to
+`elasticsearch` or `opensearch`. For example, from inside the container:
+
+```sh
+su -s /bin/sh www-data -c 'SEARCH_BACKEND=elasticsearch php -d memory_limit=2G /tmp/isolated-occ.php fulltextsearch:index -r --no-interaction "{\"force\":true,\"errors\":\"ignore\",\"provider\":\"files\"}"'
+```
+
+The index runner and SQL bookkeeping are shared. Run one rebuild at a time.
+For rollback, restrict access during final reconciliation and rebuild the old
+index from current Nextcloud files into an empty legacy index. A retained copy
+alone can contain deleted files and revoked shares. Verify current document
+access, indexing errors and a real search. Change the before-starting hook's
+`search_platform` to
+`OCA\FullTextSearch_Elasticsearch\Platform\ElasticSearchPlatform`, reconcile
+the app and verify the selected backend with `occ config:app:get fulltextsearch
+search_platform`.
