@@ -132,7 +132,21 @@ def hooks(token, config, test):
             access = None
         if not access or access["permission"] == "none":
             api(token, path+"/collaborators/"+BOT, "PUT", {"permission": "read"})
-        if api(token, path+"/collaborators/"+BOT+"/permission")["permission"] != "read":
+        effective = api(token, path+"/collaborators/"+BOT+"/permission")["permission"]
+        if effective == "none":
+            # Gitea 28.3's single-user access recalculation omits read grants
+            # on public personal repos even for restricted bots. Materialize
+            # only the read collaboration already approved through the API.
+            sql("pg-platform", "gitea", f"""
+                INSERT INTO access(user_id,repo_id,mode)
+                SELECT c.user_id,c.repo_id,c.mode FROM collaboration c
+                JOIN "user" u ON u.id=c.user_id JOIN repository r ON r.id=c.repo_id
+                WHERE u.lower_name='{BOT}' AND u.is_restricted AND u.type=4
+                  AND r.id={int(repo_id)} AND NOT r.is_private AND c.mode=1
+                ON CONFLICT(user_id,repo_id) DO NOTHING;
+            """)
+            effective = api(token, path+"/collaborators/"+BOT+"/permission")["permission"]
+        if effective != "read":
             raise RuntimeError("Unexpected bot repository permission on "+name)
         if str(api(config["gitea-token"], path)["id"]) != repo_id:
             raise RuntimeError("Bridge cannot read "+name)

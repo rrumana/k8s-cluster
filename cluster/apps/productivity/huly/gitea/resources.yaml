@@ -72,6 +72,8 @@ kind: Service
 metadata:
   name: huly-gitea
 spec:
+  # Paired with Gitea security.ALLOWED_HOST_LIST.
+  clusterIP: 10.45.22.154
   selector: {app: huly-gitea}
   ports: [{name: http, port: 8080, targetPort: http}]
 ---

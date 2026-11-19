@@ -74,7 +74,8 @@ class BridgeTests(unittest.TestCase):
                                 with urlopen(req) as r:
                                     return r.status
                             except HTTPError as ex:
-                                return ex.code
+                                with ex:
+                                    return ex.code
                         self.assertEqual(send("owner/cluster",False),403)
                         self.assertEqual(send("other/cluster"),403)
                         self.assertEqual(send("owner/cluster",event="push"),204)

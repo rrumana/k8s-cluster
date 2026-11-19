@@ -181,8 +181,9 @@ gitea:
       ENABLE_PASSKEY_AUTHENTICATION: false
       DEFAULT_ALLOW_CREATE_ORGANIZATION: false
       ENABLE_NOTIFY_MAIL: false
-    webhook:
-      ALLOWED_HOST_LIST: external,huly-gitea.productivity.svc.cluster.local
+    security:
+      # Gitea 28 requires an exact IP grant for an internal webhook destination.
+      ALLOWED_HOST_LIST: "10.45.22.154/32:8080"
     oauth2_client:
       ENABLE_AUTO_REGISTRATION: true
       OPENID_CONNECT_SCOPES: profile email groups
