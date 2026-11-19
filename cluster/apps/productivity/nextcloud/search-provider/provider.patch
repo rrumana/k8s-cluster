@@ -100,10 +100,18 @@ index 4c081f9..5bc3b46 100644
  		}
  
 diff --git a/lib/Service/IndexService.php b/lib/Service/IndexService.php
-index c523240..95077bc 100644
+index c523240..906d81c 100644
 --- a/lib/Service/IndexService.php
 +++ b/lib/Service/IndexService.php
-@@ -29,26 +29,8 @@ class IndexService {
+@@ -18,6 +18,7 @@ use OCP\AppFramework\Services\IAppConfig;
+ use OCP\FullTextSearch\Model\IIndex;
+ use OCP\FullTextSearch\Model\IIndexDocument;
+ use OpenSearch\Client;
++use OpenSearch\Exception\NotFoundHttpException;
+ use Psr\Log\LoggerInterface;
+ 
+ class IndexService {
+@@ -29,48 +30,22 @@ class IndexService {
  	}
  
  	public function initializeIndex(Client $client): void {
@@ -131,14 +139,12 @@ index c523240..95077bc 100644
  		}
  	}
  
-@@ -56,21 +38,19 @@ class IndexService {
+ 	public function resetIndex(Client $client, string $providerId): void {
  		try {
  			$client->deleteByQuery($this->generateDeleteQuery($providerId));
- 		} catch (Exception $e) {
+-		} catch (Exception $e) {
 -			$this->logger->error('Error deleting index: resetting all', ['exception' => $e]);
-+			if ($e->getCode() !== 404) {
-+				throw $e;
-+			}
++		} catch (NotFoundHttpException $e) {
  		}
  	}
  
@@ -151,15 +157,13 @@ index c523240..95077bc 100644
 -
  		try {
  			$client->indices()->delete($this->generateGlobalMap(false));
- 		} catch (Exception $e) {
+-		} catch (Exception $e) {
 -			$this->logger->warning('Error deleting index: ' . $e->getMessage(), ['exception' => $e]);
-+			if ($e->getCode() !== 404) {
-+				throw $e;
-+			}
++		} catch (NotFoundHttpException $e) {
  		}
  	}
  
-@@ -237,41 +217,6 @@ class IndexService {
+@@ -237,41 +212,6 @@ class IndexService {
  		return $params;
  	}
  
@@ -201,7 +205,7 @@ index c523240..95077bc 100644
  	private function generateDeleteQuery(string $providerId): array {
  		return [
  			'index' => $this->configService->getOpenSearchIndex(),
-@@ -287,7 +232,7 @@ class IndexService {
+@@ -287,7 +227,7 @@ class IndexService {
  
  	private function onIndexingDocument(IIndexDocument $document, array &$arr): void {
  		if ($document->getContent() !== '' && $document->isContentEncoded() === IIndexDocument::ENCODED_BASE64) {
@@ -210,36 +214,50 @@ index c523240..95077bc 100644
  		}
  	}
  
-@@ -313,11 +258,12 @@ class IndexService {
+@@ -313,11 +253,11 @@ class IndexService {
  			],
  		];
  
 -		$this->onIndexingDocument($document, $index);
 -
++		// A metadata refresh has no new content. Preserve the indexed attachment.
++		unset($index['index']['body']['doc']['content']);
  		try {
  			return $client->update($index['index']);
- 		} catch (Exception $e) {
-+			if ($e->getCode() !== 404) {
-+				throw $e;
-+			}
+-		} catch (Exception $e) {
++		} catch (NotFoundHttpException $e) {
  			return $this->indexDocumentNew($client, $document);
  		}
  	}
-@@ -333,6 +279,9 @@ class IndexService {
+@@ -332,7 +272,7 @@ class IndexService {
+ 
  		try {
  			$client->delete($index['index']);
- 		} catch (Exception $e) {
-+			if ($e->getCode() !== 404) {
-+				throw $e;
-+			}
+-		} catch (Exception $e) {
++		} catch (NotFoundHttpException $e) {
  		}
  	}
  
 diff --git a/lib/Service/SearchService.php b/lib/Service/SearchService.php
-index 8791885..d785266 100644
+index 8791885..d77d5ea 100644
 --- a/lib/Service/SearchService.php
 +++ b/lib/Service/SearchService.php
-@@ -97,7 +97,7 @@ class SearchService {
+@@ -56,14 +56,12 @@ class SearchService {
+ 			throw $e;
+ 		}
+ 
+-		$this->logger->debug('Result from OpenSearch', ['result' => $result]);
+ 		$this->updateSearchResult($searchResult, $result);
+ 
+ 		foreach ($result['hits']['hits'] as $entry) {
+ 			$searchResult->addDocument($this->parseSearchEntry($entry, $access->getViewerId()));
+ 		}
+ 
+-		$this->logger->debug('Search Result', ['searchResult' => $searchResult]);
+ 	}
+ 
+ 	public function getDocument(Client $client, string $providerId, string $documentId): IIndexDocument {
+@@ -97,7 +95,7 @@ class SearchService {
  	private function getDocumentInfos(IndexDocument $index, array $source): void {
  		$ak = array_keys($source);
  		foreach ($ak as $k) {
@@ -248,7 +266,7 @@ index 8791885..d785266 100644
  				continue;
  			}
  
-@@ -146,7 +146,7 @@ class SearchService {
+@@ -146,7 +144,7 @@ class SearchService {
  		$document->setScore(strval($entry['_score'] ?? '0'));
  		$document->setHash($entry['_source']['hash'] ?? '');
  		$document->setTitle($entry['_source']['title'] ?? '');
@@ -257,7 +275,7 @@ index 8791885..d785266 100644
  		$document->setSource($entry['_source']['source'] ?? '');
  		$document->setTags($entry['_source']['tags']);
  		$document->setSubTags($entry['_source']['subtags']);
-@@ -190,7 +190,8 @@ class SearchService {
+@@ -190,7 +188,8 @@ class SearchService {
  		$must = [];
  		$should = [];
  
@@ -267,7 +285,7 @@ index 8791885..d785266 100644
  		$this->generateSearchQueryTags($should, 'tags', $request->getTags());
  		$this->generateSearchQueryTags($must, 'subtags', $request->getSubTags(true));
  		$this->generateSearchQueryTags($must, 'metatags', $request->getMetaTags());
-@@ -200,6 +201,7 @@ class SearchService {
+@@ -200,6 +199,7 @@ class SearchService {
  
  		$bool = [
  			'filter' => [
@@ -275,7 +293,7 @@ index 8791885..d785266 100644
  				[
  					'term' => [
  						'provider' => $providerId,
-@@ -297,8 +299,10 @@ class SearchService {
+@@ -297,8 +297,10 @@ class SearchService {
  	}
  
  	private function generateSearchQueryAccess(&$query, IDocumentAccess $access): void {
@@ -288,7 +306,7 @@ index 8791885..d785266 100644
  		$query[] = ['term' => ['users.keyword' => '__all']];
  
  		foreach ($access->getGroups() as $group) {
-@@ -331,7 +335,7 @@ class SearchService {
+@@ -331,7 +333,7 @@ class SearchService {
  
  	private function generateSearchSince(array &$bool, int $since): void {
  		if ($since !== 0) {

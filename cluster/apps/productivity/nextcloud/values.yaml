@@ -82,7 +82,7 @@ nextcloud:
       mountPath: /tmp/nextcloud-temp
   extraInitContainers:
     - name: install-search-provider
-      image: harbor.rcrumana.xyz/apps-private/nextcloud-fulltext-opensearch:2.0.2-homelab1@sha256:c60f09824708412bacf79619003d634efb6e7fbaa40f7b41ede45189e188dd64
+      image: harbor.rcrumana.xyz/apps-private/nextcloud-fulltext-opensearch:2.0.2-homelab2@sha256:0192be863faebcc3113817e201870e480d7e66d20c67de27d16619d2f8f354ad
       securityContext:
         allowPrivilegeEscalation: false
         capabilities: {drop: [ALL]}
