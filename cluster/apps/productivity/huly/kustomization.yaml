@@ -3,3 +3,10 @@ kind: Kustomization
 namespace: productivity
 resources:
   - bucket.yaml
+  - redpanda.yaml
+
+configMapGenerator:
+  - name: huly-redpanda-config
+    files:
+      - redpanda.yaml=broker-config.yaml
+      - .bootstrap.yaml=broker-bootstrap.yaml

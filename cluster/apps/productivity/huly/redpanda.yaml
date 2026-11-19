@@ -1,0 +1,113 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: huly-redpanda
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {app: huly-redpanda}
+  ports:
+    - {name: kafka, port: 9092}
+    - {name: rpc, port: 33145}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: huly-redpanda
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels: {app: huly-redpanda}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: huly-redpanda
+spec:
+  podSelector:
+    matchLabels: {app: huly-redpanda}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {huly.rcrumana.xyz/kafka-client: "true"}
+        - podSelector:
+            matchLabels: {app: huly-redpanda}
+      ports:
+        - {port: 9092, protocol: TCP}
+    - from:
+        - podSelector:
+            matchLabels: {app: huly-redpanda}
+      ports:
+        - {port: 33145, protocol: TCP}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: huly-redpanda
+spec:
+  replicas: 3
+  serviceName: huly-redpanda
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: {app: huly-redpanda}
+  template:
+    metadata:
+      labels: {app: huly-redpanda}
+      annotations:
+        linkerd.io/inject: disabled
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 120
+      imagePullSecrets: [{name: harbor-pull-creds}]
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
+      tolerations:
+        - {key: homelab.rcrumana.xyz/storage, operator: Equal, value: "true", effect: NoSchedule}
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels: {app: huly-redpanda}
+              topologyKey: kubernetes.io/hostname
+      securityContext:
+        fsGroup: 101
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: broker
+          image: harbor.rcrumana.xyz/proxy-dockerhub/redpandadata/redpanda:v26.2.7@sha256:43545ee03966431f5451e0b3c1e651b39fbe3eb383360220311021f50133b649
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              cp /config/redpanda.yaml /tmp/redpanda.yaml
+              cp /config/.bootstrap.yaml /tmp/.bootstrap.yaml
+              exec rpk redpanda start --config /tmp/redpanda.yaml \
+                --advertise-kafka-addr "$HOSTNAME.huly-redpanda:9092" \
+                --advertise-rpc-addr "$HOSTNAME.huly-redpanda:33145" \
+                --smp 1 --memory 1G --reserve-memory 0M --overprovisioned
+          ports:
+            - {name: kafka, containerPort: 9092}
+            - {name: rpc, containerPort: 33145}
+          readinessProbe:
+            httpGet: {path: /v1/status/ready, port: 9644}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 250m, memory: 1152Mi}
+            limits: {memory: 1536Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/redpanda/data}
+            - {name: config, mountPath: /config, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: huly-redpanda-config}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        storageClassName: ceph-block-app-replicated
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: {storage: 24Gi}

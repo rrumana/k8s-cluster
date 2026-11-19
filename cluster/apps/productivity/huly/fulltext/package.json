@@ -1,0 +1,7 @@
+{
+  "name": "huly-fulltext-opensearch",
+  "private": true,
+  "dependencies": {
+    "@opensearch-project/opensearch": "3.10.0"
+  }
+}

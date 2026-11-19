@@ -1,0 +1,12 @@
+redpanda:
+  data_directory: /var/lib/redpanda/data
+  empty_seed_starts_cluster: false
+  seed_servers:
+    - host: {address: huly-redpanda-0.huly-redpanda, port: 33145}
+    - host: {address: huly-redpanda-1.huly-redpanda, port: 33145}
+    - host: {address: huly-redpanda-2.huly-redpanda, port: 33145}
+  rpc_server: {address: 0.0.0.0, port: 33145}
+  kafka_api:
+    - {address: 0.0.0.0, port: 9092}
+  admin:
+    - {address: 0.0.0.0, port: 9644}

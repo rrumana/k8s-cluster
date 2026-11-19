@@ -15,6 +15,7 @@ resources:
   - fluent-bit-daemonset.yaml
   - fluent-bit-service.yaml
   - opensearch-retention-30d.yaml
+  - huly-pipeline.yaml
 
 labels:
   - pairs:

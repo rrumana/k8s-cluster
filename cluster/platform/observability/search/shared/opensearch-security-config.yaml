@@ -110,6 +110,9 @@ spec:
             backend_roles:
               - "gitea_indexer"
             description: "Gitea issue and repository indexer"
+          huly:
+            hash: '{{ .hulyPasswordHash }}'
+            backend_roles: ["huly_indexer"]
         nodes_dn.yml: |
           _meta:
             type: "nodesdn"
@@ -130,6 +133,11 @@ spec:
                 allowed_actions:
                   - "indices_all"
             tenant_permissions: []
+          huly_indexer:
+            cluster_permissions: ["indices:data/write/bulk"]
+            index_permissions:
+              - index_patterns: ["huly_storage_index_*"]
+                allowed_actions: ["indices_all"]
         roles_mapping.yml: |
           ---
           _meta:
@@ -153,6 +161,8 @@ spec:
             backend_roles:
               - "gitea_indexer"
             description: "Maps the Gitea service account to its dedicated indexes"
+          huly_indexer:
+            backend_roles: ["huly_indexer"]
         tenants.yml: |
           ---
           _meta:
@@ -174,4 +184,8 @@ spec:
     - secretKey: giteaPasswordHash
       remoteRef:
         key: apps/development/gitea-opensearch
+        property: passwordHash
+    - secretKey: hulyPasswordHash
+      remoteRef:
+        key: apps/productivity/huly-opensearch
         property: passwordHash
