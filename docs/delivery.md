@@ -129,3 +129,25 @@ reconciliation. Inspect Renovate's repository result for upstream errors; a
 completed Job is not proof of a complete dependency scan. The shared
 `harbor-pull-creds` currently includes publication rights as well as pulls;
 account for that broader authority when handling or replacing it.
+
+## Gitea pull requests in Huly
+
+Use a Huly issue key such as `WEB-42` in a PR title, description, or source branch.
+Each referenced ticket visible to the Gitea PR Links member gets one clickable
+comment per PR. Edits, closes, reopens and merges update that comment. Removing
+the key marks the reference removed. Ticket status stays under workspace control.
+The [repository list](../cluster/apps/productivity/huly/gitea/repositories.json)
+scopes delivery to the cluster, nodes, portfolio and Game of Life repositories.
+
+The internal bridge verifies Gitea's signature, persists the PR number on Ceph
+and reads its current state with a restricted read-only bot. Its Huly identity is
+a passwordless ordinary member of `homelab`. Grant that member access in Huly
+if linking a private project. Secrets come from Vault at
+`kv/apps/productivity/huly-gitea`. Run
+`python3 scripts/configure-huly-gitea.py --seed-only` before a fresh install,
+then `python3 scripts/configure-huly-gitea.py --test-delivery` after Argo sync
+or a repository-list change. The helper reconciles per-repository hooks and bot
+read access. Gitea's test-delivery button sends a push event, which should return
+204. Real PR notifications return 202 after queueing. Redeliver failed HTTP
+deliveries from Gitea's webhook history. The worker retries accepted events if
+either application is unavailable.

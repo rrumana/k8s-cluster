@@ -2,6 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: productivity
 resources:
+  - gitea/resources.yaml
   - bucket.yaml
   - redpanda.yaml
   - runtime-secrets.yaml
@@ -11,3 +12,7 @@ configMapGenerator:
     files:
       - redpanda.yaml=broker-config.yaml
       - .bootstrap.yaml=broker-bootstrap.yaml
+  - name: huly-gitea-code
+    files:
+      - gitea/bridge.py
+      - gitea/repositories.json

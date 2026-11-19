@@ -21,6 +21,10 @@ spec:
   policyTypes:
     - Ingress
   ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: productivity}}
+          podSelector: {matchLabels: {app: huly-gitea}}
+      ports: [{port: 3000}]
     # The rootless built-in SSH server listens on 2222 behind the dedicated
     # MetalLB service at ssh.git.rcrumana.xyz:22. Authentication is exclusively
     # by Gitea-managed SSH keys; WAN exposure remains an OPNsense decision.
@@ -66,6 +70,10 @@ spec:
   policyTypes:
     - Egress
   egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: productivity}}
+          podSelector: {matchLabels: {app: huly-gitea}}
+      ports: [{port: 8080}]
     - to:
         - namespaceSelector:
             matchLabels:

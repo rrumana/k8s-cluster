@@ -1,0 +1,112 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: huly-gitea
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: ClusterSecretStore, name: vault}
+  dataFrom:
+    - extract: {key: apps/productivity/huly-gitea}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: huly-gitea-queue
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ceph-block-app-replicated
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: huly-gitea
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: huly-gitea}
+  template:
+    metadata:
+      labels: {app: huly-gitea}
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets: [{name: harbor-pull-creds}]
+      nodeSelector: {homelab.rcrumana.xyz/node-plane: storage}
+      tolerations:
+        - {key: homelab.rcrumana.xyz/storage, operator: Equal, value: "true", effect: NoSchedule}
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: bridge
+          image: harbor.rcrumana.xyz/proxy-dockerhub/library/python:3.14.8-alpine@sha256:f6a589d43c42b9e7f7dc67a12d37132491f362859a5d750607710cc56da3bc72
+          command: [python, -B, -u, /app/bridge.py]
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /healthz, port: http}}
+          livenessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 30}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: app, mountPath: /app, readOnly: true}
+            - {name: credentials, mountPath: /credentials, readOnly: true}
+            - {name: queue, mountPath: /state}
+      volumes:
+        - {name: app, configMap: {name: huly-gitea-code}}
+        - {name: credentials, secret: {secretName: huly-gitea, defaultMode: 0440}}
+        - {name: queue, persistentVolumeClaim: {claimName: huly-gitea-queue}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: huly-gitea
+spec:
+  selector: {app: huly-gitea}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: huly-gitea
+spec:
+  podSelector: {matchLabels: {app: huly-gitea}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: development}}
+          podSelector: {matchLabels: {app.kubernetes.io/instance: gitea}}
+      ports: [{port: 8080}]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to:
+        - podSelector: {matchLabels: {app: huly-transactor}}
+      ports: [{port: 3333}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: development}}
+          podSelector: {matchLabels: {app.kubernetes.io/instance: gitea}}
+      ports: [{port: 3000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: huly-transactor-from-gitea-bridge
+spec:
+  podSelector: {matchLabels: {app: huly-transactor}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: huly-gitea}}}]
+      ports: [{port: 3333}]

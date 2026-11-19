@@ -1,0 +1,227 @@
+"""Reconcile signed Gitea PR notifications into Huly issue activity."""
+import hashlib
+import hmac
+import json
+import logging
+import re
+import sqlite3
+import threading
+import time
+import uuid
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlencode
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+ISSUE = "tracker:class:Issue"
+COMMENT = "chunter:class:ChatMessage"
+KEY = re.compile(r"(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]*-[0-9]+)(?![A-Za-z0-9_])")
+BASE = "https://git.rcrumana.xyz"
+TRANSACTOR = "http://huly-transactor:3333/api/v1"
+QUEUE = "/state/pulls.sqlite"
+CONFIG = Path(__file__).with_name("repositories.json")
+SECRETS = Path("/credentials")
+wake = threading.Event()
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def request(url, authorization, data=None):
+    req = Request(url, data=json.dumps(data).encode() if data is not None else None,
+                  headers={"Authorization": authorization, "Content-Type": "application/json"})
+    with build_opener(NoRedirect).open(req, timeout=20) as response:
+        result = json.load(response)
+    if isinstance(result, dict) and result.get("error"):
+        raise ValueError("upstream application error")
+    return result
+
+
+def secret(name):
+    return (SECRETS / name).read_text().strip()
+
+
+def connect():
+    db = sqlite3.connect(QUEUE, timeout=10)
+    db.row_factory = sqlite3.Row
+    return db
+
+
+def initialize(db):
+    db.executescript("""
+        PRAGMA journal_mode=WAL;
+        CREATE TABLE IF NOT EXISTS pending (
+            repo INTEGER, number INTEGER, revision INTEGER NOT NULL, due REAL NOT NULL,
+            failures INTEGER NOT NULL, PRIMARY KEY(repo,number)
+        );
+        CREATE TABLE IF NOT EXISTS linked (
+            repo INTEGER, number INTEGER, issue TEXT, PRIMARY KEY(repo,number,issue)
+        );
+    """)
+
+
+def enqueue(db, repo, number):
+    with db:
+        db.execute("""INSERT INTO pending VALUES (?, ?, 1, 0, 0)
+            ON CONFLICT(repo,number) DO UPDATE SET revision=revision+1, due=0, failures=0""",
+                   (repo, number))
+
+
+def ticket_keys(pr):
+    text = "\n".join((pr["title"], pr.get("body") or "", pr["head"]["ref"]))
+    return set(KEY.findall(text))
+
+
+def comment_markup(name, number, state, referenced):
+    href = f"{BASE}/{name}/pulls/{number}"
+    status = f" · {state}" + ("" if referenced else " · ticket reference removed")
+    return json.dumps({"type": "doc", "content": [{"type": "paragraph", "content": [
+        {"type": "text", "text": f"{name}#{number}",
+         "marks": [{"type": "link", "attrs": {"href": href}}]},
+        {"type": "text", "text": status}]}]}, separators=(",", ":"), ensure_ascii=False)
+
+
+class Huly:
+    def __init__(self):
+        self.workspace = str(uuid.UUID(secret("workspace")))
+        self.auth = "Bearer " + secret("huly-token")
+        account = self.call("account")
+        if account["uuid"] != secret("bot-id") or account["role"] != "USER":
+            raise ValueError("unexpected Huly identity or role")
+        self.author = account["socialIds"][0]
+
+    def call(self, method, query="", data=None):
+        return request(f"{TRANSACTOR}/{method}/{self.workspace}{query}", self.auth, data)
+
+    def find(self, cls, query):
+        params = urlencode({"class": cls, "query": json.dumps(query), "limit": 1})
+        docs = self.call("find-all", "?" + params)
+        if isinstance(docs, dict) and docs.get("dataType") == "TotalArray":
+            docs = docs["value"]
+        if not isinstance(docs, list):
+            raise ValueError("unexpected Huly query response")
+        # The REST endpoint can elide fields already present in its query.
+        return {**query, "_class": cls, **docs[0]} if docs else None
+
+    def comment(self, issue, repo, number, message, referenced):
+        cid = uuid.uuid5(uuid.NAMESPACE_URL, f"{BASE}/repo/{repo}/pull/{number}/issue/{issue['_id']}").hex
+        old = self.find(COMMENT, {"_id": cid})
+        if old and (old.get("createdBy", old["modifiedBy"]) != self.author or old["attachedTo"] != issue["_id"]):
+            raise ValueError("unexpected comment owner or parent")
+        if (old and old["message"] == message) or (not old and not referenced):
+            return
+        tx = {"_id": uuid.uuid4().hex, "space": "core:space:Tx", "objectId": cid,
+              "objectClass": COMMENT, "objectSpace": issue["space"], "collection": "comments",
+              "attachedTo": issue["_id"], "attachedToClass": issue["_class"],
+              "modifiedBy": self.author, "modifiedOn": time.time_ns() // 1_000_000}
+        if old:
+            tx.update(_class="core:class:TxUpdateDoc", operations={"message": message})
+        else:
+            tx.update(_class="core:class:TxCreateDoc", createdBy=self.author,
+                      attributes={"message": message, "attachments": 0})
+        self.call("tx", data=tx)
+        saved = self.find(COMMENT, {"_id": cid})
+        if not saved or saved.get("message") != message:
+            raise ValueError("comment was not persisted")
+
+
+def reconcile(db, name, repo, number):
+    pr = request(f"http://gitea-http.development:3000/api/v1/repos/{name}/pulls/{number}", "token " + secret("gitea-token"))
+    if pr["base"]["repo"]["id"] != repo or pr["number"] != number:
+        raise ValueError("unexpected PR identity")
+    keys = ticket_keys(pr)
+    old = {row[0] for row in db.execute("SELECT issue FROM linked WHERE repo=? AND number=?", (repo, number))}
+    if not keys and not old:
+        return
+    state = "merged" if pr["merged"] else pr["state"]
+    if state not in ("open", "closed", "merged"):
+        raise ValueError("unknown PR state")
+    client = Huly()
+    for key in sorted(keys | old):
+        issue = client.find(ISSUE, {"identifier": key})
+        if issue is None:
+            # PRs can mention other trackers (e.g. CVE-2026). Only link visible Huly issues.
+            continue
+        with db:
+            db.execute("INSERT OR IGNORE INTO linked VALUES (?,?,?)", (repo, number, key))
+        client.comment(issue, repo, number, comment_markup(name, number, state, key in keys), key in keys)
+
+
+def work(repos):
+    with closing(connect()) as db:
+        while True:
+            row = db.execute("SELECT * FROM pending WHERE due<=? ORDER BY due LIMIT 1", (time.time(),)).fetchone()
+            if not row:
+                wake.wait(2)
+                wake.clear()
+                continue
+            repo, number, revision = row["repo"], row["number"], row["revision"]
+            try:
+                name = repos.get(str(repo))
+                if name:
+                    reconcile(db, name, repo, number)
+                with db:
+                    db.execute("DELETE FROM pending WHERE repo=? AND number=? AND revision=?", (repo, number, revision))
+                logging.info("Reconciled repo=%s PR=%s", repo, number)
+            except Exception as exc:
+                failures = row["failures"] + 1
+                logging.warning("Retrying repo=%s PR=%s failure=%s HTTP=%s", repo, number,
+                                type(exc).__name__, getattr(exc, "code", "-"))
+                with db:
+                    db.execute("""UPDATE pending SET failures=?,due=? WHERE repo=? AND number=? AND revision=?""",
+                               (failures, time.time()+min(900, 2**min(failures,10)), repo, number, revision))
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def reply(self, code):
+        self.send_response(code)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):
+        self.reply(200 if self.path == "/healthz" and self.server.worker.is_alive() else 503)
+
+    def do_POST(self):
+        if self.path != "/gitea":
+            return self.reply(404)
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 4 * 1024 * 1024:
+                return self.reply(413)
+            self.connection.settimeout(10)
+            raw = self.rfile.read(length)
+            expected = hmac.digest(secret("webhook-key").encode(), raw, hashlib.sha256).hex()
+            if not hmac.compare_digest(expected, self.headers.get("X-Gitea-Signature", "")):
+                return self.reply(403)
+            payload = json.loads(raw)
+            repo = payload["repository"]["id"]
+            if self.server.repos.get(str(repo)) != payload["repository"]["full_name"]:
+                return self.reply(403)
+            if self.headers.get("X-Gitea-Event") != "pull_request":
+                return self.reply(204)
+            number = payload["pull_request"]["number"]
+            if type(number) is not int or number < 1:
+                return self.reply(400)
+            with closing(connect()) as db:
+                enqueue(db, repo, number)
+            wake.set()
+            self.reply(202)
+        except (TypeError, ValueError, KeyError):
+            self.reply(400)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    with closing(connect()) as db:
+        initialize(db)
+    with ThreadingHTTPServer(("", 8080), Handler) as server:
+        server.repos = json.loads(CONFIG.read_text())
+        server.worker = threading.Thread(target=work, args=(server.repos,), daemon=True)
+        server.worker.start()
+        server.serve_forever()
