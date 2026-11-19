@@ -113,6 +113,9 @@ spec:
           huly:
             hash: '{{ .hulyPasswordHash }}'
             backend_roles: ["huly_indexer"]
+          nextcloud:
+            hash: '{{ .nextcloudPasswordHash }}'
+            backend_roles: ["nextcloud_indexer"]
         nodes_dn.yml: |
           _meta:
             type: "nodesdn"
@@ -137,6 +140,11 @@ spec:
             cluster_permissions: ["indices:data/write/bulk"]
             index_permissions:
               - index_patterns: ["huly_storage_index_*"]
+                allowed_actions: ["indices_all"]
+          nextcloud_indexer:
+            cluster_permissions: ["cluster:monitor/main"]
+            index_permissions:
+              - index_patterns: ["nextcloud_files_v1", "nextcloud_provider_probe"]
                 allowed_actions: ["indices_all"]
         roles_mapping.yml: |
           ---
@@ -163,6 +171,8 @@ spec:
             description: "Maps the Gitea service account to its dedicated indexes"
           huly_indexer:
             backend_roles: ["huly_indexer"]
+          nextcloud_indexer:
+            backend_roles: ["nextcloud_indexer"]
         tenants.yml: |
           ---
           _meta:
@@ -188,4 +198,8 @@ spec:
     - secretKey: hulyPasswordHash
       remoteRef:
         key: apps/productivity/huly-search-indexer
+        property: passwordHash
+    - secretKey: nextcloudPasswordHash
+      remoteRef:
+        key: apps/productivity/nextcloud-search-indexer
         property: passwordHash

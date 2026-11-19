@@ -1,0 +1,64 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nextcloud-attachment-pipeline
+  namespace: search
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "10"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  activeDeadlineSeconds: 900
+  backoffLimit: 3
+  template:
+    metadata:
+      annotations:
+        linkerd.io/inject: disabled
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      imagePullSecrets: [{name: harbor-pull-creds}]
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
+      tolerations:
+        - {key: homelab.rcrumana.xyz/storage, operator: Equal, value: "true", effect: NoSchedule}
+      containers:
+        - name: provision
+          image: harbor.rcrumana.xyz/proxy-dockerhub/curlimages/curl:8.21.0
+          args:
+            - --fail-with-body
+            - --silent
+            - --show-error
+            - --retry
+            - "50"
+            - --retry-all-errors
+            - --retry-delay
+            - "8"
+            - --cacert
+            - /tls/ca.crt
+            - --variable
+            - user@/auth/username
+            - --variable
+            - pass@/auth/password
+            - --expand-user
+            - '{{user:trim}}:{{pass:trim}}'
+            - -X
+            - PUT
+            - -H
+            - "Content-Type: application/json"
+            - --data-binary
+            - '{"description":"Extract attachment text for Nextcloud full-text search","processors":[{"attachment":{"field":"content","properties":["content"],"indexed_chars":-1}},{"remove":{"field":"content"}},{"rename":{"field":"attachment.content","target_field":"content","ignore_missing":true}},{"remove":{"field":"attachment","ignore_missing":true}}]}'
+            - https://opensearch-logs.search.svc.cluster.local:9200/_ingest/pipeline/nextcloud-attachment
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: auth, mountPath: /auth, readOnly: true}
+            - {name: ca, mountPath: /tls, readOnly: true}
+      volumes:
+        - name: auth
+          secret: {secretName: opensearch-admin-credentials}
+        - name: ca
+          secret:
+            secretName: opensearch-logs-ca
+            items: [{key: ca.crt, path: ca.crt}]

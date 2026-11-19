@@ -16,6 +16,7 @@ resources:
   - fluent-bit-service.yaml
   - opensearch-retention-30d.yaml
   - huly-pipeline.yaml
+  - nextcloud-pipeline.yaml
 
 labels:
   - pairs:

@@ -8,6 +8,7 @@ resources:
   - networkpolicy.yaml
   - externalsecret.yaml
   - identity-externalsecret.yaml
+  - search-externalsecret.yaml
   - pvc.yaml
   - serviceaccount.yaml
   - vpa.yaml
