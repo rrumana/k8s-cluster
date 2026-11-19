@@ -74,6 +74,12 @@ data:
           is_superuser: false
 
       - model: authentik_core.group
+        identifiers:
+          name: app-huly
+        attrs:
+          is_superuser: false
+
+      - model: authentik_core.group
         state: absent
         identifiers:
           name: app-vaultwarden
@@ -1468,13 +1474,19 @@ data:
         attrs:
           name: Huly
           provider: !KeyOf huly-provider
-          policy_engine_mode: all
+          policy_engine_mode: any
 
       - model: authentik_policies.policybinding
         identifiers:
           target: !KeyOf huly-application
           policy: !KeyOf everyday-admin-policy
           order: 0
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf huly-application
+          group: !Find [authentik_core.group, [name, app-huly]]
+          order: 1
 
       - model: authentik_providers_proxy.proxyprovider
         id: sonarr-provider
@@ -1625,6 +1637,57 @@ data:
           target: !KeyOf argocd-application
           policy: !KeyOf everyday-admin-policy
           order: 0
+
+      - model: authentik_providers_oauth2.oauth2provider
+        id: huly-login-provider
+        identifiers:
+          name: Huly Login
+        attrs:
+          authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          client_type: confidential
+          client_id: huly
+          client_secret: !Env AUTHENTIK_OIDC_HULY_CLIENT_SECRET
+          grant_types: [authorization_code, refresh_token]
+          redirect_uris:
+            - matching_mode: strict
+              url: https://huly.rcrumana.xyz/_accounts/auth/openid/callback
+              redirect_uri_type: authorization
+          access_code_validity: minutes=1
+          access_token_validity: minutes=5
+          refresh_token_validity: days=1
+          include_claims_in_id_token: true
+          sub_mode: user_uuid
+          issuer_mode: per_provider
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+            - !KeyOf verified-email-scope
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-offline_access]]
+            - !KeyOf groups-scope
+          signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+
+      - model: authentik_core.application
+        id: huly-login-application
+        identifiers:
+          slug: huly-login
+        attrs:
+          name: Huly Login
+          provider: !KeyOf huly-login-provider
+          meta_launch_url: blank://blank
+          policy_engine_mode: any
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf huly-login-application
+          policy: !KeyOf everyday-admin-policy
+          order: 0
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf huly-login-application
+          group: !Find [authentik_core.group, [name, app-huly]]
+          order: 1
 
       - model: authentik_providers_oauth2.oauth2provider
         id: grafana-provider

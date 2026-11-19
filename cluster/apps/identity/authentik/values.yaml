@@ -43,7 +43,7 @@ global:
   podAnnotations:
     # ExternalSecret-backed environment values are read only at pod startup.
     # Bump this whenever a blueprint introduces a new !Env dependency.
-    identity.rcrumana.xyz/config-revision: "2026-11-12-remote-access"
+    identity.rcrumana.xyz/config-revision: "2026-11-19-huly-oidc"
     linkerd.io/inject: enabled
     config.linkerd.io/skip-outbound-ports: "587"
 
@@ -77,6 +77,9 @@ global:
         secretKeyRef:
           name: authentik-config
           key: AUTHENTIK_QBIT_BROWSER_PASSWORD
+    - name: AUTHENTIK_OIDC_HULY_CLIENT_SECRET
+      valueFrom:
+        secretKeyRef: {name: authentik-config, key: AUTHENTIK_OIDC_HULY_CLIENT_SECRET}
     - name: AUTHENTIK_OIDC_ARGOCD_CLIENT_SECRET
       valueFrom:
         secretKeyRef:
@@ -202,7 +205,7 @@ worker:
   # through GitOps after updating blueprints so startup discovery reads the
   # current files; keep the serving tier running.
   podAnnotations:
-    identity.rcrumana.xyz/blueprints-revision: "2026-11-19-huly"
+    identity.rcrumana.xyz/blueprints-revision: "2026-11-19-huly-oidc"
   serviceAccountName: authentik
   automountServiceAccountToken: false
 
