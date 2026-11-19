@@ -35,6 +35,27 @@ handle malformed output; the server does not enforce its shape.
 | LiteLLM | [Routing](../cluster/apps/ai/llm-gateway/config.yaml), [deployment](../cluster/apps/ai/llm-gateway/deployment.yaml) | Authenticated model routing and request budgets |
 | TensorFold | [Ranks](../cluster/apps/ai/tensorfold/ranks.yaml), [paired settings](../cluster/apps/ai/tensorfold/kustomization.yaml) | Model loading, inference and shared token capacity |
 
+## Coding clients
+
+Invited Open WebUI users can sign in at [chat.rcrumana.xyz](https://chat.rcrumana.xyz)
+and create a personal key under **Settings → Account → API keys**. In a coding
+client such as OpenCode, choose an OpenAI-compatible **Chat Completions** provider.
+
+| Client setting | Value |
+| --- | --- |
+| Base URL | `https://chat.rcrumana.xyz/api` |
+| Model ID | `DeepSeek-V4.1-Flash-1017` |
+| Authentication | Bearer token from the user's Open WebUI account |
+
+Clients append `/models` or `/chat/completions` to that base URL. Store the key in
+the client's credential store or an environment variable. Creating a replacement
+key invalidates the prior key for that account.
+
+The [API access hook](../cluster/apps/ai/openwebui/api-access-job.yaml) reconciles
+the global API-key toggle, the default user API-key permission, and the two allowed
+API path prefixes after Open WebUI syncs. Open WebUI also checks the user's role
+and model access on requests. Manage these settings in Git.
+
 ## Capacity and budgets
 
 TensorFold uses pinned ARM64 images, host networking, the NVIDIA runtime and both

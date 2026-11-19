@@ -1,0 +1,44 @@
+# Open WebUI seeds version-specific defaults on startup. Apply the coding API
+# policy after both replicas are healthy, including on a fresh installation.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openwebui-api-access
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 180
+  template:
+    metadata:
+      labels: {app: openwebui-api-access}
+      annotations:
+        linkerd.io/inject: disabled
+    spec:
+      serviceAccountName: openwebui
+      restartPolicy: Never
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
+      containers:
+        - name: reconcile
+          image: harbor.rcrumana.xyz/proxy-ghcr/open-webui/open-webui:v0.13.0@sha256:2272b0fb7c8783a016bcc179abb467cfa34590c99c5e6560fe0e9155b4820a09
+          command: [python, /policy/api-access.py]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: openwebui, key: DATABASE_URL}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 25m, memory: 96Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          volumeMounts:
+            - {name: policy, mountPath: /policy, readOnly: true}
+            - {name: data-ca, mountPath: /data-ca, readOnly: true}
+      volumes:
+        - name: policy
+          configMap: {name: openwebui-api-access}
+        - name: data-ca
+          secret: {secretName: openwebui-data-ca}

@@ -7,12 +7,16 @@ resources:
   - pvc.yaml
   - migration-guard.yaml
   - migration-job.yaml
+  - api-access-job.yaml
   - qdrant-init-job.yaml
   - deployment.yaml
   - service.yaml
   - pdb.yaml
   - networkpolicy.yaml
 configMapGenerator:
+  - name: openwebui-api-access
+    files:
+      - api-access.py
   - name: openwebui-config
     envs:
       - config.env
