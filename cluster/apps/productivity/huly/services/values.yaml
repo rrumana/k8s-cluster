@@ -28,7 +28,8 @@ components:
       TELEGRAM_URL: ""
       ACCOUNTS_URL_INTERNAL: http://huly-account:3000
       ACCOUNTS_URL: https://huly.rcrumana.xyz/_accounts
-      STATS_URL: https://huly.rcrumana.xyz/_stats
+      STATS_URL: http://huly-stats:4900
+      STATS_API: https://huly.rcrumana.xyz/_stats
       REKONI_URL: https://huly.rcrumana.xyz/_rekoni
       COLLABORATOR_URL: wss://huly.rcrumana.xyz/_collaborator
   account:

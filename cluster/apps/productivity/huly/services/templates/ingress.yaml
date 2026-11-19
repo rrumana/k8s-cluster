@@ -30,6 +30,9 @@ metadata:
     haproxy-ingress.github.io/auth-signin: https://{{ $.Values.host }}/outpost.goauthentik.io/start?rd=%[url]
     haproxy-ingress.github.io/auth-method: GET
     haproxy-ingress.github.io/auth-headers-request: cookie,x-forwarded-host,x-forwarded-proto,x-original-url,x-original-method,user-agent,accept
+    # Huly uses native OIDC. Copying the outpost's Connection header here
+    # overwrites the browser's WebSocket upgrade on the workspace connection.
+    haproxy-ingress.github.io/auth-headers-succeed: "-"
     {{- if ne $route.name "front" }}
     haproxy-ingress.github.io/rewrite-target: /
     {{- end }}
