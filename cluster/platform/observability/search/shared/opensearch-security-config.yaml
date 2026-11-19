@@ -142,7 +142,7 @@ spec:
               - index_patterns: ["huly_storage_index_*"]
                 allowed_actions: ["indices_all"]
           nextcloud_indexer:
-            cluster_permissions: ["cluster:monitor/main"]
+            cluster_permissions: ["cluster:monitor/main", "indices:data/write/bulk"]
             index_permissions:
               - index_patterns: ["nextcloud_files_v1", "nextcloud_provider_probe"]
                 allowed_actions: ["indices_all"]
