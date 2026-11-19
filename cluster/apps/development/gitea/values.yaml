@@ -183,7 +183,11 @@ gitea:
       ENABLE_NOTIFY_MAIL: false
     security:
       # Gitea 28 requires an exact IP grant for an internal webhook destination.
-      ALLOWED_HOST_LIST: "10.45.22.154/32:8080"
+      ALLOWED_HOST_LIST: &hulyWebhookAddress "10.45.22.154/32:8080"
+    webhook:
+      # The chart merges into a retained app.ini. Override the old key because
+      # Gitea gives it precedence over the current security setting.
+      ALLOWED_HOST_LIST: *hulyWebhookAddress
     oauth2_client:
       ENABLE_AUTO_REGISTRATION: true
       OPENID_CONNECT_SCOPES: profile email groups
