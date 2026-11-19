@@ -48,7 +48,9 @@ spec:
         - name: bridge
           image: harbor.rcrumana.xyz/proxy-dockerhub/library/python:3.14.8-alpine@sha256:f6a589d43c42b9e7f7dc67a12d37132491f362859a5d750607710cc56da3bc72
           command: [python, -B, -u, /app/bridge.py]
-          ports: [{name: http, containerPort: 8080}]
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: summary, containerPort: 8081}
           readinessProbe: {httpGet: {path: /healthz, port: http}}
           livenessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 30}
           resources:
@@ -75,7 +77,9 @@ spec:
   # Paired with Gitea security.ALLOWED_HOST_LIST.
   clusterIP: 10.45.22.154
   selector: {app: huly-gitea}
-  ports: [{name: http, port: 8080, targetPort: http}]
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+    - {name: summary, port: 8081, targetPort: summary}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -89,6 +93,8 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: development}}
           podSelector: {matchLabels: {app.kubernetes.io/instance: gitea}}
       ports: [{port: 8080}]
+    - from: [{podSelector: {matchLabels: {app: homepage}}}]
+      ports: [{port: 8081}]
   egress:
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}

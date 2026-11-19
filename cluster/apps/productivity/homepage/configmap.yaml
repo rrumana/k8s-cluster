@@ -626,61 +626,23 @@ data:
                   query: 'max(harbor_statistics_total_storage_consumption{namespace="harbor"})'
                   format:
                     type: bytes
-        - Qdrant:
-            icon: qdrant.png
-            href: https://grafana.rcrumana.xyz/d/qdrant-cluster/qdrant-cluster
-            description: Distributed vector database
-            namespace: databases
-            app: qdrant
+        - Huly:
+            icon: mdi-clipboard-list-outline
+            href: https://huly.rcrumana.xyz/workbench/homelab
+            description: Homelab issues · projects visible to Gitea PR Links
+            namespace: productivity
+            app: huly-front
+            podSelector: app=huly-front
             widget:
-              type: prometheusmetric
-              url: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
-              refreshInterval: 15000
-              highlight:
-                Healthy Peers:
-                  numeric:
-                    - level: danger
-                      when: lt
-                      value: 2
-                    - level: warn
-                      when: lt
-                      value: 3
-                    - level: good
-                      when: eq
-                      value: 3
-                Dead Replicas:
-                  numeric:
-                    - level: danger
-                      when: gt
-                      value: 0
-                    - level: good
-                      when: eq
-                      value: 0
-              metrics:
-                - label: Healthy Peers
-                  query: 'sum(up{namespace="databases",service="qdrant-headless"})'
-                  format:
-                    type: number
-                    options:
-                      maximumFractionDigits: 0
-                - label: Collections
-                  query: 'max(collections_total{namespace="databases",service="qdrant-headless"})'
-                  format:
-                    type: number
-                    options:
-                      maximumFractionDigits: 0
-                - label: Vectors
-                  query: 'max(collections_vector_total{namespace="databases",service="qdrant-headless"})'
-                  format:
-                    type: number
-                    options:
-                      maximumFractionDigits: 0
-                - label: Dead Replicas
-                  query: 'max(collection_dead_replicas{namespace="databases",service="qdrant-headless"})'
-                  format:
-                    type: number
-                    options:
-                      maximumFractionDigits: 0
+              type: customapi
+              url: http://huly-gitea.productivity.svc.cluster.local:8081/issue-summary
+              refreshInterval: 30000
+              display: dynamic-list
+              mappings:
+                items: rows
+                name: label
+                label: count
+                format: number
     - Nodes:
         - eva-1:
             id: node-eva-1

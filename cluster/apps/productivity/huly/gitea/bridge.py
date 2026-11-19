@@ -8,6 +8,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections import Counter
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -157,6 +158,44 @@ class Huly:
             raise ValueError("comment was not persisted")
 
 
+def issue_summary(client):
+    def projected(cls, field):
+        result = client.call("find-all", data={"_class": cls, "query": {},
+                             "options": {"projection": {field: 1}, "total": True}})
+        docs = result["value"]
+        if not isinstance(docs, list) or result["total"] != len(docs):
+            raise ValueError("incomplete Huly summary query")
+        return docs
+
+    statuses = {row["_id"]: row["name"] for row in projected("tracker:class:IssueStatus", "name")}
+    counts = Counter(dict.fromkeys(statuses.values(), 0))
+    issues = projected(ISSUE, "status")
+    for issue in issues:
+        counts[statuses.get(issue.get("status"), "Unknown status")] += 1
+    return {"rows": [{"label": "Total issues", "count": len(issues)}] + [
+        {"label": label, "count": count} for label, count in counts.items()
+    ]}
+
+
+class SummaryHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/issue-summary":
+            return self.send_error(404)
+        try:
+            body = json.dumps(issue_summary(Huly())).encode()
+            status = 200
+        except Exception as exc:
+            logging.warning("Issue summary unavailable: %s", type(exc).__name__)
+            body = b'{"error":"Huly issue counts unavailable"}'
+            status = 503
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
 def reconcile(db, name, repo, number):
     pr = request(f"http://gitea-http.development:3000/api/v1/repos/{name}/pulls/{number}", "token " + secret("gitea-token"))
     if pr["base"]["repo"]["id"] != repo or pr["number"] != number:
@@ -249,7 +288,9 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     with closing(connect()) as db:
         initialize(db)
-    with ThreadingHTTPServer(("", 8080), Handler) as server:
+    with (ThreadingHTTPServer(("", 8080), Handler) as server,
+          ThreadingHTTPServer(("", 8081), SummaryHandler) as summary):
+        threading.Thread(target=summary.serve_forever, daemon=True).start()
         server.repos = json.loads(CONFIG.read_text())
         server.worker = threading.Thread(target=work, args=(server.repos,), daemon=True)
         server.worker.start()
