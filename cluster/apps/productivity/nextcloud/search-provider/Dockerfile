@@ -1,4 +1,4 @@
-FROM harbor.rcrumana.xyz/proxy-dockerhub/library/composer:2@sha256:919efe8e62179c71dfd31fad035fd671fe7454211c6b2aa30a10af0ab4acedba AS build
+FROM --platform=$BUILDPLATFORM harbor.rcrumana.xyz/proxy-dockerhub/library/composer:2@sha256:919efe8e62179c71dfd31fad035fd671fe7454211c6b2aa30a10af0ab4acedba AS build
 ARG PROVIDER_REVISION=e246e454262dc83f9260c703d2daf63d75932bc9
 ARG PROVIDER_SHA256=5fbf833ea0bc90cd4a78cee62c23da66bd5e490a04076462d472e79c974be529
 WORKDIR /src

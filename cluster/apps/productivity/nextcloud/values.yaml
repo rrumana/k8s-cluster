@@ -80,9 +80,27 @@ nextcloud:
       readOnly: true
     - name: nextcloud-temp
       mountPath: /tmp/nextcloud-temp
+  # Extract large uploads locally to keep binary payloads out of the shared search heap.
+  extraSidecarContainers:
+    - name: attachment-parser
+      image: harbor.rcrumana.xyz/proxy-dockerhub/apache/tika:3.3.0.0@sha256:2a565f1ea1290bdcb74a7d35957d16a989ed44ef98790dcdcc28121d728fa583
+      command: [/bin/sh, -ec]
+      args:
+        - exec java -cp "/tika-server-standard-${TIKA_VERSION}.jar:/tika-extras/*" org.apache.tika.server.core.TikaServerCli -h 127.0.0.1 -p 9998
+      env:
+        - {name: JAVA_TOOL_OPTIONS, value: "-Xms32m -Xmx640m"}
+      resources:
+        requests: {cpu: 50m, memory: 256Mi}
+        limits: {cpu: "2", memory: 1536Mi}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 35002
+        runAsGroup: 35002
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
   extraInitContainers:
     - name: install-search-provider
-      image: harbor.rcrumana.xyz/apps-private/nextcloud-fulltext-opensearch:2.0.2-homelab2@sha256:0192be863faebcc3113817e201870e480d7e66d20c67de27d16619d2f8f354ad
+      image: harbor.rcrumana.xyz/apps-private/nextcloud-fulltext-opensearch:2.0.2-homelab4@sha256:ec88190be2ce46a8ba16bc03efa0494c84ac6bba8979095b914fce413c93f717
       securityContext:
         allowPrivilegeEscalation: false
         capabilities: {drop: [ALL]}
@@ -140,7 +158,7 @@ dnsConfig:
 image:
   registry: harbor.rcrumana.xyz
   repository: mirror/library/nextcloud
-  tag: "35.0.2-apache"
+  tag: "35.0.3-apache"
   pullSecrets:
     - harbor-pull-creds
 
