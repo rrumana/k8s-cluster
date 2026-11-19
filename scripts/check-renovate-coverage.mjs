@@ -199,7 +199,7 @@ const requiredManualTracks = [
   'nextcloudBase',
   'nextcloudUserOidc',
   'unifiOsServer',
-  'liteLlm',
+  'huly',
   'hypermind',
   'vueTorrent',
   'jellyfinSsoPlugin',

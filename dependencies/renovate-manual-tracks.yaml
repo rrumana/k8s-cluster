@@ -18,13 +18,13 @@ dependencies:
   nextcloudBase:
     deployedArtifact: cluster/apps/productivity/nextcloud/image/Dockerfile
     # renovate: datasource=docker depName=docker.io/library/nextcloud versioning=docker
-    currentVersion: 33.0.0-apache
+    currentVersion: 35.0.2-apache
     action: Rebuild, test, and publish the apps-private Nextcloud image with a new immutable digest.
 
   nextcloudUserOidc:
     deployedArtifact: cluster/apps/productivity/nextcloud/image/Dockerfile
     # renovate: datasource=github-releases depName=nextcloud-releases/user_oidc versioning=loose
-    currentVersion: v8.10.1
+    currentVersion: v8.13.0
     action: Update the release checksum, rebuild, test, and publish the apps-private Nextcloud image.
 
   unifiOsServer:
@@ -32,12 +32,6 @@ dependencies:
     # renovate: datasource=docker depName=ghcr.io/lemker/unifi-os-server versioning=docker
     currentVersion: 1.0.0
     action: Validate upstream image behavior against the known-working local snapshot before changing the deployment.
-
-  liteLlm:
-    deployedArtifact: harbor.rcrumana.xyz/proxy-ghcr/berriai/litellm:v1.81.14-stable.gpt-5.4-patch7
-    # renovate: datasource=github-releases depName=BerriAI/litellm versioning=loose
-    currentVersion: v1.81.14
-    action: Rebase the GPT-5.4 patch, rebuild, and validate compatibility before changing the deployment.
 
   hypermind:
     deployedArtifact: harbor.rcrumana.xyz/mirror/lklynet/hypermind:2026-03-31

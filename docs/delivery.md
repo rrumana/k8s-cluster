@@ -80,18 +80,13 @@ chart when upgrading; changing only `Chart.yaml` leaves templates stale.
 
 The repository-scoped `renovate-bot` uses the Gitea token from Vault
 `kv/apps/automation/renovate:GITEA_TOKEN`; the separate upstream GitHub lookup
-token is not a Gitea credential. Renovate updates are currently paused because
-independent backup protection is missing. The retained configuration describes
-daily discovery and promotion checks every 30 minutes; it does not establish that
-updates are currently authorized. When resumed, Renovate opens reviewable updates
-and does not automerge.
-
-This is the intended update flow after independent backup protection is
-established and updates are deliberately resumed:
+token serves GitHub lookups. Renovate checks for updates daily at 09:15 Pacific
+and opens reviewable pull requests. The promoter checks every 30 minutes.
+An operator reviews upgrades and merges approved changes.
 
 ```mermaid
 flowchart TB
-  discovery["Renovate dependency discovery<br/>Currently paused"] --> proposal["Reviewable update PR in Gitea"]
+  discovery["Daily Renovate dependency discovery"] --> proposal["Reviewable update PR in Gitea"]
   proposal --> review["Operator review<br/>Tests, migrations and manual tracks"]
   proposal --> promoter["Artifact promoter<br/>Verify images, charts and transitive images"]
   promoter -.->|"Publish verified artifacts"| harbor["Harbor"]
