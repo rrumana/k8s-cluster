@@ -102,14 +102,14 @@ nextcloud:
         capabilities: {drop: [ALL]}
   extraInitContainers:
     - name: install-search-provider
-      image: harbor.rcrumana.xyz/apps-private/nextcloud-fulltext-opensearch:2.0.2-homelab5@sha256:a443f133d9b8c57abfc3e08a88b022108558dcc6093fa357a4e55b435f2c1248
+      image: harbor.rcrumana.xyz/apps-private/nextcloud-fulltext-opensearch:2.0.2-homelab6@sha256:847e17119d09a5d9b7c708788f4297a33d6cb8b811ae8266e3c35ef20f232c70
       securityContext:
         allowPrivilegeEscalation: false
         capabilities: {drop: [ALL]}
       volumeMounts:
         - {name: search-provider, mountPath: /install}
     - name: prepare-nextcloud-temp
-      image: harbor.rcrumana.xyz/mirror/library/busybox:1.38
+      image: harbor.rcrumana.xyz/mirror/library/busybox:1.38.0@sha256:f97baa533a26513c453a362be331a43eb60214302f449c16571b23cea141dce4
       imagePullPolicy: IfNotPresent
       command:
         - /bin/sh

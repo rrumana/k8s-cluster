@@ -10,7 +10,7 @@ deploymentAnnotations:
 image:
   registry: harbor.rcrumana.xyz
   repository: apps-private/nextcloud
-  tag: "35.0.3-user_oidc-8.13.0@sha256:c569306054d204ac6289cf4e3bc17642e9c5c5f719360b0adac2ef6c594a6093"
+  tag: "35.0.3-user_oidc-8.13.0-r2@sha256:f6a4c0dd14ede2e0b44d393c6ab76566ef403f8c51d71be51441e42091766b74"
 
 nextcloud:
   extraEnv:
@@ -83,7 +83,7 @@ nextcloud:
       trap 'php -r '\''require "/var/www/html/lib/base.php"; $c=\OCP\Server::get(\OCP\IConfig::class); $v=json_decode(file_get_contents("/tmp/nextcloud-upgrade-appstore.json"), true); if ($v===null) { $c->deleteSystemValue("appstoreurl"); } else { $c->setSystemValue("appstoreurl", $v); } unlink("/tmp/nextcloud-upgrade-appstore.json");'\''' EXIT
       php -r 'require "/var/www/html/lib/base.php"; foreach (["apps.json", "future-apps.json"] as $name) { try { \OCP\Server::get(\OC\Files\AppData\Factory::class)->get("appstore")->getFolder("/")->getFile($name)->delete(); } catch (\OCP\Files\NotFoundException $e) {} }'
       php /var/www/html/occ config:app:delete settings appstore-fetcher-lastFailure
-      for app in fulltextsearch fulltextsearch_elasticsearch files_fulltextsearch calendar calendar_resource_management integration_github richdocuments whiteboard welcome; do
+      for app in fulltextsearch files_fulltextsearch calendar calendar_resource_management integration_github richdocuments whiteboard welcome; do
         # Avoid unrelated, disabled legacy plugins whose final releases do
         # not support this core version (for example the old OCR plugin).
         php /var/www/html/occ app:update "$app"
