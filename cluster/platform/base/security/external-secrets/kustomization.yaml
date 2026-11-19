@@ -9,3 +9,4 @@ resources:
   - iphone-backup-bootstrap.yaml
   - ai-data-ca-store.yaml
   - opensearch-ca-store.yaml
+  - huly-bootstrap.yaml

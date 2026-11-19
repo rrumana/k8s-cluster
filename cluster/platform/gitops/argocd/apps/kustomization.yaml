@@ -69,6 +69,7 @@ resources:
   - unifi-os-server-app.yaml
   - uptime-kuma-app.yaml
   - vaultwarden-app.yaml
+  - huly-app.yaml
   - whiteboard-app.yaml
   - rook-ceph-operator-app.yaml
   - ceph-csi-drivers-app.yaml

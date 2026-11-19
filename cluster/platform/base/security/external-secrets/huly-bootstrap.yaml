@@ -1,0 +1,134 @@
+# These one-shot generators seed durable values into Vault. IfNotExists keeps
+# reconciliation and disaster recovery from rotating established credentials.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: huly-postgresql-password
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+spec:
+  length: 32
+  digits: 10
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+  encoding: hex
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: huly-postgresql-password
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-29"
+spec:
+  refreshInterval: 1h
+  updatePolicy: IfNotExists
+  deletionPolicy: None
+  secretStoreRefs:
+    - name: vault
+      kind: ClusterSecretStore
+  selector:
+    generatorRef:
+      apiVersion: generators.external-secrets.io/v1alpha1
+      kind: Password
+      name: huly-postgresql-password
+  data:
+    - match:
+        secretKey: password
+        remoteRef:
+          remoteKey: apps/productivity/huly-postgresql
+          property: password
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: huly-server-key
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+spec:
+  length: 64
+  digits: 10
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+  encoding: raw
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: huly-server-key
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-29"
+spec:
+  refreshInterval: 1h
+  updatePolicy: IfNotExists
+  deletionPolicy: None
+  secretStoreRefs:
+    - name: vault
+      kind: ClusterSecretStore
+  selector:
+    generatorRef:
+      apiVersion: generators.external-secrets.io/v1alpha1
+      kind: Password
+      name: huly-server-key
+  data:
+    - match:
+        secretKey: password
+        remoteRef:
+          remoteKey: apps/productivity/huly-server-key
+          property: value
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: huly-opensearch-password
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+spec:
+  length: 32
+  digits: 10
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+  encoding: hex
+---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: huly-opensearch-password
+  namespace: security
+  annotations:
+    argocd.argoproj.io/sync-wave: "-29"
+spec:
+  refreshInterval: 1h
+  updatePolicy: IfNotExists
+  deletionPolicy: None
+  template:
+    engineVersion: v2
+    data:
+      # Vault treats a property-less JSON value as one secret map, so the
+      # password and its derived hash are created atomically. This avoids a
+      # usable password ever being paired with a hash from another reconcile.
+      credentials: |-
+        {
+          "password": "{{ .password }}",
+          "passwordHash": "{{ trimPrefix "huly:" (htpasswd "huly" .password "bcrypt") }}"
+        }
+  secretStoreRefs:
+    - name: vault
+      kind: ClusterSecretStore
+  selector:
+    generatorRef:
+      apiVersion: generators.external-secrets.io/v1alpha1
+      kind: Password
+      name: huly-opensearch-password
+  data:
+    - match:
+        secretKey: credentials
+        remoteRef:
+          remoteKey: apps/productivity/huly-opensearch

@@ -41,6 +41,18 @@ spec:
 
   enableSuperuserAccess: true
 
+  managed:
+    roles:
+      - name: huly
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        replication: false
+        passwordSecret:
+          name: huly-postgres-role
+
   monitoring:
     enablePodMonitor: true
 

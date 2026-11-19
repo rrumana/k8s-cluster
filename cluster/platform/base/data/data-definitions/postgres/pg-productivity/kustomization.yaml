@@ -6,3 +6,6 @@ namespace: databases
 resources:
   - cluster.yaml
   - backup.yaml
+  - huly-role-secret.yaml
+  - huly-database.yaml
+  - huly-compatibility.yaml
