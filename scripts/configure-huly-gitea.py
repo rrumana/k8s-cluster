@@ -6,6 +6,7 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
+import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import uuid
@@ -120,6 +121,7 @@ def api(token, path, method="GET", data=None):
 
 
 def hooks(token, config, test):
+    deliveries = {}
     for repo_id, name in REPOS.items():
         path = "/repos/"+name
         if str(api(token, path)["id"]) != repo_id:
@@ -161,8 +163,28 @@ def hooks(token, config, test):
         else:
             hook_id = api(token, path+"/hooks", "POST", desired)["id"]
         if test:
+            previous = sql("pg-platform", "gitea", f"SELECT coalesce(max(id),0) FROM hook_task WHERE hook_id={int(hook_id)};")
+            deliveries[int(hook_id)] = int(previous)
             api(token, path+f"/hooks/{hook_id}/tests", "POST")
         print(f"{name} hook {hook_id} configured", flush=True)
+    if deliveries:
+        deadline = time.monotonic() + 45
+        while deliveries and time.monotonic() < deadline:
+            for hook_id, previous in list(deliveries.items()):
+                result = sql("pg-platform", "gitea", f"""
+                    SELECT is_succeed, response_content::jsonb->>'status' FROM hook_task
+                    WHERE hook_id={hook_id} AND id>{previous} AND event_type='push' AND is_delivered
+                    ORDER BY id DESC LIMIT 1;
+                """)
+                if result == "t|204":
+                    del deliveries[hook_id]
+                elif result:
+                    raise RuntimeError(f"Gitea test delivery failed for hook {hook_id}: {result}")
+            if deliveries:
+                time.sleep(1)
+        if deliveries:
+            raise RuntimeError(f"Timed out waiting for Gitea test deliveries: {list(deliveries)}")
+        print("Gitea confirmed all signed test deliveries returned HTTP 204.")
 
 
 if __name__ == "__main__":
@@ -175,6 +197,8 @@ if __name__ == "__main__":
     # token exists only during reconciliation and never enters the webhook pod.
     run(["kubectl", "-n", "productivity", "exec", "deploy/huly-gitea", "--", "python", "-B", "-c",
          "import sys; sys.path.insert(0, '/app'); import bridge; bridge.Huly().ensure_contact()"])
+    run(["kubectl", "-n", "productivity", "exec", "-i", "deploy/huly-transactor", "--", "node", "-",
+         config["workspace"], BOT_ID], (ROOT / "scripts/huly-gitea-project.cjs").read_text())
     token = os.environ.get("GITEA_HOOK_SETUP_TOKEN")
     temporary = "huly-hook-setup-"+uuid.uuid4().hex
     try:

@@ -141,8 +141,10 @@ scopes delivery to the cluster, nodes, portfolio and Game of Life repositories.
 
 The internal bridge verifies Gitea's signature, persists the PR number on Ceph
 and reads its current state with a restricted read-only bot. Its Huly identity is
-a passwordless ordinary member of `homelab`. Grant that member access in Huly
-if linking a private project. Secrets come from Vault at
+a passwordless ordinary member of `homelab`. Setup grants the bot membership
+in Homelab Platform (`LAB`), Portfolio Website (`PORT`, private) and Reverse
+Game of Life (`GOL`). Add the bot as a member of any additional Huly project
+whose tickets should receive PR comments. Secrets come from Vault at
 `kv/apps/productivity/huly-gitea`. Run
 `python3 scripts/configure-huly-gitea.py --seed-only` before a fresh install,
 then `python3 scripts/configure-huly-gitea.py --test-delivery` after Argo sync
