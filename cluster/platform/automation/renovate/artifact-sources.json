@@ -70,6 +70,10 @@
   ],
   "manualImages": [
     {
+      "destinationRepository": "harbor.rcrumana.xyz/apps-private/nextcloud-fulltext-opensearch",
+      "reason": "Pinned upstream commit and patch must pass attachment, sharing and revocation checks before rebuilding the private image."
+    },
+    {
       "destinationRepository": "harbor.rcrumana.xyz/apps-private/nextcloud",
       "reason": "OIDC-enabled image must be rebuilt and tested before its immutable digest changes."
     },

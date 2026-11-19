@@ -80,7 +80,7 @@ usage. Preserve request headroom for replacement DaemonSet pods on every Eva.
 
 The [descheduler](../cluster/platform/scheduling/descheduler/values.yaml) samples
 only the four Evas and can evict at most two pods per run. Its allowlist is limited
-to reviewed stateless Homepage/portfolio workloads with PDBs, sufficient age and
+to reviewed stateless Homepage, portfolio and Huly frontend workloads with PDBs, sufficient age and
 replicas; PVC workloads are excluded. Do not broaden it to chase equal utilization.
 Before increasing reservations, inspect request packing, actual memory, bursts
 and the remaining hosts' capacity after a failure. Host/control-plane reservation

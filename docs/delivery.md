@@ -76,11 +76,11 @@ on a fresh installation.
 
 Harbor is sourced from `https://helm.goharbor.io`. Replace its complete vendored
 chart when upgrading; changing only `Chart.yaml` leaves templates stale.
+
 ## Renovate and promotion
 
 The repository-scoped `renovate-bot` uses the Gitea token from Vault
-`kv/apps/automation/renovate:GITEA_TOKEN`; the separate upstream GitHub lookup
-token serves GitHub lookups. Renovate checks for updates daily at 09:15 Pacific
+`kv/apps/automation/renovate:GITEA_TOKEN` and a separate token for GitHub release lookups. Renovate checks for updates daily at 09:15 Pacific
 and opens reviewable pull requests. The promoter checks every 30 minutes.
 An operator reviews upgrades and merges approved changes.
 

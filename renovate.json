@@ -89,6 +89,20 @@
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker",
       "autoReplaceStringTemplate": "tag: {{replace '-rootless' '' newValue}}\n  fullOverride: {{{depName}}}:{{newValue}}@{{newDigest}}"
+    },
+    {
+      "customType": "regex",
+      "description": "Track the Nextcloud search provider source commit used for the private build",
+      "managerFilePatterns": [
+        "/^cluster/apps/productivity/nextcloud/search-provider/Dockerfile$/"
+      ],
+      "matchStrings": [
+        "ARG PROVIDER_REVISION=(?<currentDigest>[a-f0-9]{40})"
+      ],
+      "currentValueTemplate": "main",
+      "depNameTemplate": "madbob/fulltextsearch_opensearch",
+      "packageNameTemplate": "https://github.com/madbob/fulltextsearch_opensearch",
+      "datasourceTemplate": "git-refs"
     }
   ],
   "packageRules": [
@@ -159,8 +173,13 @@
     },
     {
       "description": "Keep LiteLLM on upstream numbered release images",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["harbor.rcrumana.xyz/proxy-ghcr/berriai/litellm", "ghcr.io/berriai/litellm"],
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "harbor.rcrumana.xyz/proxy-ghcr/berriai/litellm",
+        "ghcr.io/berriai/litellm"
+      ],
       "allowedVersions": "/^v[0-9]+\\.[0-9]+\\.[0-9]+$/"
     },
     {
@@ -1368,6 +1387,70 @@
         "registry.k8s.io/descheduler/descheduler"
       ],
       "allowedVersions": "/^v?0\\.36\\.\\d+$/"
+    },
+    {
+      "description": "Review the provider patch and refresh its source checksum on upstream changes",
+      "matchDatasources": [
+        "git-refs"
+      ],
+      "matchFileNames": [
+        "cluster/apps/productivity/nextcloud/search-provider/Dockerfile"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Use the chart release to select compatible Harbor component versions",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "docker.io/goharbor/**"
+      ],
+      "matchFileNames": [
+        "cluster/platform/registry/harbor/values.yaml"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Track Huly through its deployable platform release and rebuild its two patched services together",
+      "matchFileNames": [
+        "cluster/apps/productivity/huly/account/Dockerfile",
+        "cluster/apps/productivity/huly/fulltext/Dockerfile"
+      ],
+      "matchPackageNames": [
+        "**/hardcoreeng/account",
+        "**/hardcoreeng/fulltext"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Use Docker Hub tag discovery for Prowlarr with promotion from its canonical LinuxServer registry",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "harbor.rcrumana.xyz/mirror/linuxserver/prowlarr"
+      ],
+      "overridePackageName": "docker.io/linuxserver/prowlarr",
+      "registryUrls": [
+        "https://index.docker.io"
+      ],
+      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+\\.\\d+-ls\\d+$/"
+    },
+    {
+      "description": "Track Immich server, CPU ML and the Spark build input together from its numbered GitHub releases",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchFileNames": [
+        "cluster/apps/media/immich/*deployment.yaml",
+        "scripts/media/spark/Dockerfile.immich"
+      ],
+      "matchPackageNames": [
+        "**/immich-app/immich-machine-learning",
+        "**/immich-app/immich-server"
+      ],
+      "enabled": false
     }
   ]
 }
