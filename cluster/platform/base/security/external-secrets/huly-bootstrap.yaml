@@ -173,5 +173,5 @@ spec:
     - match:
         secretKey: password
         remoteRef:
-          remoteKey: apps/productivity/huly-oidc
+          remoteKey: apps/productivity/huly-oidc-client
           property: password
