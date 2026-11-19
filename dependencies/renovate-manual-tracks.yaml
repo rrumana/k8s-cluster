@@ -4,9 +4,9 @@
 # compatibility work; merging only this file does not deploy anything.
 dependencies:
   cloudnativePg:
-    deployedArtifact: cluster/platform/base/data/data-operators/postgres-operator/cnpg-1.30.1.yaml
+    deployedArtifact: cluster/platform/base/data/data-operators/postgres-operator/cnpg-1.30.2.yaml
     # renovate: datasource=github-releases depName=cloudnative-pg/cloudnative-pg versioning=loose
-    currentVersion: v1.30.1
+    currentVersion: v1.30.2
     action: Replace the complete upstream manifest, CRDs, controller image, and kustomization references together.
 
   snapshotController:
@@ -42,7 +42,7 @@ dependencies:
   vueTorrent:
     deployedArtifact: cluster/apps/media/arr/deployment.yaml
     # renovate: datasource=github-releases depName=VueTorrent/VueTorrent versioning=loose
-    currentVersion: v2.31.0
+    currentVersion: v2.37.0
     action: Update the embedded archive version and SHA-256 checksum together, then validate the qBittorrent web UI.
 
   jellyfinSsoPlugin:
@@ -54,7 +54,7 @@ dependencies:
   harborVendoredChart:
     deployedArtifact: cluster/platform/registry/harbor/vendor/harbor/Chart.yaml
     # renovate: datasource=helm depName=harbor versioning=helm registryUrl=https://helm.goharbor.io
-    currentVersion: 1.18.3
+    currentVersion: 1.19.4
     action: Pull and review the complete chart into the vendor directory; never update only Chart.yaml.
 
   ciliumBootstrapChart:
