@@ -629,7 +629,7 @@ data:
         - Huly:
             icon: mdi-clipboard-list-outline
             href: https://huly.rcrumana.xyz/workbench/homelab
-            description: Homelab issues · projects visible to Gitea PR Links
+            description: Homelab issues
             namespace: productivity
             app: huly-front
             podSelector: app=huly-front
