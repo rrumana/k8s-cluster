@@ -131,7 +131,7 @@ spec:
     - match:
         secretKey: credentials
         remoteRef:
-          remoteKey: apps/productivity/huly-opensearch
+          remoteKey: apps/productivity/huly-search-indexer
 ---
 # These one-shot generators seed durable values into Vault. IfNotExists keeps
 # reconciliation and disaster recovery from rotating established credentials.

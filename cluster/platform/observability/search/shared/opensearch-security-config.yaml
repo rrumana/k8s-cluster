@@ -187,5 +187,5 @@ spec:
         property: passwordHash
     - secretKey: hulyPasswordHash
       remoteRef:
-        key: apps/productivity/huly-opensearch
+        key: apps/productivity/huly-search-indexer
         property: passwordHash
