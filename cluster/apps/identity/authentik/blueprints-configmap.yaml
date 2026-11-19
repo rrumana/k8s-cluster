@@ -1442,6 +1442,41 @@ data:
           order: 0
 
       - model: authentik_providers_proxy.proxyprovider
+        id: huly-provider
+        identifiers:
+          name: Huly
+        attrs:
+          authentication_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-authentication-flow]
+          authorization_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-provider-authorization-implicit-consent]
+          invalidation_flow: !Find
+            - authentik_flows.flow
+            - [slug, default-provider-invalidation-flow]
+          external_host: https://huly.rcrumana.xyz
+          mode: forward_single
+          intercept_header_auth: false
+          access_token_validity: hours=1
+          refresh_token_validity: days=1
+
+      - model: authentik_core.application
+        id: huly-application
+        identifiers:
+          slug: huly
+        attrs:
+          name: Huly
+          provider: !KeyOf huly-provider
+          policy_engine_mode: all
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf huly-application
+          policy: !KeyOf everyday-admin-policy
+          order: 0
+
+      - model: authentik_providers_proxy.proxyprovider
         id: sonarr-provider
         identifiers:
           name: Sonarr
@@ -1957,6 +1992,7 @@ data:
             - !KeyOf homepage-admin-provider
             - !KeyOf qbit-provider
             - !KeyOf radarr-provider
+            - !KeyOf huly-provider
             - !KeyOf sonarr-provider
             - !KeyOf lidarr-provider
             - !KeyOf prowlarr-provider

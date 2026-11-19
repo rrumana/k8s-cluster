@@ -4,9 +4,11 @@ namespace: productivity
 resources:
   - bucket.yaml
   - redpanda.yaml
+  - runtime-secrets.yaml
 
 configMapGenerator:
   - name: huly-redpanda-config
     files:
       - redpanda.yaml=broker-config.yaml
+  - runtime-secrets.yaml
       - .bootstrap.yaml=broker-bootstrap.yaml
