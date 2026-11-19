@@ -23,6 +23,10 @@ nextcloud:
       sys_temp_dir=/tmp
       upload_tmp_dir=/tmp
 
+    # PHP sessions use a separate phpredis connection from Nextcloud file locks.
+    zz-redis-session.ini: |-
+      session.save_path="tcp://${REDIS_HOST}:${REDIS_HOST_PORT}?database=3&auth[]=nextcloud&auth[]=${REDIS_HOST_PASSWORD}"
+
     zz-opcache.ini: |-
       opcache.enable=1
       opcache.enable_cli=1
