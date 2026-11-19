@@ -46,7 +46,12 @@ try {
         $access->setGroups($groups);
         $document->setAccess($access);
         if (!$metadataOnly) {
-            $document->setContent(base64_encode('fixture attachment lookup'), IIndexDocument::ENCODED_BASE64);
+            $content = 'fixture attachment lookup';
+            if ($owner === 'fixture-b') {
+                // Exercise the local parser for a document beyond the binary ingest threshold.
+                $content .= str_repeat(" fixture text.\n", 500000);
+            }
+            $document->setContent(base64_encode($content), IIndexDocument::ENCODED_BASE64);
         }
         $index = new Index($provider->getId(), $owner);
         $index->setStatus($metadataOnly ? IIndex::INDEX_OK : IIndex::INDEX_CONTENT);

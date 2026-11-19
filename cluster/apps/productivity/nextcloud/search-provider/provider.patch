@@ -100,7 +100,7 @@ index 4c081f9..5bc3b46 100644
  		}
  
 diff --git a/lib/Service/IndexService.php b/lib/Service/IndexService.php
-index c523240..8ac8bf3 100644
+index c523240..19bacc0 100644
 --- a/lib/Service/IndexService.php
 +++ b/lib/Service/IndexService.php
 @@ -18,6 +18,9 @@ use OCP\AppFramework\Services\IAppConfig;
@@ -207,7 +207,7 @@ index c523240..8ac8bf3 100644
  	private function generateDeleteQuery(string $providerId): array {
  		return [
  			'index' => $this->configService->getOpenSearchIndex(),
-@@ -285,9 +227,36 @@ class IndexService {
+@@ -285,9 +227,41 @@ class IndexService {
  		];
  	}
  
@@ -238,6 +238,11 @@ index c523240..8ac8bf3 100644
 +			]);
 +			$text = curl_exec($http);
 +			$status = curl_getinfo($http, CURLINFO_RESPONSE_CODE);
++			if ($text !== false && $status === 422) {
++				// Encrypted or unreadable contents still have searchable titles and current ACLs.
++				$this->logger->warning('Nextcloud indexed file metadata after Tika returned HTTP 422');
++				return '';
++			}
 +			if ($text === false || $status < 200 || $status >= 300) {
 +				throw new \RuntimeException('Local attachment extraction failed (HTTP ' . $status . ')');
 +			}
@@ -247,7 +252,7 @@ index c523240..8ac8bf3 100644
  		}
  	}
  
-@@ -300,8 +269,20 @@ class IndexService {
+@@ -300,8 +274,20 @@ class IndexService {
  			]
  		];
  
@@ -270,14 +275,14 @@ index c523240..8ac8bf3 100644
  	}
  
  	private function indexDocumentUpdate(Client $client, IIndexDocument $document): array {
-@@ -313,11 +294,11 @@ class IndexService {
+@@ -313,11 +299,11 @@ class IndexService {
  			],
  		];
  
 -		$this->onIndexingDocument($document, $index);
 -
 +		// A metadata refresh has no new content. Preserve the indexed attachment.
-+		unset($index['index']['body']['doc']['content']);
++		unset($index['index']['body']['doc']['content'], $index['index']['body']['doc']['hash']);
  		try {
  			return $client->update($index['index']);
 -		} catch (Exception $e) {
@@ -285,7 +290,7 @@ index c523240..8ac8bf3 100644
  			return $this->indexDocumentNew($client, $document);
  		}
  	}
-@@ -332,7 +313,7 @@ class IndexService {
+@@ -332,7 +318,7 @@ class IndexService {
  
  		try {
  			$client->delete($index['index']);

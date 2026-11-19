@@ -90,7 +90,7 @@ nextcloud:
       env:
         - {name: JAVA_TOOL_OPTIONS, value: "-Xms32m -Xmx640m"}
       resources:
-        requests: {cpu: 50m, memory: 256Mi}
+        requests: {cpu: 50m, memory: 512Mi}
         limits: {cpu: "2", memory: 1536Mi}
       securityContext:
         runAsNonRoot: true
@@ -100,7 +100,7 @@ nextcloud:
         capabilities: {drop: [ALL]}
   extraInitContainers:
     - name: install-search-provider
-      image: harbor.rcrumana.xyz/apps-private/nextcloud-fulltext-opensearch:2.0.2-homelab4@sha256:ec88190be2ce46a8ba16bc03efa0494c84ac6bba8979095b914fce413c93f717
+      image: harbor.rcrumana.xyz/apps-private/nextcloud-fulltext-opensearch:2.0.2-homelab5@sha256:a443f133d9b8c57abfc3e08a88b022108558dcc6093fa357a4e55b435f2c1248
       securityContext:
         allowPrivilegeEscalation: false
         capabilities: {drop: [ALL]}

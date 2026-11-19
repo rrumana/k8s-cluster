@@ -47,6 +47,17 @@ spec:
           port: 26379
     - from:
         - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: media}
+          podSelector:
+            matchLabels: {app: immich, component: server}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: productivity}
+          podSelector:
+            matchLabels: {app.kubernetes.io/instance: nextcloud, app.kubernetes.io/component: app}
+      ports:
+        - {protocol: TCP, port: 6379}
+    - from:
+        - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: monitoring
       ports:
@@ -87,3 +98,19 @@ spec:
           port: 6379
         - protocol: TCP
           port: 26379
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: valkey-primary-labels
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/instance: valkey-ai
+      app.kubernetes.io/component: node
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports:
+            - {port: "443", protocol: TCP}
+            - {port: "6443", protocol: TCP}

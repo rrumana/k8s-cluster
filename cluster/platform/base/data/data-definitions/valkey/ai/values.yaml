@@ -26,6 +26,7 @@ auth:
   usePasswordFileFromSecret: true
 
 commonConfiguration: |-
+  include /opt/bitnami/valkey/app-users/users.conf
   appendonly yes
   appendfsync everysec
   aof-use-rdb-preamble yes
@@ -43,7 +44,14 @@ replica:
   updateStrategy:
     type: RollingUpdate
   replicaCount: 3
-  automountServiceAccountToken: false
+  automountServiceAccountToken: true
+  extraVolumes:
+    - name: app-users
+      secret: {secretName: valkey-shared-users}
+  extraVolumeMounts:
+    - name: app-users
+      mountPath: /opt/bitnami/valkey/app-users
+      readOnly: true
   nodeSelector:
     homelab.rcrumana.xyz/node-plane: storage
   affinity:
@@ -88,6 +96,8 @@ replica:
 
 sentinel:
   enabled: true
+  service:
+    createPrimary: true
   primarySet: ai
   quorum: 2
   downAfterMilliseconds: 15000
@@ -124,6 +134,18 @@ sentinel:
 
 networkPolicy:
   enabled: false
+
+rbac:
+  create: true
+
+kubectl:
+  image:
+    repository: bitnami/kubectl
+    tag: latest
+    digest: sha256:8919c149c2e3d6860e0143c117900e64d71395172aaef0e01e604bb98c8e7ce0
+  resources:
+    requests: {cpu: 5m, memory: 16Mi}
+    limits: {cpu: 100m, memory: 96Mi}
 
 serviceAccount:
   create: true
