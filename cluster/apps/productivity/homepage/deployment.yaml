@@ -18,7 +18,7 @@ spec:
   template:
     metadata:
       annotations:
-        homepage.rcrumana.xyz/config-revision: "2026-11-12-remove-vault-card"
+        homepage.rcrumana.xyz/config-revision: "2026-11-19-huly-issue-summary"
         linkerd.io/inject: enabled
       labels:
         app: homepage

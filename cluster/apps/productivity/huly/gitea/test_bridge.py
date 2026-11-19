@@ -1,7 +1,7 @@
 import json
 import sqlite3
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import threading
@@ -9,6 +9,23 @@ import hashlib
 import hmac
 
 import bridge
+
+
+class IssueSummaryTests(unittest.TestCase):
+    def test_shared_status_labels_empty_states_and_unknown_status(self):
+        client = Mock()
+        statuses = [{"_id": str(i), "name": name} for i, name in enumerate(["Todo", "Todo", "Done"])]
+        issues = [{"status": status} for status in ["0", "1", "removed"]]
+        client.call.side_effect = [{"value": rows, "total": len(rows)} for rows in (statuses, issues)]
+        rows = bridge.issue_summary(client)["rows"]
+        self.assertEqual({row["label"]: row["count"] for row in rows},
+                         {"Total issues": 3, "Todo": 2, "Done": 0, "Unknown status": 1})
+
+    def test_partial_results_are_unavailable(self):
+        client = Mock()
+        client.call.return_value = {"value": [], "total": 1}
+        with self.assertRaises(ValueError):
+            bridge.issue_summary(client)
 
 
 class MemoryHuly(bridge.Huly):
