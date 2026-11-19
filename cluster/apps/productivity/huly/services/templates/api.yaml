@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: huly-api-discovery
+data:
+  api-discovery.cjs: |
+{{ .Files.Get "files/api-discovery.cjs" | indent 4 }}
+{{- $routes := list
+  (dict "name" "discovery" "app" "front" "port" 8081 "exact" true "paths" (list "/config.json" "/accounts"))
+  (dict "name" "files" "app" "front" "port" 8080 "paths" (list "/files"))
+  (dict "name" "markup" "app" "collaborator" "port" 3078 "paths" (list "/rpc"))
+  (dict "name" "transactor" "app" "transactor" "port" 3333 "paths" (list "/api/v1/account" "/api/v1/load-model" "/api/v1/find-all" "/api/v1/search-fulltext" "/api/v1/tx" "/api/v1/request" "/api/v1/ensure-person")) }}
+{{- range $routes }}
+---
+# Distinct Service names keep private HAProxy backends independent of browser
+# forward-auth and path rewrites on the public hostname.
+apiVersion: v1
+kind: Service
+metadata:
+  name: huly-api-{{ .name }}
+spec:
+  selector: {app: huly-{{ .app }}}
+  ports:
+    - {name: http, port: {{ .port }}, targetPort: {{ .port }}}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: huly-api
+  labels:
+    security.rcrumana.xyz/exposure: private
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    haproxy-ingress.github.io/ssl-redirect: "true"
+    haproxy-ingress.github.io/allowlist-source-range: "192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,100.64.0.0/10"
+    haproxy-ingress.github.io/config-backend-early: |
+      http-request deny deny_status 401 unless { path -m str /config.json } or { req.hdr(authorization) -m beg -i "Bearer " }
+spec:
+  ingressClassName: haproxy-restricted
+  tls:
+    - hosts: [{{ .Values.apiHost }}]
+      secretName: huly-api-rcrumana-xyz-tls
+  rules:
+    - host: {{ .Values.apiHost }}
+      http:
+        paths:
+          {{- range $route := $routes }}
+          {{- range $route.paths }}
+          - path: {{ . }}
+            pathType: {{ if $route.exact }}Exact{{ else }}Prefix{{ end }}
+            backend:
+              service:
+                name: huly-api-{{ $route.name }}
+                port: {number: {{ $route.port }}}
+          {{- end }}
+          {{- end }}

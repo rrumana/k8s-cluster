@@ -10,6 +10,10 @@ spec:
     matchLabels: {app: huly-{{ $name }}}
   template:
     metadata:
+      {{- if eq $name "front" }}
+      annotations:
+        checksum/api-discovery: {{ $.Files.Get "files/api-discovery.cjs" | sha256sum }}
+      {{- end }}
       labels:
         app: huly-{{ $name }}
         app.kubernetes.io/part-of: huly
@@ -110,6 +114,32 @@ spec:
         - name: search-ca
           secret: {secretName: huly-search-ca}
           {{- end }}
+      {{- if eq $name "front" }}
+        - name: api-discovery
+          image: {{ printf "%s/front:%s@%s" $.Values.registry $.Values.version $component.digest }}
+          command: [node, /discovery/api-discovery.cjs]
+          env:
+            - {name: API_HOST, value: {{ $.Values.apiHost | quote }}}
+          ports:
+            - {name: discovery, containerPort: 8081}
+          readinessProbe:
+            tcpSocket: {port: discovery}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 5m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          volumeMounts:
+            - {name: api-discovery, mountPath: /discovery, readOnly: true}
+      volumes:
+        - name: api-discovery
+          configMap: {name: huly-api-discovery}
+      {{- end }}
 {{- if $component.port }}
 ---
 apiVersion: v1
