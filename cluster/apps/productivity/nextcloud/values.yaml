@@ -54,8 +54,10 @@ nextcloud:
         'memcache.locking' => '\OC\Memcache\Redis',
         'filelocking.enabled' => true,
         'redis' => array (
-          'host' => getenv('REDIS_HOST') ?: 'valkey-cache-primary.databases.svc.cluster.local',
+          'host' => getenv('REDIS_HOST') ?: 'valkey-ai-primary.databases.svc.cluster.local',
           'port' => (int) (getenv('REDIS_HOST_PORT') ?: 6379),
+          'user' => 'nextcloud',
+          'dbindex' => 3,
           'password' => getenv('REDIS_HOST_PASSWORD') ?: '',
         ),
         'tempdirectory' => '/tmp/nextcloud-temp',
@@ -134,7 +136,7 @@ phpClientHttpsFix:
   enabled: true
   protocol: https
 
-replicaCount: 1
+replicaCount: 0
 
 deploymentAnnotations:
   argocd.argoproj.io/sync-wave: "-30"
@@ -237,7 +239,7 @@ redis:
 
 externalRedis:
   enabled: true
-  host: valkey-cache-primary.databases.svc.cluster.local
+  host: valkey-ai-primary.databases.svc.cluster.local
   port: "6379"
   existingSecret:
     enabled: true
