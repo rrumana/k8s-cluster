@@ -24,7 +24,7 @@ spec:
         - {key: homelab.rcrumana.xyz/storage, operator: Equal, value: "true", effect: NoSchedule}
       containers:
         - name: provision
-          image: harbor.rcrumana.xyz/proxy-dockerhub/curlimages/curl:8.21.0
+          image: harbor.rcrumana.xyz/proxy-dockerhub/curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
           args:
             - --fail-with-body
             - --silent

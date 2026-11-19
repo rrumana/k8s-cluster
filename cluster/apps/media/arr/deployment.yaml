@@ -135,7 +135,7 @@ spec:
             - { name: temp,        mountPath: /temp, subPath: Torrent/.incomplete }
             - { name: jellyseerr-config, mountPath: /seerr-config }
         - name: configure-seerr-identity
-          image: harbor.rcrumana.xyz/proxy-ghcr/seerr-team/seerr:v3.5.1@sha256:d8fab675b55ad293ded98fd71efcfd46054cbad9746534ae1cc4794a88c0b3be
+          image: harbor.rcrumana.xyz/proxy-ghcr/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
           imagePullPolicy: IfNotPresent
           securityContext:
             runAsNonRoot: true
@@ -173,7 +173,7 @@ spec:
           # Seerr 3.5.1 has no Quick Connect-only UI mode: disabling media
           # server login rejects password authentication but leaves the form
           # visible. Patch and cache-bust the pinned client assets separately.
-          image: harbor.rcrumana.xyz/proxy-ghcr/seerr-team/seerr:v3.5.1@sha256:d8fab675b55ad293ded98fd71efcfd46054cbad9746534ae1cc4794a88c0b3be
+          image: harbor.rcrumana.xyz/proxy-ghcr/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
           imagePullPolicy: IfNotPresent
           securityContext:
             runAsNonRoot: false
@@ -316,7 +316,7 @@ spec:
             limits:   { cpu: "1", memory: "1Gi" }
 
         - name: pf-sync
-          image: harbor.rcrumana.xyz/proxy-dockerhub/curlimages/curl:8.21.0
+          image: harbor.rcrumana.xyz/proxy-dockerhub/curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
           imagePullPolicy: IfNotPresent
           command: ["/bin/sh","-c","/scripts/pf-sync.sh"]
           # Gluetun retains its previous result during periodic checks and
@@ -455,7 +455,7 @@ spec:
             limits:   { cpu: "2", memory: "2Gi" }
 
         - name: jellyseerr
-          image: harbor.rcrumana.xyz/proxy-ghcr/seerr-team/seerr:v3.5.1@sha256:d8fab675b55ad293ded98fd71efcfd46054cbad9746534ae1cc4794a88c0b3be
+          image: harbor.rcrumana.xyz/proxy-ghcr/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
           env:
             - { name: TZ,   value: "America/Los_Angeles" }
             - { name: DB_TYPE, value: "postgres" }
