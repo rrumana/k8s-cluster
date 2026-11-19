@@ -17,9 +17,7 @@ image:
 
 auth:
   enabled: true
-  # OpenWebUI's Sentinel client cannot pass separate Sentinel credentials.
-  # Sentinel is private behind NetworkPolicy; Valkey data traffic is authenticated.
-  sentinel: false
+  sentinel: true
   existingSecret: valkey-ai-auth
   existingSecretPasswordKey: password
   usePasswordFiles: true

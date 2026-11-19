@@ -244,8 +244,7 @@ belong outside Git; remove disposable media after qualification.
 ## Immich photo processing
 
 [Immich's configuration](../cluster/apps/media/immich/configmap.yaml) declares
-its PostgreSQL, Valkey and ML endpoints. It uses the **queue** Valkey store;
-the separate `valkey-cache` deployment is not an Immich dependency here. Photo
+its PostgreSQL, Valkey and ML endpoints. Its job queues use DB 2 on the shared Valkey primary. Photo
 storage and the ML model cache are separate RBD claims, distinct from the ARR
 CephFS movie/music library. Solid arrows are requests; thick arrows are volume
 I/O. The ML worker receives prediction inputs over its service, not a direct
@@ -256,7 +255,7 @@ flowchart LR
     Client["Phone / browser"] -->|"HTTPS upload and API"| Edge["HAProxy / immich service"]
     Edge --> Server["Immich server / Eva pool"]
     Server -->|"SQL :5432"| PG["pg-media-rw / PostgreSQL + VectorChord"]
-    Server -->|"Redis protocol :6379"| Queue["valkey-queue-primary / job state"]
+    Server -->|"Redis protocol :6379"| Queue["valkey-ai-primary / DB 2 job state"]
     Server -->|"prediction HTTP :3003"| ML["Immich ML / Eva pool / CPU"]
     Server ==>|"/usr/src/app/upload"| Photos[("immich-photos-critical / photo-library PVC")]
     ML ==>|"/cache"| Models[("immich-ml-cache-critical / model-cache PVC")]

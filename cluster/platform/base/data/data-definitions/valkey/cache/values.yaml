@@ -10,7 +10,7 @@ fullnameOverride: valkey-cache
 image:
   repository: bitnami/valkey
   tag: latest
-  digest: sha256:3b340a0ca883e7305756cd0ed29fc4a52099343920e022a459a4a0e0cf975ce0
+  digest: sha256:b3aab5a205bc332520ff7ae168c392d98c85f75840e409598dd814443f3cd27d
 
 architecture: replication
 
@@ -36,7 +36,9 @@ pdb:
   create: true
   maxUnavailable: 1
 
+# The shared primary now serves application traffic. Keep the old storage for recovery.
 primary:
+  replicaCount: 0
   nodeSelector:
     homelab.rcrumana.xyz/node-plane: storage
   affinity:
@@ -66,7 +68,7 @@ replica:
             matchLabels:
               app.kubernetes.io/instance: valkey-cache
           topologyKey: kubernetes.io/hostname
-  replicaCount: 2
+  replicaCount: 0
   persistence:
     enabled: false
   resources:
@@ -78,10 +80,10 @@ replica:
       memory: 1Gi
 
 metrics:
-  enabled: true
+  enabled: false
   image:
     repository: bitnami/redis-exporter
     tag: latest
-    digest: sha256:ebc136d23ca030b6456e2daf6eb59fd864fa74bef688befafaa45168e20d23ed
+    digest: sha256:70cad8db3567ac1a1ce877394817a77b0e63ee7b2145bcf6ee9474afbf74f7fd
   serviceMonitor:
     enabled: true
