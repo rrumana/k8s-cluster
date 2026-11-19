@@ -71,7 +71,7 @@ livenessProbe:
 resources:
   requests:
     cpu: 100m
-    memory: 1Gi
+    memory: 640Mi
   limits:
     cpu: "4"
     memory: 8Gi

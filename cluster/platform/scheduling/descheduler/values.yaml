@@ -53,7 +53,7 @@ deschedulerPolicy:
               matchExpressions:
                 - key: app
                   operator: In
-                  values: [homepage, homepage-client, portfolio]
+                  values: [homepage, homepage-client, portfolio, huly-front]
         - name: RemoveDuplicates
         - name: LowNodeUtilization
           args:

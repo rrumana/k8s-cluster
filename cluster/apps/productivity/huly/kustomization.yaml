@@ -4,6 +4,7 @@ namespace: productivity
 resources:
   - gitea/resources.yaml
   - bucket.yaml
+  - front-pdb.yaml
   - redpanda.yaml
   - runtime-secrets.yaml
 
