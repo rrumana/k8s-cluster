@@ -65,7 +65,7 @@ deschedulerPolicy:
               pods: 100
             targetThresholds:
               cpu: 100
-              memory: 55
+              memory: 45
               pods: 100
             evictionLimits:
               node: 1
