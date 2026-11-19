@@ -637,12 +637,11 @@ data:
               type: customapi
               url: http://huly-gitea.productivity.svc.cluster.local:8081/issue-summary
               refreshInterval: 30000
-              display: dynamic-list
               mappings:
-                items: rows
-                name: label
-                label: count
-                format: number
+                - {field: counts.backlog, label: Backlog, format: number}
+                - {field: counts.todo, label: Todo, format: number}
+                - {field: counts.inProgress, label: In Progress, format: number}
+                - {field: counts.done, label: Done, format: number}
     - Nodes:
         - eva-1:
             id: node-eva-1

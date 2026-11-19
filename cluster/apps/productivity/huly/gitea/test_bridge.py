@@ -14,12 +14,17 @@ import bridge
 class IssueSummaryTests(unittest.TestCase):
     def test_shared_status_labels_empty_states_and_unknown_status(self):
         client = Mock()
-        statuses = [{"_id": str(i), "name": name} for i, name in enumerate(["Todo", "Todo", "Done"])]
-        issues = [{"status": status} for status in ["0", "1", "removed"]]
+        statuses = [{"_id": str(i), "name": name, "category": "task:statusCategory:" + category}
+                    for i, (name, category) in enumerate([("Todo", "ToDo"), ("Todo", "ToDo"),
+                                                          ("Done", "Won"), ("Review", "Active"),
+                                                          ("Canceled", "Lost")])]
+        issues = [{"status": status} for status in ["0", "1", "3", "4", "removed"]]
         client.call.side_effect = [{"value": rows, "total": len(rows)} for rows in (statuses, issues)]
-        rows = bridge.issue_summary(client)["rows"]
+        summary = bridge.issue_summary(client)
+        self.assertEqual(summary["counts"], {"backlog": 0, "todo": 2, "inProgress": 1, "done": 0})
+        rows = summary["rows"]
         self.assertEqual({row["label"]: row["count"] for row in rows},
-                         {"Total issues": 3, "Todo": 2, "Done": 0, "Unknown status": 1})
+                         {"Total issues": 5, "Todo": 2, "Done": 0, "Review": 1, "Canceled": 1, "Unknown status": 1})
 
     def test_partial_results_are_unavailable(self):
         client = Mock()

@@ -18,7 +18,7 @@ spec:
   template:
     metadata:
       annotations:
-        homepage.rcrumana.xyz/config-revision: "2026-11-19-huly-issue-summary"
+        homepage.rcrumana.xyz/config-revision: "2026-11-19-huly-status-blocks"
         linkerd.io/inject: enabled
       labels:
         app: homepage
