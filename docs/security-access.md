@@ -47,6 +47,7 @@ verify exposure from an actual external connection.
 | `dash`, `qbit`, `radarr`, `sonarr`, `lidarr`, `prowlarr` | Public route; the existing everyday `admin` identity, pinned by UUID |
 | Uptime Kuma and Hypermind | Active authenticated human users; Kuma intentionally shares its administrator interface |
 | OpenWebUI | `app-openwebui` for users; `platform-admins` for administration |
+| Huly | Direct HTTPS. The everyday admin and opt-in `app-huly` members can sign in through Authentik. Each workspace manages its own invitations and roles. |
 | Agent administration | Owner-only Authentik gate; see [AI](ai.md) |
 | Argo CD, Grafana, Harbor and Ceph Dashboard | Owner-only Authentik application admission; native OIDC/Dex or SAML login |
 | Vaultwarden | Independent invitation, master password and native MFA; SSO disabled |
