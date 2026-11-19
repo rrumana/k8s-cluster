@@ -101,7 +101,7 @@ root, run the fixture against the deployed provider and the console suite.
 
 ```sh
 kubectl -n productivity exec -i deploy/nextcloud -c nextcloud -- \
-  su -s /bin/sh www-data -c 'php -f /dev/stdin' \
+  php -f /dev/stdin \
   < cluster/apps/productivity/nextcloud/search-provider/check-access.php
 kubectl -n productivity exec deploy/nextcloud -c nextcloud -- php occ fulltextsearch:test
 ```
