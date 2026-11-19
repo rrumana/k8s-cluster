@@ -32,7 +32,7 @@ spec:
           effect: NoSchedule
       containers:
         - name: rook-ceph-tools
-          image: quay.io/ceph/ceph:v20.2.5
+          image: quay.io/ceph/ceph:v21.2.0
           command:
             - /bin/bash
             - -c
