@@ -173,6 +173,8 @@ if __name__ == "__main__":
         sys.exit(0)
     # A caller-provided owner token is also supported. The in-cluster bootstrap
     # token exists only during reconciliation and never enters the webhook pod.
+    run(["kubectl", "-n", "productivity", "exec", "deploy/huly-gitea", "--", "python", "-B", "-c",
+         "import sys; sys.path.insert(0, '/app'); import bridge; bridge.Huly().ensure_contact()"])
     token = os.environ.get("GITEA_HOOK_SETUP_TOKEN")
     temporary = "huly-hook-setup-"+uuid.uuid4().hex
     try:

@@ -91,7 +91,8 @@ class Huly:
         account = self.call("account")
         if account["uuid"] != secret("bot-id") or account["role"] != "USER":
             raise ValueError("unexpected Huly identity or role")
-        self.author = account["socialIds"][0]
+        self.account = account
+        self.author = account["primarySocialId"]
 
     def call(self, method, query="", data=None):
         return request(f"{TRANSACTOR}/{method}/{self.workspace}{query}", self.auth, data)
@@ -106,6 +107,38 @@ class Huly:
         # The REST endpoint can elide fields already present in its query.
         return {**query, "_class": cls, **docs[0]} if docs else None
 
+    def transaction(self, cls, object_id, object_class, space, **fields):
+        tx = {"_id": uuid.uuid4().hex, "_class": "core:class:"+cls, "space": "core:space:Tx",
+              "objectId": object_id, "objectClass": object_class, "objectSpace": space,
+              "modifiedBy": self.author, "modifiedOn": time.time_ns() // 1_000_000, **fields}
+        if cls == "TxCreateDoc":
+            tx["createdBy"] = self.author
+        self.call("tx", data=tx)
+
+    def ensure_contact(self):
+        # A headless member never runs Huly Workbench's ensureEmployee on login.
+        person = "contact:class:Person"
+        space = "contact:space:Contacts"
+        social = next(s for s in self.account["fullSocialIds"] if s["_id"] == self.author)
+        who = self.account["uuid"]
+        contact = self.find(person, {"personUuid": who})
+        if contact:
+            cid = contact["_id"]
+        else:
+            cid = uuid.uuid5(uuid.NAMESPACE_URL, f"huly:{self.workspace}/contact/{who}").hex
+            self.transaction("TxCreateDoc", cid, person, space,
+                             attributes={"personUuid": who, "name": "PR Links,Gitea", "city": "", "avatarType": "color"})
+        identity = self.find("contact:class:SocialIdentity", {"_id": self.author})
+        if not identity:
+            attrs = {k: social[k] for k in ("type", "value", "key", "verifiedOn", "isDeleted")}
+            self.transaction("TxCreateDoc", self.author, "contact:class:SocialIdentity", space,
+                             attachedTo=cid, attachedToClass=person, collection="socialIds", attributes=attrs)
+        elif identity["attachedTo"] != cid:
+            raise ValueError("unexpected contact for bot social identity")
+        if not self.find("contact:mixin:Employee", {"_id": cid}):
+            self.transaction("TxMixin", cid, person, space, mixin="contact:mixin:Employee",
+                             attributes={"active": True, "role": "USER"})
+
     def comment(self, issue, repo, number, message, referenced):
         cid = uuid.uuid5(uuid.NAMESPACE_URL, f"{BASE}/repo/{repo}/pull/{number}/issue/{issue['_id']}").hex
         old = self.find(COMMENT, {"_id": cid})
@@ -113,16 +146,12 @@ class Huly:
             raise ValueError("unexpected comment owner or parent")
         if (old and old["message"] == message) or (not old and not referenced):
             return
-        tx = {"_id": uuid.uuid4().hex, "space": "core:space:Tx", "objectId": cid,
-              "objectClass": COMMENT, "objectSpace": issue["space"], "collection": "comments",
-              "attachedTo": issue["_id"], "attachedToClass": issue["_class"],
-              "modifiedBy": self.author, "modifiedOn": time.time_ns() // 1_000_000}
+        parent = {"collection": "comments", "attachedTo": issue["_id"], "attachedToClass": issue["_class"]}
         if old:
-            tx.update(_class="core:class:TxUpdateDoc", operations={"message": message})
+            self.transaction("TxUpdateDoc", cid, COMMENT, issue["space"], **parent, operations={"message": message})
         else:
-            tx.update(_class="core:class:TxCreateDoc", createdBy=self.author,
-                      attributes={"message": message, "attachments": 0})
-        self.call("tx", data=tx)
+            self.transaction("TxCreateDoc", cid, COMMENT, issue["space"], **parent,
+                             attributes={"message": message, "attachments": 0})
         saved = self.find(COMMENT, {"_id": cid})
         if not saved or saved.get("message") != message:
             raise ValueError("comment was not persisted")
