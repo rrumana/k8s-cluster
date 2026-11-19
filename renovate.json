@@ -103,6 +103,18 @@
       "depNameTemplate": "madbob/fulltextsearch_opensearch",
       "packageNameTemplate": "https://github.com/madbob/fulltextsearch_opensearch",
       "datasourceTemplate": "git-refs"
+    },
+    {
+      "customType": "regex",
+      "description": "Track the image digests used by the Valkey Helm releases behind the global Harbor mirror",
+      "managerFilePatterns": [
+        "/^cluster/platform/base/data/data-definitions/valkey/[^/]+/values\\.yaml$/"
+      ],
+      "matchStrings": [
+        "repository:\\s+(?<depName>bitnami/[-a-z0-9]+)\\s+tag:\\s+(?<currentValue>latest)\\s+digest:\\s+(?<currentDigest>sha256:[0-9a-f]{64})"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
     }
   ],
   "packageRules": [

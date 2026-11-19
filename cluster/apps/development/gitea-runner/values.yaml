@@ -75,7 +75,7 @@ statefulset:
         fetch_interval_max: 5s
         action_shallow_clone: true
         labels:
-          - "ubuntu-latest:docker://harbor.rcrumana.xyz/mirror/gitea/runner-images:ubuntu-latest@sha256:26ae250a43998ac3cd9b9ced06ec8d0e9cbeba234170149461435a07b79e52bf"
+          - "ubuntu-latest:docker://harbor.rcrumana.xyz/mirror/gitea/runner-images:ubuntu-latest@sha256:5b2160caf22a66bdd70da35cc92d0a44dfa84a43c7eecb88843feb3cf7b170f1"
       cache:
         enabled: true
         dir: /data/cache

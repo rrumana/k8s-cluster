@@ -65,12 +65,12 @@ helm push "${work_dir}/actions-${ACTIONS_CHART_VERSION}.tgz" "$HARBOR_CHARTS_REP
 source_images=(
   "docker.gitea.com/gitea:28.3.0-rootless@sha256:40c5a68a0463c0940e1ae32626c8300dd0572f3558e390073ad8379ca67c0e1d"
   "docker.gitea.com/runner:2.0.1@sha256:3acd61cdcfe5dc05dda0a66029af457ac2ff803b8ae95ab13701f22b1136903e"
-  "docker.gitea.com/runner-images:ubuntu-latest@sha256:26ae250a43998ac3cd9b9ced06ec8d0e9cbeba234170149461435a07b79e52bf"
+  "docker.gitea.com/runner-images:ubuntu-latest@sha256:5b2160caf22a66bdd70da35cc92d0a44dfa84a43c7eecb88843feb3cf7b170f1"
   "docker.io/library/docker:29.5.2-dind-rootless@sha256:dc9035ef22486e1acddcc01602d5b6302dfd73b1c353df7f724bd0537ad0df63"
   "docker.io/library/busybox:1.38.0@sha256:f97baa533a26513c453a362be331a43eb60214302f449c16571b23cea141dce4"
-  "docker.io/bitnami/valkey:latest@sha256:8ec3a39c0d650d76164688d6b0463e1760d4c0a7f09473587828c49b928a06a6"
-  "docker.io/bitnami/valkey-sentinel:latest@sha256:e28132b5d4e6507c40afe6b0b6ec43bdf64870e0bb51a5ab938ef3757518c4cf"
-  "docker.io/bitnami/redis-exporter:latest@sha256:5b10891636c5c53f475e8989130e5128a9d46aebf528bdea6e43b9409d538041"
+  "docker.io/bitnami/valkey:latest@sha256:b3aab5a205bc332520ff7ae168c392d98c85f75840e409598dd814443f3cd27d"
+  "docker.io/bitnami/valkey-sentinel:latest@sha256:86801058575132d33030de7bb5207344676344562b5254b547dcd8c64619b172"
+  "docker.io/bitnami/redis-exporter:latest@sha256:70cad8db3567ac1a1ce877394817a77b0e63ee7b2145bcf6ee9474afbf74f7fd"
 )
 
 destination_images=(
