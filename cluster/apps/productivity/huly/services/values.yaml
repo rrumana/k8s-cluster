@@ -1,0 +1,98 @@
+# Keep the service family on one model version. The fulltext image is derived
+# from the matching upstream release and uses the native OpenSearch client.
+registry: harbor.rcrumana.xyz/proxy-dockerhub/hardcoreeng
+host: huly.rcrumana.xyz
+version: v0.7.426
+components:
+  front:
+    digest: sha256:96d5270cb1f46cbe2d67a9cee79a83f184bbf5b6daf02ee8e2cbbb2522ce759f
+    port: 8080
+    replicas: 2
+    memory: 192Mi
+    limit: 768Mi
+    storage: true
+    secrets: {SERVER_SECRET: SERVER_SECRET}
+    env:
+      SERVER_PORT: "8080"
+      TITLE: Huly
+      DEFAULT_LANGUAGE: en
+      UPLOAD_URL: /files
+      LAST_NAME_FIRST: "false"
+      DESKTOP_UPDATES_CHANNEL: 0.7.426
+      DISABLED_FEATURES: auto-translate,mailboxes
+      ACCOUNTS_URL_INTERNAL: http://huly-account:3000
+      ACCOUNTS_URL: https://huly.rcrumana.xyz/_accounts
+      STATS_URL: https://huly.rcrumana.xyz/_stats
+      REKONI_URL: https://huly.rcrumana.xyz/_rekoni
+      COLLABORATOR_URL: wss://huly.rcrumana.xyz/_collaborator
+  account:
+    digest: sha256:a77b42617b7c88e886458966c0001952c22f882feb44f78e9f6f8d89d7e73c1c
+    port: 3000
+    memory: 256Mi
+    limit: 1Gi
+    kafka: true
+    storage: true
+    secrets: {SERVER_SECRET: SERVER_SECRET, DB_URL: DB_URL}
+    env:
+      ACCOUNT_PORT: "3000"
+      SERVER_PORT: "3000"
+      MODEL_ENABLED: "*"
+      ACCOUNTS_URL: https://huly.rcrumana.xyz/_accounts
+      FRONT_URL: https://huly.rcrumana.xyz
+      TRANSACTOR_URL: ws://huly-transactor:3333;wss://huly.rcrumana.xyz/_transactor
+  transactor:
+    digest: sha256:4bbf156ff7ba06c665930d40bb577f6b549d1f9eeaa7270de5d98ac7fdd7465c
+    port: 3333
+    memory: 384Mi
+    limit: 2Gi
+    kafka: true
+    storage: true
+    secrets: {SERVER_SECRET: SERVER_SECRET, DB_URL: DB_URL}
+    env:
+      SERVER_PORT: "3333"
+      FRONT_URL: https://huly.rcrumana.xyz
+      FULLTEXT_URL: http://huly-fulltext:4700
+  workspace:
+    digest: sha256:9a95e4fc7616fb427111400191a9cff42e5e8e56c893c61bfa15055b1bfadb53
+    memory: 256Mi
+    limit: 2Gi
+    kafka: true
+    storage: true
+    secrets: {SERVER_SECRET: SERVER_SECRET, DB_URL: DB_URL, ACCOUNTS_DB_URL: DB_URL}
+    env:
+      MODEL_ENABLED: "*"
+      TRANSACTOR_URL: ws://huly-transactor:3333;wss://huly.rcrumana.xyz/_transactor
+  collaborator:
+    digest: sha256:2747295c2cf5de05d6ea8ec90173891f28ede3064d45354a8069ebfe769f279f
+    port: 3078
+    memory: 192Mi
+    limit: 1Gi
+    storage: true
+    secrets: {SECRET: SERVER_SECRET}
+    env: {COLLABORATOR_PORT: "3078"}
+  fulltext:
+    image: harbor.rcrumana.xyz/apps-private/huly-fulltext:v0.7.426-os1@sha256:e90fea2446158a8effbde1c0cad7c0d451eb4c40a870706cda0898281605476e
+    port: 4700
+    memory: 256Mi
+    limit: 1Gi
+    kafka: true
+    storage: true
+    secrets: {SERVER_SECRET: SERVER_SECRET, DB_URL: DB_URL, FULLTEXT_DB_URL: FULLTEXT_DB_URL}
+    env:
+      ELASTIC_INDEX_NAME: huly_storage_index
+      NODE_EXTRA_CA_CERTS: /search-ca/ca.crt
+      REKONI_URL: http://huly-rekoni:4004
+  rekoni:
+    repository: rekoni-service
+    digest: sha256:d148cefc5e55372a4d5d513626136618f814ee341eff1be9deffbeb74c8b5fed
+    port: 4004
+    memory: 128Mi
+    limit: 768Mi
+    secrets: {SECRET: SERVER_SECRET}
+  stats:
+    digest: sha256:9a08a6ec7f80e13d3d3694247087751727227152bb23fdc88f53f8fae1a07183
+    port: 4900
+    memory: 96Mi
+    limit: 512Mi
+    secrets: {SERVER_SECRET: SERVER_SECRET}
+    env: {PORT: "4900"}

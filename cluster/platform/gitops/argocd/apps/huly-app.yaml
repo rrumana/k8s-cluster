@@ -8,10 +8,15 @@ metadata:
 spec:
   project: default
 
-  source:
-    repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
-    targetRevision: main
-    path: cluster/apps/productivity/huly
+  sources:
+    - repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
+      targetRevision: main
+      path: cluster/apps/productivity/huly
+    - repoURL: https://git.rcrumana.xyz/rcrumana/k8s-cluster.git
+      targetRevision: main
+      path: cluster/apps/productivity/huly/services
+      helm:
+        releaseName: huly
 
   destination:
     server: https://kubernetes.default.svc

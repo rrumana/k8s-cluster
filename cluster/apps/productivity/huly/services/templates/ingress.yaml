@@ -1,0 +1,51 @@
+{{- range $route := list
+  (dict "name" "front" "path" "/" "port" 8080)
+  (dict "name" "account" "path" "/_accounts" "port" 3000)
+  (dict "name" "transactor" "path" "/_transactor" "port" 3333)
+  (dict "name" "collaborator" "path" "/_collaborator" "port" 3078)
+  (dict "name" "rekoni" "path" "/_rekoni" "port" 4004)
+  (dict "name" "stats" "path" "/_stats" "port" 4900)
+  (dict "name" "outpost" "path" "/outpost.goauthentik.io" "port" 80) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: huly-{{ $route.name }}
+  labels:
+    security.rcrumana.xyz/exposure: private
+  annotations:
+    {{- if eq $route.name "front" }}
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    {{- end }}
+    haproxy-ingress.github.io/allowlist-source-range: "192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,100.64.0.0/10"
+    haproxy-ingress.github.io/ssl-redirect: "true"
+    haproxy-ingress.github.io/config-backend-early: |
+      http-request set-header X-Forwarded-Host %[req.hdr(host)]
+      http-request set-header X-Forwarded-Proto https
+      http-request set-header X-Original-Method %[method]
+      http-request set-header X-Original-URL https://%[req.hdr(host)]%[url]
+    {{- if ne $route.name "outpost" }}
+    haproxy-ingress.github.io/auth-url: svc://productivity/admin-authentik-forward-auth:80/outpost.goauthentik.io/auth/nginx
+    haproxy-ingress.github.io/auth-signin: https://{{ $.Values.host }}/outpost.goauthentik.io/start?rd=%[url]
+    haproxy-ingress.github.io/auth-method: GET
+    haproxy-ingress.github.io/auth-headers-request: cookie,x-forwarded-host,x-forwarded-proto,x-original-url,x-original-method,user-agent,accept
+    {{- if ne $route.name "front" }}
+    haproxy-ingress.github.io/rewrite-target: /
+    {{- end }}
+    {{- end }}
+spec:
+  ingressClassName: haproxy-restricted
+  tls:
+    - hosts: [{{ $.Values.host }}]
+      secretName: huly-rcrumana-xyz-tls
+  rules:
+    - host: {{ $.Values.host }}
+      http:
+        paths:
+          - path: {{ $route.path }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ if eq $route.name "outpost" }}admin-authentik-outpost{{ else }}huly-{{ $route.name }}{{ end }}
+                port: {number: {{ $route.port }}}
+{{- end }}

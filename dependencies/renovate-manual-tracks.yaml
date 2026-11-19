@@ -68,3 +68,9 @@ dependencies:
     # renovate: datasource=helm depName=cilium versioning=helm registryUrl=https://helm.cilium.io
     currentVersion: 1.20.4
     action: Review Kubernetes compatibility and update canonical values and the CNI lifecycle procedure in docs/operations.md together.
+
+  huly:
+    deployedArtifact: cluster/apps/productivity/huly/fulltext/Dockerfile
+    # renovate: datasource=github-releases depName=hcengineering/platform versioning=loose
+    currentVersion: v0.7.426
+    action: Update the service family together, rebuild fulltext and verify account migrations, workspace creation and attachment search.

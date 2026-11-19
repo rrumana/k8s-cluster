@@ -1,0 +1,106 @@
+{{- range $name, $component := .Values.components }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: huly-{{ $name }}
+spec:
+  replicas: {{ default 1 $component.replicas }}
+  selector:
+    matchLabels: {app: huly-{{ $name }}}
+  template:
+    metadata:
+      labels:
+        app: huly-{{ $name }}
+        app.kubernetes.io/part-of: huly
+        {{- if $component.kafka }}
+        huly.rcrumana.xyz/kafka-client: "true"
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets: [{name: harbor-pull-creds}]
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
+        kubernetes.io/arch: amd64
+      tolerations:
+        - {key: homelab.rcrumana.xyz/storage, operator: Equal, value: "true", effect: NoSchedule}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {app.kubernetes.io/part-of: huly}
+      {{- if $component.replicas }}
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: {app: huly-{{ $name }}}
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ default (printf "%s/%s:%s@%s" $.Values.registry (default $name $component.repository) $.Values.version (default "" $component.digest)) $component.image }}
+          env:
+            {{- if $component.storage }}
+            - name: S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: {name: huly-files, key: AWS_ACCESS_KEY_ID}
+            - name: S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef: {name: huly-files, key: AWS_SECRET_ACCESS_KEY}
+            # Huly's MinIO client uses path-style S3 requests against the
+            # existing RGW gateway. Workspace IDs are prefixes in one bucket.
+            - name: STORAGE_CONFIG
+              value: 'minio|s3.rcrumana.xyz:443?useSSL=true&region=us-east-1&rootBucket=huly-files&accessKey=$(S3_ACCESS_KEY)&secretKey=$(S3_SECRET_KEY)'
+            {{- end }}
+            {{- if $component.kafka }}
+            - name: QUEUE_CONFIG
+              value: huly-redpanda-0.huly-redpanda:9092,huly-redpanda-1.huly-redpanda:9092,huly-redpanda-2.huly-redpanda:9092
+            {{- end }}
+            {{- range $key, $secret := $component.secrets }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef: {name: huly-runtime, key: {{ $secret }}}
+            {{- end }}
+            {{- $env := merge (deepCopy (default dict $component.env)) (dict "ACCOUNTS_URL" "http://huly-account:3000" "STATS_URL" "http://huly-stats:4900") }}
+            {{- range $key, $value := $env }}
+            - {name: {{ $key }}, value: {{ $value | quote }}}
+            {{- end }}
+          {{- if $component.port }}
+          ports:
+            - {name: http, containerPort: {{ $component.port }}}
+          readinessProbe:
+            {{- if eq $name "front" }}
+            httpGet: {path: /, port: http}
+            {{- else }}
+            tcpSocket: {port: http}
+            {{- end }}
+            periodSeconds: 5
+          {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 50m, memory: {{ $component.memory }}}
+            limits: {memory: {{ $component.limit }}}
+          {{- if eq $name "fulltext" }}
+          volumeMounts:
+            - {name: search-ca, mountPath: /search-ca, readOnly: true}
+      volumes:
+        - name: search-ca
+          secret: {secretName: huly-search-ca}
+          {{- end }}
+{{- if $component.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: huly-{{ $name }}
+spec:
+  selector: {app: huly-{{ $name }}}
+  ports:
+    - {name: http, port: {{ $component.port }}, targetPort: http}
+{{- end }}
+{{- end }}

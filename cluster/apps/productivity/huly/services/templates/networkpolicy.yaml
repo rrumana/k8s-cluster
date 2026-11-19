@@ -1,0 +1,26 @@
+# Browser/API access is through the authenticated HAProxy routes. Services
+# such as the indexing API are only reachable by other Huly components.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: huly-services
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/part-of: huly}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/part-of: huly}
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: ingress-haproxy}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: haproxy-ingress}
+      ports:
+        - {port: 8080}
+        - {port: 3000}
+        - {port: 3333}
+        - {port: 3078}
+        - {port: 4004}
+        - {port: 4900}

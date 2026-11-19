@@ -1,0 +1,5 @@
+apiVersion: v2
+name: huly-services
+version: 0.1.0
+appVersion: v0.7.426
+description: Huly application services on shared PostgreSQL, RGW and OpenSearch.
