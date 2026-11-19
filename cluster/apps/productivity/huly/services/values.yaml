@@ -20,6 +20,10 @@ components:
       LAST_NAME_FIRST: "false"
       DESKTOP_UPDATES_CHANNEL: 0.7.426
       DISABLED_FEATURES: auto-translate,mailboxes
+      # Front checks for the presence of these keys even with integrations disabled.
+      GMAIL_URL: ""
+      CALENDAR_URL: ""
+      TELEGRAM_URL: ""
       ACCOUNTS_URL_INTERNAL: http://huly-account:3000
       ACCOUNTS_URL: https://huly.rcrumana.xyz/_accounts
       STATS_URL: https://huly.rcrumana.xyz/_stats
