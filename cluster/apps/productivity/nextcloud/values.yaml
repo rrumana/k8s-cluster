@@ -65,12 +65,29 @@ nextcloud:
   # directory. An init container below creates it with private permissions on
   # every pod start before either application container can use it.
   extraVolumes:
+    - name: search-provider
+      emptyDir: {}
+    - name: search-credentials
+      secret: {secretName: nextcloud-search}
     - name: nextcloud-temp
       emptyDir: {}
   extraVolumeMounts:
+    - name: search-provider
+      mountPath: /var/www/html/custom_apps/fulltextsearch_opensearch
+      readOnly: true
+    - name: search-credentials
+      mountPath: /run/nextcloud-search
+      readOnly: true
     - name: nextcloud-temp
       mountPath: /tmp/nextcloud-temp
   extraInitContainers:
+    - name: install-search-provider
+      image: harbor.rcrumana.xyz/apps-private/nextcloud-fulltext-opensearch:2.0.2-homelab1@sha256:c60f09824708412bacf79619003d634efb6e7fbaa40f7b41ede45189e188dd64
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
+      volumeMounts:
+        - {name: search-provider, mountPath: /install}
     - name: prepare-nextcloud-temp
       image: harbor.rcrumana.xyz/mirror/library/busybox:1.38
       imagePullPolicy: IfNotPresent

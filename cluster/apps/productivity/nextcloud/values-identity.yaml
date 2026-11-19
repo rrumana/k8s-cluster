@@ -113,6 +113,8 @@ nextcloud:
       if [ "$needs_upgrade" = "yes" ]; then
         php /var/www/html/occ upgrade --no-interaction
       fi
+      php /var/www/html/occ app:enable fulltextsearch_opensearch
+      php /var/www/html/occ config:app:set fulltextsearch_opensearch opensearch_index --type=string --value=nextcloud_files_v1
       php /var/www/html/occ app:enable user_oidc
       php /var/www/html/occ user_oidc:provider authentik \
         --clientid="${NEXTCLOUD_OIDC_CLIENT_ID}" \

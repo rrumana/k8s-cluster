@@ -1,0 +1,299 @@
+diff --git a/appinfo/info.xml b/appinfo/info.xml
+index d112969..dc1b956 100644
+--- a/appinfo/info.xml
++++ b/appinfo/info.xml
+@@ -21,10 +21,6 @@
+ 		<nextcloud min-version="34" max-version="35"/>
+ 	</dependencies>
+ 
+-	<settings>
+-		<admin>OCA\FullTextSearch_OpenSearch\Settings\Admin</admin>
+-	</settings>
+-
+ 	<fulltextsearch>
+ 		<platform>OCA\FullTextSearch_OpenSearch\Platform\OpenSearchPlatform</platform>
+ 	</fulltextsearch>
+diff --git a/lib/Platform/OpenSearchPlatform.php b/lib/Platform/OpenSearchPlatform.php
+index 4c081f9..5bc3b46 100644
+--- a/lib/Platform/OpenSearchPlatform.php
++++ b/lib/Platform/OpenSearchPlatform.php
+@@ -51,36 +51,14 @@ class OpenSearchPlatform implements IFullTextSearchPlatform {
+ 
+ 	private function getClient(): Client {
+ 		if ($this->client === null) {
+-			throw new ClientException('Platform not loaded');
++			throw new ConfigurationException('Platform not loaded');
+ 		}
+ 
+ 		return $this->client;
+ 	}
+ 
+-	private function getCredentials(): array {
+-		$host = trim($this->appConfig->getAppValueString(ConfigLexicon::OPENSEARCH_HOST));
+-		if ($host === '') {
+-			throw new ConfigurationException('Your OpenSearchPlatform is not configured properly');
+-		}
+-
+-		return parse_url($host);
+-	}
+-
+ 	public function getConfiguration(): array {
+-		$result = $this->configService->getConfig();
+-
+-		$host = $this->getCredentials();
+-		$safeHost = $host['scheme'] . '://';
+-
+-		if (array_key_exists('user', $host)) {
+-			$safeHost .= $host['user'] . ':' . '********' . '@';
+-		}
+-
+-		$safeHost .= $host['host'];
+-		$safeHost .= ':' . $host['port'];
+-
+-		$result[ConfigLexicon::OPENSEARCH_HOST] = $safeHost;
+-		return $result;
++		return $this->configService->getConfig();
+ 	}
+ 
+ 	public function setRunner(IRunner $runner) {
+@@ -88,16 +66,16 @@ class OpenSearchPlatform implements IFullTextSearchPlatform {
+ 	}
+ 
+ 	public function loadPlatform() {
+-		$host = $this->getCredentials();
+-		$fullhost = sprintf('%s://%s:%s', $host['scheme'], $host['host'], $host['port']);
+-
++		$password = file_get_contents('/run/nextcloud-search/password');
++		if ($password === false || $password === '') {
++			throw new ConfigurationException('Missing OpenSearch credentials');
++		}
+ 		$config = [
+-			'base_uri' => $fullhost,
+-			'auth_basic' => [
+-				$host['user'],
+-				$host['pass']
+-			],
+-			'verify_peer' => $this->appConfig->getAppValueBool(ConfigLexicon::ALLOW_SELF_SIGNED_CERT) === false,
++			'base_uri' => 'https://opensearch-logs.search.svc.cluster.local:9200',
++			'auth_basic' => ['nextcloud', trim($password)],
++			'cafile' => '/run/nextcloud-search/ca.crt',
++			'verify_peer' => true,
++			'verify_host' => true,
+ 		];
+ 
+ 		$this->client = (new SymfonyClientFactory())->create($config);
+@@ -126,6 +104,7 @@ class OpenSearchPlatform implements IFullTextSearchPlatform {
+ 				$this->updateNewIndexResult($index, 'index deleted', 'success', IRunner::RESULT_TYPE_SUCCESS);
+ 			} catch (Exception $e) {
+ 				$this->updateNewIndexResult($index, 'index not deleted', 'issue while deleting index', IRunner::RESULT_TYPE_WARNING);
++				throw $e;
+ 			}
+ 		}
+ 	}
+@@ -138,6 +117,8 @@ class OpenSearchPlatform implements IFullTextSearchPlatform {
+ 			$this->updateNewIndexResult($document->getIndex(), json_encode($result), 'ok', IRunner::RESULT_TYPE_SUCCESS);
+ 			return $index;
+ 		} catch (Exception $e) {
++			$document->getIndex()->setStatus(IIndex::INDEX_FAILED);
++			$document->getIndex()->addError($e->getMessage(), '', IIndex::ERROR_SEV_3);
+ 			$this->updateNewIndexResult($document->getIndex(), '', 'fail', IRunner::RESULT_TYPE_FAIL);
+ 		}
+ 
+diff --git a/lib/Service/IndexService.php b/lib/Service/IndexService.php
+index c523240..95077bc 100644
+--- a/lib/Service/IndexService.php
++++ b/lib/Service/IndexService.php
+@@ -29,26 +29,8 @@ class IndexService {
+ 	}
+ 
+ 	public function initializeIndex(Client $client): void {
+-		try {
+-			if ($client->indices()->exists($this->generateGlobalMap(false))) {
+-				return;
+-			}
+-		} catch (Exception $e) {
+-			$this->logger->error('Error testing index: ' . $e->getMessage(), ['exception' => $e]);
+-		}
+-
+-		try {
++		if (!$client->indices()->exists($this->generateGlobalMap(false))) {
+ 			$client->indices()->create($this->generateGlobalMap(true));
+-		} catch (Exception $e) {
+-			$this->logger->error('Error creating index: resetting index all', ['exception' => $e]);
+-			$this->resetIndexAll($client);
+-		}
+-
+-		try {
+-			$client->ingest()->putPipeline($this->generateGlobalIngest(true));
+-		} catch (Exception $e) {
+-			$this->logger->error('Error creating pipeline: resetting all', ['exception' => $e]);
+-			$this->resetIndexAll($client);
+ 		}
+ 	}
+ 
+@@ -56,21 +38,19 @@ class IndexService {
+ 		try {
+ 			$client->deleteByQuery($this->generateDeleteQuery($providerId));
+ 		} catch (Exception $e) {
+-			$this->logger->error('Error deleting index: resetting all', ['exception' => $e]);
++			if ($e->getCode() !== 404) {
++				throw $e;
++			}
+ 		}
+ 	}
+ 
+ 	public function resetIndexAll(Client $client): void {
+-		try {
+-			$client->ingest()->deletePipeline($this->generateGlobalIngest(false));
+-		} catch (Exception $e) {
+-			$this->logger->warning('Error deleting pipeline: ' . $e->getMessage(), ['exception' => $e]);
+-		}
+-
+ 		try {
+ 			$client->indices()->delete($this->generateGlobalMap(false));
+ 		} catch (Exception $e) {
+-			$this->logger->warning('Error deleting index: ' . $e->getMessage(), ['exception' => $e]);
++			if ($e->getCode() !== 404) {
++				throw $e;
++			}
+ 		}
+ 	}
+ 
+@@ -237,41 +217,6 @@ class IndexService {
+ 		return $params;
+ 	}
+ 
+-	private function generateGlobalIngest(bool $complete = true): array {
+-		$params = ['id' => 'attachment'];
+-
+-		if ($complete === false) {
+-			return $params;
+-		}
+-
+-		$params['body'] = [
+-			'description' => 'attachment',
+-			'processors' => [
+-				[
+-					'attachment' => [
+-						'field' => 'content',
+-						'indexed_chars' => -1
+-					]
+-				],
+-				[
+-					'convert' => [
+-						'field' => 'attachment.content',
+-						'type' => 'string',
+-						'target_field' => 'content',
+-						'ignore_failure' => true
+-					]
+-				], [
+-					'remove' => [
+-						'field' => 'attachment.content',
+-						'ignore_failure' => true
+-					]
+-				]
+-			]
+-		];
+-
+-		return $params;
+-	}
+-
+ 	private function generateDeleteQuery(string $providerId): array {
+ 		return [
+ 			'index' => $this->configService->getOpenSearchIndex(),
+@@ -287,7 +232,7 @@ class IndexService {
+ 
+ 	private function onIndexingDocument(IIndexDocument $document, array &$arr): void {
+ 		if ($document->getContent() !== '' && $document->isContentEncoded() === IIndexDocument::ENCODED_BASE64) {
+-			$arr['index']['pipeline'] = 'attachment';
++			$arr['index']['pipeline'] = 'nextcloud-attachment';
+ 		}
+ 	}
+ 
+@@ -313,11 +258,12 @@ class IndexService {
+ 			],
+ 		];
+ 
+-		$this->onIndexingDocument($document, $index);
+-
+ 		try {
+ 			return $client->update($index['index']);
+ 		} catch (Exception $e) {
++			if ($e->getCode() !== 404) {
++				throw $e;
++			}
+ 			return $this->indexDocumentNew($client, $document);
+ 		}
+ 	}
+@@ -333,6 +279,9 @@ class IndexService {
+ 		try {
+ 			$client->delete($index['index']);
+ 		} catch (Exception $e) {
++			if ($e->getCode() !== 404) {
++				throw $e;
++			}
+ 		}
+ 	}
+ 
+diff --git a/lib/Service/SearchService.php b/lib/Service/SearchService.php
+index 8791885..d785266 100644
+--- a/lib/Service/SearchService.php
++++ b/lib/Service/SearchService.php
+@@ -97,7 +97,7 @@ class SearchService {
+ 	private function getDocumentInfos(IndexDocument $index, array $source): void {
+ 		$ak = array_keys($source);
+ 		foreach ($ak as $k) {
+-			if (str_starts_with($k, 'info_')) {
++			if (!str_starts_with($k, 'info_')) {
+ 				continue;
+ 			}
+ 
+@@ -146,7 +146,7 @@ class SearchService {
+ 		$document->setScore(strval($entry['_score'] ?? '0'));
+ 		$document->setHash($entry['_source']['hash'] ?? '');
+ 		$document->setTitle($entry['_source']['title'] ?? '');
+-		$document->setModifiedTime($entry['_source']['lastModified'] ?? '');
++		$document->setModifiedTime($entry['_source']['lastModified'] ?? 0);
+ 		$document->setSource($entry['_source']['source'] ?? '');
+ 		$document->setTags($entry['_source']['tags']);
+ 		$document->setSubTags($entry['_source']['subtags']);
+@@ -190,7 +190,8 @@ class SearchService {
+ 		$must = [];
+ 		$should = [];
+ 
+-		$this->generateSearchQueryAccess($should, $access);
++		$accessTerms = [];
++		$this->generateSearchQueryAccess($accessTerms, $access);
+ 		$this->generateSearchQueryTags($should, 'tags', $request->getTags());
+ 		$this->generateSearchQueryTags($must, 'subtags', $request->getSubTags(true));
+ 		$this->generateSearchQueryTags($must, 'metatags', $request->getMetaTags());
+@@ -200,6 +201,7 @@ class SearchService {
+ 
+ 		$bool = [
+ 			'filter' => [
++				['bool' => ['should' => $accessTerms, 'minimum_should_match' => 1]],
+ 				[
+ 					'term' => [
+ 						'provider' => $providerId,
+@@ -297,8 +299,10 @@ class SearchService {
+ 	}
+ 
+ 	private function generateSearchQueryAccess(&$query, IDocumentAccess $access): void {
+-		$query[] = ['term' => ['owner.keyword' => $access->getViewerId()]];
+-		$query[] = ['term' => ['users.keyword' => $access->getViewerId()]];
++		if ($access->getViewerId() !== '') {
++			$query[] = ['term' => ['owner.keyword' => $access->getViewerId()]];
++			$query[] = ['term' => ['users.keyword' => $access->getViewerId()]];
++		}
+ 		$query[] = ['term' => ['users.keyword' => '__all']];
+ 
+ 		foreach ($access->getGroups() as $group) {
+@@ -331,7 +335,7 @@ class SearchService {
+ 
+ 	private function generateSearchSince(array &$bool, int $since): void {
+ 		if ($since !== 0) {
+-			$query[] = ['range' => ['lastModified' => ['gte' => $since]]];
++			$bool[] = ['range' => ['lastModified' => ['gte' => $since]]];
+ 		}
+ 	}
+ 
