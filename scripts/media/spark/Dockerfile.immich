@@ -1,6 +1,6 @@
-# Upstream v3.3.6 application/dependencies, with native ARM64 CUDA support.
-# Official v3.3.6-cuda is amd64-only. Never install CPU and GPU ORT together.
-FROM ghcr.io/immich-app/immich-machine-learning:v3.3.6@sha256:14367bfb374b8576ddf49abd67c5ca0190a4c7fcf6303cdad65d7f7bf1a50bc2 AS upstream
+# Upstream v3.4.2 application/dependencies, with native ARM64 CUDA support.
+# Keep a single ONNX Runtime build in the Spark environment.
+FROM ghcr.io/immich-app/immich-machine-learning:v3.4.2@sha256:739405742a79bd7447227c553bb62ed5491aa36acf00bc667af7f9c93b6fae91 AS upstream
 FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
 # Bookworm's Python uses OpenSSL 3.0, matching the CUDA Ubuntu 24.04 runtime.
 # The upstream app's newer distribution requires a different OpenSSL ABI.
@@ -26,8 +26,8 @@ ENV PATH="/opt/venv/bin:$PATH" \
     MACHINE_LEARNING_CACHE_FOLDER=/cache TRANSFORMERS_CACHE=/cache \
     NVIDIA_DRIVER_CAPABILITIES=compute,utility
 WORKDIR /usr/src
-LABEL org.opencontainers.image.title="Immich ML v3.3.6 for DGX Spark" \
-      org.opencontainers.image.version="3.3.6-cuda13.0.3-ort1.30.0"
+LABEL org.opencontainers.image.title="Immich ML v3.4.2 for DGX Spark" \
+      org.opencontainers.image.version="3.4.2-cuda13.0.3-ort1.30.0"
 ENTRYPOINT ["tini", "--"]
 CMD ["python", "-m", "immich_ml"]
 HEALTHCHECK CMD python healthcheck.py
