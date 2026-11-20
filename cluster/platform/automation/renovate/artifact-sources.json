@@ -34,7 +34,6 @@
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/kube-state-metrics/", "sourcePrefix": "registry.k8s.io/kube-state-metrics/", "registryUrl": "https://registry.k8s.io" },
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/linkerd/", "sourcePrefix": "cr.l5d.io/linkerd/", "registryUrl": "https://cr.l5d.io" },
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/fluent/", "sourcePrefix": "cr.fluentbit.io/fluent/", "registryUrl": "https://cr.fluentbit.io" },
-    { "destinationPrefix": "harbor.rcrumana.xyz/mirror/elasticsearch/", "sourcePrefix": "docker.elastic.co/elasticsearch/", "registryUrl": "https://docker.elastic.co" },
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/crisu1710/", "sourcePrefix": "ghcr.io/crisu1710/", "registryUrl": "https://ghcr.io" },
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/grafana/", "sourcePrefix": "docker.io/grafana/", "registryUrl": "https://index.docker.io" },
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/bats/", "sourcePrefix": "docker.io/bats/", "registryUrl": "https://index.docker.io" },
@@ -65,7 +64,7 @@
     { "name": "qdrant", "applicationPath": "cluster/platform/gitops/argocd/apps/qdrant-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://qdrant.github.io/qdrant-helm" },
     { "name": "rook-ceph", "applicationPath": "cluster/platform/gitops/argocd/apps/rook-ceph-operator-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://charts.rook.io/release" },
     {"name": "ceph-csi-drivers", "applicationPath": "cluster/platform/gitops/argocd/apps/ceph-csi-drivers-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://ceph.github.io/ceph-csi-operator"},
-    { "name": "valkey", "applicationPath": "cluster/platform/gitops/argocd/apps/valkey-cache-app.yaml", "additionalApplicationPaths": ["cluster/platform/gitops/argocd/apps/valkey-queue-app.yaml", "cluster/platform/gitops/argocd/apps/valkey-platform-app.yaml", "cluster/platform/gitops/argocd/apps/valkey-apps-app.yaml"], "upstreamType": "oci", "upstreamRepository": "oci://registry-1.docker.io/bitnamicharts/valkey" },
+    { "name": "valkey", "applicationPath": "cluster/platform/gitops/argocd/apps/valkey-apps-app.yaml", "additionalApplicationPaths": ["cluster/platform/gitops/argocd/apps/valkey-platform-app.yaml"], "upstreamType": "oci", "upstreamRepository": "oci://registry-1.docker.io/bitnamicharts/valkey" },
     { "name": "volsync", "applicationPath": "cluster/platform/gitops/argocd/apps/volsync-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://backube.github.io/helm-charts/" }
   ],
   "manualImages": [

@@ -100,12 +100,7 @@ Verify actual Pod specs/plugins after adopting resources, not just sync status.
 
 OpenSearch's shared snapshot repository is `ceph-native` at `/mnt/snapshots`.
 The stock engine uses this CephFS repository without a downloaded S3 startup
-plugin. Elasticsearch is a separate single-node service with its own native
-snapshot claim and `path.repo`. Yellow Elasticsearch health from unassigned
-replicas does not provide HA or imply a new failure on this singleton.
-
-Use each engine's snapshot API to recover into a compatible fresh instance;
-do not replace live data files or downgrade a binary against upgraded storage.
+plugin. Restore with the OpenSearch snapshot API into a compatible fresh instance.
 OpenSearch security configuration needs its separate export. Preserve the
 whole native repository and the matched credentials/configuration, not selected
 files from inside it. Restore/search tests must cover application index counts

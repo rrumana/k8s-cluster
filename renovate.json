@@ -677,19 +677,6 @@
       ]
     },
     {
-      "description": "Upstream mapping: harbor.rcrumana.xyz/mirror/elasticsearch/ -> docker.elastic.co/elasticsearch/",
-      "matchDatasources": [
-        "docker"
-      ],
-      "matchPackageNames": [
-        "harbor.rcrumana.xyz/mirror/elasticsearch/**"
-      ],
-      "overridePackageName": "{{replace 'harbor.rcrumana.xyz/mirror/elasticsearch/' 'docker.elastic.co/elasticsearch/' packageName}}",
-      "registryUrls": [
-        "https://docker.elastic.co"
-      ]
-    },
-    {
       "description": "Upstream mapping: harbor.rcrumana.xyz/mirror/crisu1710/ -> ghcr.io/crisu1710/",
       "matchDatasources": [
         "docker"

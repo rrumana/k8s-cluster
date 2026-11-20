@@ -52,7 +52,6 @@ resources:
   - opnsense-app.yaml
   - arr-app.yaml
   - collabora-app.yaml
-  - elasticsearch-app.yaml
   - homepage-app.yaml
   - homepage-client-app.yaml
   - hypermind-app.yaml
@@ -78,8 +77,6 @@ resources:
   - volsync-app.yaml
   - volsync-replicationsources-app.yaml
   - postgres-operator-app.yaml
-  - valkey-cache-app.yaml
-  - valkey-queue-app.yaml
   - valkey-platform-app.yaml
   - qdrant-app.yaml
   - pg-platform-app.yaml

@@ -46,18 +46,12 @@ Applications reach the shared primary at
 `valkey-apps-primary.databases.svc.cluster.local:6379`. The chart labels the
 elected pod. Each client has its own Vault credential, database ACL and channel
 permissions. The shared store uses `noeviction` to protect queues and file
-locks. The former cache and queue releases have zero data pods. The old queue
-volumes are retained. To roll back a client after new writes, quiesce all its
-writers and transfer its current keys and absolute expirations back before
-switching its endpoint. Check logical values, key count and replication before
-resuming the client. An unpersisted old cache requires the same lock handling.
+locks.
 
 Gitea discovers the platform primary through the three
 `valkey-platform-node-{0,1,2}.valkey-platform-headless.databases.svc.cluster.local:26379`
 Sentinels, using the set name `platform`. The application quorum's Sentinel set
-is `apps`. The previous quorums' data claims and pre-cutover encrypted RDBs
-were retained as recovery points. They contain data from before the clients
-switched. Use the active quorum for recovery of subsequent writes.
+is `apps`. Use the active quorums for current recovery points.
 
 Before changing these stores, verify authenticated access, one primary and two
 connected replicas, AOF/data claims where required, and Sentinel quorum where
@@ -86,11 +80,7 @@ shares Ceph's failure domain and VolSync remains paused.
 
 ## Search engines
 
-OpenSearch serves operational logs, Gitea, Huly and Nextcloud. The previous
-Nextcloud Elasticsearch index and its storage are retained for rollback. Their storage, native snapshots,
-retention and upgrade/recovery constraints are in
-[observability.md](observability.md). Neither service should be recovered by
-starting an older binary against already upgraded data files.
+OpenSearch serves operational logs, Gitea, Huly and Nextcloud. See [observability.md](observability.md) for snapshot and recovery procedures.
 
 ### Nextcloud full-text search
 
@@ -127,20 +117,5 @@ kubectl -n productivity exec deploy/nextcloud -c nextcloud -- \
   su -s /bin/sh www-data -c 'php occ fulltextsearch:test'
 ```
 
-To rebuild an inactive backend, copy `isolated-occ.php` to the Nextcloud
-container's `/tmp` and run the console as `www-data`. Set `SEARCH_BACKEND` to
-`elasticsearch` or `opensearch`. For example, from inside the container:
-
-```sh
-su -s /bin/sh www-data -c 'SEARCH_BACKEND=elasticsearch php -d memory_limit=2G /tmp/isolated-occ.php fulltextsearch:index -r --no-interaction "{\"force\":true,\"errors\":\"ignore\",\"provider\":\"files\"}"'
-```
-
-The index runner and SQL bookkeeping are shared. Run one rebuild at a time.
-For rollback, restrict access during final reconciliation and rebuild the old
-index from current Nextcloud files into an empty legacy index. A retained copy
-alone can contain deleted files and revoked shares. Verify current document
-access, indexing errors and a real search. Change the before-starting hook's
-`search_platform` to
-`OCA\FullTextSearch_Elasticsearch\Platform\ElasticSearchPlatform`, reconcile
-the app and verify the selected backend with `occ config:app:get fulltextsearch
-search_platform`.
+To rebuild the active index, run one Nextcloud full-text indexer at a time.
+Verify a real search and the access fixture after rebuilding from the current files and shares.
