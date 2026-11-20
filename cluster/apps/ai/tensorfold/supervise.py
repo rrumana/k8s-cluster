@@ -116,7 +116,7 @@ def main():
         env.update(TF_DS_KV_SHARD='1', TF_DS_KV_SHARD_CARRY='1',
                    TF_DS_KV_SHARD_TWINS='1', TF_DS_KV_SHARD_CHECK='1024')
     if rdma:
-        env['TF_RDMA_DEVICES'] = 'rocep1s0f1,roceP2p1s0f1'
+        env['TF_RDMA_DEVICES'] = env['NCCL_IB_HCA']
     else:
         env.pop('TF_RDMA_DEVICES', None)
     if rank == 0:
@@ -137,7 +137,7 @@ def main():
                    '--drafts', str(int(drafts)), '--graphs', '1', '--graph-cap', str(graph_cap),
                    '--side', '1', '--prefetch', '1', '--aio', '1']
         if rdma:
-            command += ['--rdma', 'rocep1s0f1,roceP2p1s0f1']
+            command += ['--rdma', env['TF_RDMA_DEVICES']]
     print(json.dumps({'event': 'rank_launch', 'rank': rank, 'settings': knobs,
                       'available_gib': available_gib()}), flush=True)
     child = subprocess.Popen(command, env=env, start_new_session=True)

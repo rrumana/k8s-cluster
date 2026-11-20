@@ -7,11 +7,11 @@ readonly KUBERNETES_PACKAGE_VERSION="1.37.2-1.1"
 
 usage() {
   cat <<'EOF'
-Usage: sudo ./bootstrap-dgx-spark-node.sh <qsfp-lane-0-cidr> <qsfp-lane-1-cidr>
+Usage: sudo ./bootstrap-dgx-spark-node.sh <qsfp-lane-0-cidr> <qsfp-lane-1-cidr> [qsfp-port: 0|1]
 
 Examples:
   sudo ./bootstrap-dgx-spark-node.sh 192.168.100.10/24 192.168.101.10/24
-  sudo ./bootstrap-dgx-spark-node.sh 192.168.100.11/24 192.168.101.11/24
+  sudo ./bootstrap-dgx-spark-node.sh 192.168.100.11/24 192.168.101.11/24 0
 
 This prepares a DGX Spark worker for this cluster. It does not run kubeadm join.
 EOF
@@ -22,7 +22,7 @@ if [[ $EUID -ne 0 ]]; then
   exit 1
 fi
 
-if [[ $# -ne 2 ]]; then
+if [[ $# -lt 2 || $# -gt 3 || ! ${3:-1} =~ ^[01]$ ]]; then
   usage >&2
   exit 2
 fi
@@ -30,7 +30,11 @@ fi
 readonly qsfp_lane_0_cidr="$1"
 readonly qsfp_lane_1_cidr="$2"
 
-for interface in enp1s0f1np1 enP2p1s0f1np1; do
+readonly qsfp_port="${3:-1}"
+readonly lane_0_interface="enp1s0f${qsfp_port}np${qsfp_port}"
+readonly lane_1_interface="enP2p1s0f${qsfp_port}np${qsfp_port}"
+
+for interface in "$lane_0_interface" "$lane_1_interface"; do
   if [[ ! -e "/sys/class/net/${interface}" ]]; then
     echo "Required ConnectX-7 interface ${interface} was not found." >&2
     exit 1
@@ -106,12 +110,12 @@ cat >"${temporary_directory}/40-cx7.yaml" <<EOF
 network:
   version: 2
   ethernets:
-    enp1s0f1np1:
+    ${lane_0_interface}:
       mtu: 9000
       dhcp4: false
       addresses:
         - ${qsfp_lane_0_cidr}
-    enP2p1s0f1np1:
+    ${lane_1_interface}:
       mtu: 9000
       dhcp4: false
       addresses:

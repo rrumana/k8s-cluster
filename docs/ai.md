@@ -59,7 +59,10 @@ and model access on requests. Manage these settings in Git.
 ## Capacity and budgets
 
 TensorFold uses pinned ARM64 images, host networking, the NVIDIA runtime and both
-CX7 interfaces. Model files are read-only mounts from
+CX7 interfaces. The direct cable connects port 1 on Spark 1 to port 0 on
+Spark 2. Each rank selects its local RDMA devices in `ranks.yaml`. The two
+jumbo-frame networks are `192.168.100.0/24` and `192.168.101.0/24`, with
+`.10` on Spark 1 and `.11` on Spark 2. Model files are read-only mounts from
 `/var/lib/ai/models/deepseek41` on each Spark. The supervisor verifies preparation
 receipts and rank weights, requires 112 GiB available before loading, and stops
 inference on sustained low host memory.
