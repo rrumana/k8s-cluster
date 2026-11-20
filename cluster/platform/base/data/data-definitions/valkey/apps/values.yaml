@@ -1,0 +1,183 @@
+global:
+  imageRegistry: harbor.rcrumana.xyz/mirror
+  imagePullSecrets:
+    - valkey-apps-harbor-pull-creds
+  security:
+    allowInsecureImages: true
+
+fullnameOverride: valkey-apps
+
+architecture: replication
+
+image:
+  repository: bitnami/valkey
+  tag: latest
+  digest: sha256:b3aab5a205bc332520ff7ae168c392d98c85f75840e409598dd814443f3cd27d
+  pullPolicy: IfNotPresent
+
+auth:
+  enabled: true
+  sentinel: true
+  existingSecret: valkey-apps-auth
+  existingSecretPasswordKey: password
+  usePasswordFiles: true
+  usePasswordFileFromSecret: true
+
+commonConfiguration: |-
+  include /opt/bitnami/valkey/app-users/users.conf
+  appendonly yes
+  appendfsync everysec
+  aof-use-rdb-preamble yes
+  save ""
+  maxmemory 1gb
+  maxmemory-policy noeviction
+  min-replicas-to-write 1
+  min-replicas-max-lag 10
+
+primary:
+  persistence:
+    enabled: false
+
+replica:
+  updateStrategy:
+    type: RollingUpdate
+  replicaCount: 3
+  automountServiceAccountToken: true
+  extraVolumes:
+    - name: app-users
+      secret: {secretName: valkey-apps-users}
+  extraVolumeMounts:
+    - name: app-users
+      mountPath: /opt/bitnami/valkey/app-users
+      readOnly: true
+  nodeSelector:
+    homelab.rcrumana.xyz/node-plane: storage
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              app.kubernetes.io/instance: valkey-apps
+              app.kubernetes.io/component: node
+          topologyKey: kubernetes.io/hostname
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: DoNotSchedule
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/instance: valkey-apps
+          app.kubernetes.io/component: node
+  persistence:
+    enabled: true
+    storageClass: ceph-block-app-replicated
+    accessModes:
+      - ReadWriteOnce
+    size: 8Gi
+    annotations:
+      helm.sh/resource-policy: keep
+      argocd.argoproj.io/sync-options: Prune=false
+  persistentVolumeClaimRetentionPolicy:
+    enabled: true
+    whenScaled: Retain
+    whenDeleted: Retain
+  pdb:
+    create: true
+    maxUnavailable: 1
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 2Gi
+
+sentinel:
+  enabled: true
+  service:
+    createPrimary: true
+  primarySet: apps
+  quorum: 2
+  downAfterMilliseconds: 15000
+  failoverTimeout: 120000
+  parallelSyncs: 1
+  automateClusterRecovery: false
+  valkeyShutdownWaitFailover: true
+  terminationGracePeriodSeconds: 120
+  persistence:
+    # Preserve the promoted primary/config epochs across a full-cluster restart.
+    enabled: true
+    storageClass: ceph-block-app-replicated
+    accessModes: [ReadWriteOnce]
+    size: 256Mi
+    annotations:
+      helm.sh/resource-policy: keep
+      argocd.argoproj.io/sync-options: Prune=false
+  persistentVolumeClaimRetentionPolicy:
+    enabled: true
+    whenScaled: Retain
+    whenDeleted: Retain
+  image:
+    repository: bitnami/valkey-sentinel
+    tag: latest
+    digest: sha256:86801058575132d33030de7bb5207344676344562b5254b547dcd8c64619b172
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+networkPolicy:
+  enabled: false
+
+rbac:
+  create: true
+
+kubectl:
+  image:
+    repository: bitnami/kubectl
+    tag: latest
+    digest: sha256:8919c149c2e3d6860e0143c117900e64d71395172aaef0e01e604bb98c8e7ce0
+  resources:
+    requests: {cpu: 5m, memory: 16Mi}
+    limits: {cpu: 100m, memory: 96Mi}
+
+serviceAccount:
+  create: true
+  automountServiceAccountToken: false
+
+metrics:
+  enabled: true
+  image:
+    repository: bitnami/redis-exporter
+    tag: latest
+    digest: sha256:70cad8db3567ac1a1ce877394817a77b0e63ee7b2145bcf6ee9474afbf74f7fd
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+    additionalLabels:
+      release: kube-prometheus-stack
+    metricRelabelings:
+      - targetLabel: component
+        replacement: valkey
+    additionalEndpoints:
+      - interval: 30s
+        path: /scrape
+        port: http-metrics
+        params:
+          target:
+            - localhost:26379
+        metricRelabelings:
+          - targetLabel: component
+            replacement: sentinel
