@@ -99,11 +99,31 @@ settings through upgrades. Follow the node repository's hardening procedure for
 new control planes and key changes; losing an encryption key can make an otherwise
 valid etcd snapshot unusable.
 
-Cilium remains a bootstrap Helm release with [canonical values](../cluster/platform/base/networking/cilium/values.yaml).
-Its lifecycle needs a separately scoped, source-backed bootstrap/maintenance
-procedure. Preserve native routing, DSR, pod CIDRs and the Linkerd CNI chain. Review
-compatibility before booting a new kernel; Node Ready alone is insufficient.
-Hubble certificate rotation also requires healthy cert-manager and issuer trust.
+Cilium is a bootstrap Helm release in `kube-system`. The
+[dependency catalog](../dependencies/renovate-manual-tracks.yaml) records its
+chart version under `ciliumBootstrapChart`. The
+[canonical values](../cluster/platform/base/networking/cilium/values.yaml)
+preserve native routing, DSR, pod CIDRs, one-at-a-time agent updates and the
+Linkerd CNI chain.
+
+For a patch upgrade, check the Kubernetes compatibility matrix and record the
+current Helm revision. Compare `helm get values cilium -n kube-system` with
+the canonical values, verify the chart archive against the official Helm index,
+and render the chart. With Helm 4, use the verified local archive during the
+maintenance window:
+
+```sh
+helm upgrade cilium "$CILIUM_CHART_ARCHIVE" -n kube-system \
+  -f cluster/platform/base/networking/cilium/values.yaml \
+  --wait --rollback-on-failure --timeout 15m
+```
+
+Check agent and Envoy readiness on every node, operator availability and
+`cilium-dbg status --brief` on each agent. Verify DNS and service routing from
+a workload, a public application and a PVC-backed read. Hubble depends on
+cert-manager, issuer trust and relay-to-agent connectivity. If a rollout fails,
+check the Helm release history and the previous revision's daemon readiness
+before retrying. Record the deployed version in the dependency catalog.
 
 ## Repository rules
 

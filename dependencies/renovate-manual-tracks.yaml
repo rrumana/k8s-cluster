@@ -60,7 +60,7 @@ dependencies:
   ciliumBootstrapChart:
     deployedArtifact: cluster/platform/base/networking/cilium/values.yaml
     # renovate: datasource=helm depName=cilium versioning=helm registryUrl=https://helm.cilium.io
-    currentVersion: 1.20.4
+    currentVersion: 1.20.5
     action: Review Kubernetes compatibility and update canonical values and the CNI lifecycle procedure in docs/operations.md together.
 
   huly:
