@@ -7,7 +7,6 @@ resources:
   - gateway-api-app.yaml
   - ai-inference-app.yaml
   - openwebui-app.yaml
-  - valkey-ai-app.yaml
   - valkey-apps-app.yaml
   - namespaces-app.yaml
   - monitoring-shared-app.yaml
@@ -81,7 +80,6 @@ resources:
   - postgres-operator-app.yaml
   - valkey-cache-app.yaml
   - valkey-queue-app.yaml
-  - valkey-gitea-app.yaml
   - valkey-platform-app.yaml
   - qdrant-app.yaml
   - pg-platform-app.yaml

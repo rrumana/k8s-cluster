@@ -39,11 +39,11 @@ a migrated database. Scheduled backups and WAL archiving remain on hold.
 
 | Active store | Clients | Failover and durability |
 | --- | --- | --- |
-| Shared (`valkey-ai`) | OpenWebUI DBs 0/1, Immich DB 2, Nextcloud DB 3 | Three nodes on separate Evas. Authenticated Sentinel, persistent Sentinel state, AOF with every-second fsync and one connected replica required for writes. |
-| Gitea | Gitea only | Three nodes, AOF and authenticated Sentinel quorum two. Sentinel state itself is ephemeral. |
+| Application services (`valkey-apps`) | OpenWebUI DBs 0/1, Immich DB 2, Nextcloud DB 3 | Three nodes on separate Evas. Authenticated Sentinel, persistent Sentinel state, AOF with every-second fsync and one connected replica required for writes. |
+| Platform services (`valkey-platform`) | Gitea cache, sessions, queues, locks and pub/sub on DBs 0–4 respectively | Three nodes, AOF and authenticated Sentinel quorum two. Sentinel state itself is ephemeral. |
 
 Applications reach the shared primary at
-`valkey-ai-primary.databases.svc.cluster.local:6379`. The chart labels the
+`valkey-apps-primary.databases.svc.cluster.local:6379`. The chart labels the
 elected pod. Each client has its own Vault credential, database ACL and channel
 permissions. The shared store uses `noeviction` to protect queues and file
 locks. The former cache and queue releases have zero data pods. The old queue
@@ -51,6 +51,13 @@ volumes are retained. To roll back a client after new writes, quiesce all its
 writers and transfer its current keys and absolute expirations back before
 switching its endpoint. Check logical values, key count and replication before
 resuming the client. An unpersisted old cache requires the same lock handling.
+
+Gitea discovers the platform primary through the three
+`valkey-platform-node-{0,1,2}.valkey-platform-headless.databases.svc.cluster.local:26379`
+Sentinels, using the set name `platform`. The application quorum's Sentinel set
+is `apps`. The previous quorums' data claims and pre-cutover encrypted RDBs
+were retained as recovery points. They contain data from before the clients
+switched. Use the active quorum for recovery of subsequent writes.
 
 Before changing these stores, verify authenticated access, one primary and two
 connected replicas, AOF/data claims where required, and Sentinel quorum where

@@ -102,13 +102,6 @@ spec:
               kubernetes.io/metadata.name: databases
           podSelector:
             matchLabels:
-              app.kubernetes.io/instance: valkey-gitea
-              app.kubernetes.io/component: node
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: databases
-          podSelector:
-            matchLabels:
               app.kubernetes.io/instance: valkey-platform
               app.kubernetes.io/component: node
       ports:

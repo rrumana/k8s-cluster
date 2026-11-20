@@ -65,7 +65,7 @@
     { "name": "qdrant", "applicationPath": "cluster/platform/gitops/argocd/apps/qdrant-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://qdrant.github.io/qdrant-helm" },
     { "name": "rook-ceph", "applicationPath": "cluster/platform/gitops/argocd/apps/rook-ceph-operator-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://charts.rook.io/release" },
     {"name": "ceph-csi-drivers", "applicationPath": "cluster/platform/gitops/argocd/apps/ceph-csi-drivers-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://ceph.github.io/ceph-csi-operator"},
-    { "name": "valkey", "applicationPath": "cluster/platform/gitops/argocd/apps/valkey-cache-app.yaml", "additionalApplicationPaths": ["cluster/platform/gitops/argocd/apps/valkey-queue-app.yaml", "cluster/platform/gitops/argocd/apps/valkey-gitea-app.yaml", "cluster/platform/gitops/argocd/apps/valkey-platform-app.yaml", "cluster/platform/gitops/argocd/apps/valkey-ai-app.yaml", "cluster/platform/gitops/argocd/apps/valkey-apps-app.yaml"], "upstreamType": "oci", "upstreamRepository": "oci://registry-1.docker.io/bitnamicharts/valkey" },
+    { "name": "valkey", "applicationPath": "cluster/platform/gitops/argocd/apps/valkey-cache-app.yaml", "additionalApplicationPaths": ["cluster/platform/gitops/argocd/apps/valkey-queue-app.yaml", "cluster/platform/gitops/argocd/apps/valkey-platform-app.yaml", "cluster/platform/gitops/argocd/apps/valkey-apps-app.yaml"], "upstreamType": "oci", "upstreamRepository": "oci://registry-1.docker.io/bitnamicharts/valkey" },
     { "name": "volsync", "applicationPath": "cluster/platform/gitops/argocd/apps/volsync-app.yaml", "upstreamType": "helm", "upstreamRepository": "https://backube.github.io/helm-charts/" }
   ],
   "manualImages": [
