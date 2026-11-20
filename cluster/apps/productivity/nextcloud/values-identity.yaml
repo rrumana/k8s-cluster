@@ -138,10 +138,10 @@ nextcloud:
       # Keep public sharing broadly available without weakening authentication
       # or user-directory privacy. Passwords and expirations remain available
       # to share owners but are not mandatory defaults.
-      php /var/www/html/occ config:app:set core \
-        shareapi_enabled --type=string --value=yes
-      php /var/www/html/occ config:app:set core \
-        shareapi_allow_links --type=string --value=yes
+      # Nextcloud 35 reads these through both the boolean and legacy string
+      # APIs. Both default to enabled when the override is absent.
+      php /var/www/html/occ config:app:delete core shareapi_enabled
+      php /var/www/html/occ config:app:delete core shareapi_allow_links
       php /var/www/html/occ config:app:set core \
         shareapi_allow_public_upload --type=string --value=yes
       nextcloud_major=$(php -r 'include "/var/www/html/version.php"; echo $OC_Version[0];')
