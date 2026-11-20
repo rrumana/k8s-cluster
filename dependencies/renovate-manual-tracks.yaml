@@ -30,7 +30,7 @@ dependencies:
   unifiOsServer:
     deployedArtifact: harbor.rcrumana.xyz/mirror/lemker/unifi-os-server:2026-03-31
     # renovate: datasource=docker depName=ghcr.io/lemker/unifi-os-server versioning=docker
-    currentVersion: 1.0.0
+    currentVersion: 1.8.0
     action: Validate upstream image behavior against the known-working local snapshot before changing the deployment.
 
   hypermind:
