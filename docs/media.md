@@ -139,8 +139,12 @@ The original GPU cache remains on the existing PVC; CPU artifacts live under
 `/cache/amd64-cpu`. CPU load and prediction tests cover all three pipelines,
 including a server-to-ML request through the live Service. Such probes establish
 execution and format compatibility; photo search/recognition quality still needs
-representative user evaluation. The historical ARM64 CUDA recipe remains in
-[Dockerfile.immich](../scripts/media/spark/Dockerfile.immich) for rollback.
+representative user evaluation. The ARM64 CUDA alternative is built from
+[Dockerfile.immich](../scripts/media/spark/Dockerfile.immich). The 3.4.2 build
+using uv 0.13.9 is published as
+`harbor.rcrumana.xyz/apps-private/immich-machine-learning:v3.4.2-cuda13.0.3-ort1.30.0-uv0.13.9@sha256:0782ace08fdbe32532695c003e259fc9c9daffa38f2c74c122d549011aad3810`.
+It completed antelopev2 face detection on a GB10 with CUDA. Available unified
+memory varies with the model server on each Spark.
 
 The Evas' Radeon 610M devices expose H.264 encoding and HEVC Main10 decoding.
 The working native Jellyfin path uses VA-API decode/encode with CPU scaling and
