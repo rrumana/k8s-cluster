@@ -407,7 +407,7 @@ spec:
             limits:   { cpu: "2", memory: "2Gi" }
 
         - name: radarr
-          image: harbor.rcrumana.xyz/mirror/linuxserver/radarr:6.4.4.10685-ls325@sha256:ade5937813c6ae415b29db729386e53fea3ecf067a019849bafbe2d2a6ec02ba
+          image: harbor.rcrumana.xyz/mirror/linuxserver/radarr:7.0.3.10918-ls328@sha256:044788f5508b7f67a3e0368cdd142c77c4d4cd5aec2efaba53e1a68b6b6231e7
           env:
             - { name: PUID, value: "1000" }
             - { name: PGID, value: "1000" }
@@ -439,7 +439,7 @@ spec:
             limits:   { cpu: "2", memory: "2Gi" }
 
         - name: prowlarr
-          image: harbor.rcrumana.xyz/mirror/linuxserver/prowlarr:2.7.0.5723-ls167@sha256:431d7efebcef466e56adaa40a7a2fa2b0e85159a037b8bf465eaadbf0cf5bedf
+          image: harbor.rcrumana.xyz/mirror/linuxserver/prowlarr:3.0.2.5780-ls169@sha256:45117ba8439e2337a92ffe38a451a4dafc0be771754d05d88cdf102419d09646
           env:
             - { name: PUID, value: "1000" }
             - { name: PGID, value: "1000" }
