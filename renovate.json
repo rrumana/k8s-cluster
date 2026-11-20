@@ -1455,7 +1455,7 @@
         "harbor.rcrumana.xyz/mirror/descheduler/descheduler",
         "registry.k8s.io/descheduler/descheduler"
       ],
-      "allowedVersions": "/^v?0\\.36\\.\\d+$/"
+      "allowedVersions": "/^v?0\\.37\\.\\d+$/"
     },
     {
       "description": "Review the provider patch and refresh its source checksum on upstream changes",

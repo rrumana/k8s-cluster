@@ -191,6 +191,15 @@ for (const file of scannedFiles) {
   }
 }
 
+const kubeadmConfig = fs.readFileSync(path.join(repoRoot, 'cluster/bootstrap/kubeadm-config.yaml'), 'utf8');
+const kubernetesMinor = /^kubernetesVersion:\s*v1\.(\d+)\./m.exec(kubeadmConfig)?.[1];
+const deschedulerRule = renovate.packageRules.find((rule) =>
+  rule.matchPackageNames?.includes('descheduler') && rule.allowedVersions,
+);
+if (!kubernetesMinor || deschedulerRule?.allowedVersions !== `/^v?0\\.${kubernetesMinor}\\.\\d+$/`) {
+  fail('the descheduler Renovate release line must match the kubeadm Kubernetes minor');
+}
+
 const manualTrackPath = path.join(repoRoot, 'dependencies/renovate-manual-tracks.yaml');
 const manualTracks = fs.readFileSync(manualTrackPath, 'utf8');
 const requiredManualTracks = [
