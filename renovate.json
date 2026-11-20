@@ -8,7 +8,9 @@
     "dependencies",
     "renovate"
   ],
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "automerge": false,
   "commitHourlyLimit": 0,
   "prHourlyLimit": 0,
@@ -102,7 +104,8 @@
       "currentValueTemplate": "main",
       "depNameTemplate": "madbob/fulltextsearch_opensearch",
       "packageNameTemplate": "https://github.com/madbob/fulltextsearch_opensearch",
-      "datasourceTemplate": "git-refs"
+      "datasourceTemplate": "git-refs",
+      "versioningTemplate": "exact"
     },
     {
       "customType": "regex",

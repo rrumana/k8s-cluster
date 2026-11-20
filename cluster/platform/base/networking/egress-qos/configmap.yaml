@@ -22,7 +22,7 @@ data:
     : "${IPSET_NAME:=bulkseed-pods}"
     : "${FW_MARK:=1}"
     # renovate: datasource=github-releases depName=kubernetes/kubernetes versioning=loose
-    : "${KUBECTL_VERSION:=v1.36.2}"
+    : "${KUBECTL_VERSION:=v1.37.2}"
 
     WAN_IFACE_OVERRIDE="${WAN_IFACE}"
     ACTIVE_IFACE=""

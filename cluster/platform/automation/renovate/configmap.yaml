@@ -13,7 +13,7 @@ data:
       gitAuthor: 'Renovate Bot <renovate-bot@lab.home>',
       onboarding: false,
       requireConfig: 'required',
-      dependencyDashboard: true,
+      dependencyDashboard: { enabled: true },
       hostRules: [
         {
           matchHost: 'harbor.rcrumana.xyz',
