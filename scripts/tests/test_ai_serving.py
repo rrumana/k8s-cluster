@@ -84,8 +84,8 @@ class ManifestContracts(unittest.TestCase):
         secret = object_named(self.web, "ExternalSecret", "openwebui")["spec"]["target"]["template"]["data"]
         self.assertIn("pg-ai-rw.databases.svc.cluster.local:5432/openwebui", secret["DATABASE_URL"])
         self.assertIn("sslmode=verify-full", secret["DATABASE_URL"])
-        self.assertEqual(secret["REDIS_URL"], "redis://openwebui:{{ .valkey | urlquery }}@valkey-ai-primary.databases.svc.cluster.local:6379/0")
-        self.assertEqual(secret["WEBSOCKET_REDIS_URL"], "redis://openwebui:{{ .valkey | urlquery }}@valkey-ai-primary.databases.svc.cluster.local:6379/1")
+        self.assertEqual(secret["REDIS_URL"], "redis://openwebui:{{ .valkey | urlquery }}@valkey-apps-primary.databases.svc.cluster.local:6379/0")
+        self.assertEqual(secret["WEBSOCKET_REDIS_URL"], "redis://openwebui:{{ .valkey | urlquery }}@valkey-apps-primary.databases.svc.cluster.local:6379/1")
         self.assertNotIn("RAG_OPENAI_API_KEY", secret)
         self.assertNotIn("RAG_EXTERNAL_RERANKER_API_KEY", secret)
         self.assertEqual(config["BYPASS_EMBEDDING_AND_RETRIEVAL"], "true")

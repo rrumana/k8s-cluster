@@ -10,7 +10,7 @@ data:
   DB_USERNAME: "immich"
   DB_DATABASE_NAME: "immich"
   DB_VECTOR_EXTENSION: "vectorchord"
-  REDIS_HOSTNAME: "valkey-ai-primary.databases.svc.cluster.local"
+  REDIS_HOSTNAME: "valkey-apps-primary.databases.svc.cluster.local"
   REDIS_USERNAME: "immich"
   REDIS_DBINDEX: "2"
   REDIS_PORT: "6379"

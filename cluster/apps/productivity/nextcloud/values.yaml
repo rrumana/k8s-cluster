@@ -58,7 +58,7 @@ nextcloud:
         'memcache.locking' => '\OC\Memcache\Redis',
         'filelocking.enabled' => true,
         'redis' => array (
-          'host' => getenv('REDIS_HOST') ?: 'valkey-ai-primary.databases.svc.cluster.local',
+          'host' => getenv('REDIS_HOST') ?: 'valkey-apps-primary.databases.svc.cluster.local',
           'port' => (int) (getenv('REDIS_HOST_PORT') ?: 6379),
           'user' => 'nextcloud',
           'dbindex' => 3,
@@ -243,7 +243,7 @@ redis:
 
 externalRedis:
   enabled: true
-  host: valkey-ai-primary.databases.svc.cluster.local
+  host: valkey-apps-primary.databases.svc.cluster.local
   port: "6379"
   existingSecret:
     enabled: true

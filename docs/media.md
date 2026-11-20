@@ -255,7 +255,7 @@ flowchart LR
     Client["Phone / browser"] -->|"HTTPS upload and API"| Edge["HAProxy / immich service"]
     Edge --> Server["Immich server / Eva pool"]
     Server -->|"SQL :5432"| PG["pg-media-rw / PostgreSQL + VectorChord"]
-    Server -->|"Redis protocol :6379"| Queue["valkey-ai-primary / DB 2 job state"]
+    Server -->|"Redis protocol :6379"| Queue["valkey-apps-primary / DB 2 job state"]
     Server -->|"prediction HTTP :3003"| ML["Immich ML / Eva pool / CPU"]
     Server ==>|"/usr/src/app/upload"| Photos[("immich-photos-critical / photo-library PVC")]
     ML ==>|"/cache"| Models[("immich-ml-cache-critical / model-cache PVC")]
