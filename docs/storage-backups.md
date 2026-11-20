@@ -76,8 +76,8 @@ the old data was rebound.
 | Independent cluster recovery | Incomplete: no NAS or working emergency household export. Historical application archive paths are not an established current recovery set. |
 
 The household bucket does **not** remove the VolSync/CNPG hold: it resides on
-the cluster being protected. Renovate updates remain paused while independent
-backup protection is missing. Before enabling cluster backup schedules, provide an
+the cluster being protected. Renovate proposes dependency updates. Stateful upgrades use separately verified
+recovery points. Before enabling cluster backup schedules, provide an
 independent destination, credentials, an initial completed backup and an actual
 restore test. Preserve existing recovery copies until replacement protection
 has passed those checks. See [data-services.md](data-services.md),

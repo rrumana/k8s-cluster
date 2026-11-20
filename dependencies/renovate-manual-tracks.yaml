@@ -74,3 +74,9 @@ dependencies:
     # renovate: datasource=github-releases depName=immich-app/immich versioning=semver
     currentVersion: v3.4.2
     action: Resolve both published multiarch digests, update server and ML together, and refresh the Spark build input when it matches the upstream Python runtime.
+
+  promoterHelm:
+    deployedArtifact: cluster/platform/automation/renovate/promoter-cronjob.yaml
+    # renovate: datasource=github-releases depName=helm/helm versioning=semver-coerced
+    currentVersion: 4.3.2
+    action: Verify the linux-amd64 archive against the published Helm SHA-256 and update both HELM_VERSION and HELM_SHA256 before deploying.

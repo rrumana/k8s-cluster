@@ -98,8 +98,19 @@ Transient parser and OpenSearch failures remain indexing errors.
 
 When updating the provider, verify the upstream source, update both Dockerfile
 pins and reapply the patch. Build and push the provider for AMD64 and ARM64.
-Pin the resulting manifest-list digest in the Nextcloud values. From the repo
-root, run the fixture against the deployed provider and the console suite.
+Pin the resulting manifest-list digest in the Nextcloud values. For example,
+on the AMD64 build host with Harbor credentials configured, run from the repo
+root with a new private image tag:
+
+```sh
+provider_dir=cluster/apps/productivity/nextcloud/search-provider
+buildah build --build-arg BUILDPLATFORM=linux/amd64 --platform linux/amd64,linux/arm64 \
+  --manifest "$provider_image" "$provider_dir"
+buildah manifest push --all --digestfile /tmp/nextcloud-provider.digest \
+  "$provider_image" "docker://$provider_image"
+```
+
+Run the fixture against the deployed provider and the console suite.
 
 ```sh
 kubectl -n productivity exec -i deploy/nextcloud -c nextcloud -- \

@@ -115,6 +115,20 @@
       ],
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Keep the engine and dashboard versions in the OpenSearch operator resource in step with the promoted image",
+      "managerFilePatterns": [
+        "/^cluster/platform/observability/search/opensearch-logs-cluster\\.yaml$/"
+      ],
+      "matchStrings": [
+        "serviceName:\\s*opensearch-logs\\s+version:\\s*\"(?<currentValue>\\d+\\.\\d+\\.\\d+)\"",
+        "dashboards:\\s+enable:\\s*\\w+\\s+replicas:\\s*\\d+\\s+version:\\s*\"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
+      ],
+      "depNameTemplate": "docker.io/opensearchproject/opensearch",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
     }
   ],
   "packageRules": [
@@ -1358,37 +1372,38 @@
       "matchDatasources": [
         "docker"
       ],
-      "matchPackageNames": [
-        "harbor.rcrumana.xyz/mirror/linuxserver/qbittorrent"
-      ],
       "overridePackageName": "docker.io/linuxserver/qbittorrent",
       "registryUrls": [
         "https://index.docker.io"
       ],
-      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)_v(?<compatibility>2)\\.\\d+\\.\\d+-ls(?<revision>\\d+)$"
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)_v(?<compatibility>2)\\.\\d+\\.\\d+-ls(?<revision>\\d+)$",
+      "matchDepNames": [
+        "harbor.rcrumana.xyz/mirror/linuxserver/qbittorrent"
+      ],
+      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+_v2\\.\\d+\\.\\d+-ls\\d+$/"
     },
     {
       "description": "Exclude nonrelease shorthand tags from Gitea and runner image updates",
       "matchDatasources": [
         "docker"
       ],
-      "matchPackageNames": [
+      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+(?:-rootless)?$/",
+      "matchDepNames": [
         "docker.gitea.com/gitea",
         "docker.gitea.com/runner",
         "harbor.rcrumana.xyz/mirror/gitea/gitea",
         "harbor.rcrumana.xyz/mirror/gitea/runner"
-      ],
-      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+(?:-rootless)?$/"
+      ]
     },
     {
       "description": "Only stable numbered LinuxServer Lidarr builds are deployment candidates",
       "matchDatasources": [
         "docker"
       ],
-      "matchPackageNames": [
+      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+\\.\\d+-ls\\d+$/",
+      "matchDepNames": [
         "harbor.rcrumana.xyz/mirror/linuxserver/lidarr"
-      ],
-      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+\\.\\d+-ls\\d+$/"
+      ]
     },
     {
       "description": "Descheduler follows the active Kubernetes minor; review this together with a future control-plane upgrade",
@@ -1440,14 +1455,14 @@
       "matchDatasources": [
         "docker"
       ],
-      "matchPackageNames": [
-        "harbor.rcrumana.xyz/mirror/linuxserver/prowlarr"
-      ],
       "overridePackageName": "docker.io/linuxserver/prowlarr",
       "registryUrls": [
         "https://index.docker.io"
       ],
-      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+\\.\\d+-ls\\d+$/"
+      "allowedVersions": "/^\\d+\\.\\d+\\.\\d+\\.\\d+-ls\\d+$/",
+      "matchDepNames": [
+        "harbor.rcrumana.xyz/mirror/linuxserver/prowlarr"
+      ]
     },
     {
       "description": "Track Immich server, CPU ML and the Spark build input together from its numbered GitHub releases",

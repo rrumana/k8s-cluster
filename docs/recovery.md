@@ -22,8 +22,8 @@ Do not print, upload or put these values in shell arguments. Keep old encryption
 keys for snapshots encrypted with them. An etcd snapshot containing Secretbox
 records requires the corresponding provider keys as well as the snapshot.
 
-The independent backup destination and its automation remain unfinished, and
-Renovate updates remain paused while that protection is missing. Retain existing
+The independent backup destination and its automation remain unfinished.
+Renovate runs daily and opens changes for review. Retain existing
 keys and any recoverable snapshots; their existence alone does not establish a
 complete or current offsite backup.
 
