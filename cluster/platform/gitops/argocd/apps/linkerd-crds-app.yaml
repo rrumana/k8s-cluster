@@ -13,7 +13,7 @@ spec:
     repoURL: harbor.rcrumana.xyz/thirdparty-charts
     chart: linkerd-crds
     # renovate: datasource=helm depName=linkerd-crds versioning=helm registryUrl=https://helm.linkerd.io/edge
-    targetRevision: "2026.11.1"
+    targetRevision: "2026.11.2"
     helm:
       releaseName: linkerd-crds
       values: |
