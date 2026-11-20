@@ -87,6 +87,11 @@ export function extractRenderedImages(contents) {
   for (const match of contents.matchAll(pattern)) {
     if (!match[1].includes('{{') && hasVersion(match[1])) references.add(match[1]);
   }
+  // The operator injects this image into Prometheus and Alertmanager pods.
+  const configReloader = /^[ \t]*-[ \t]*["']?--prometheus-config-reloader=([^\s"'#]+)/gm;
+  for (const match of contents.matchAll(configReloader)) {
+    if (hasVersion(match[1])) references.add(match[1]);
+  }
   return [...references].sort();
 }
 

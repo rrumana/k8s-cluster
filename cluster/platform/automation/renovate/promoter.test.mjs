@@ -129,6 +129,12 @@ assert.deepEqual(extractRenderedImages(rendered), [
   'quay.io/prometheus/prometheus:v3.7.0',
 ]);
 
+assert.deepEqual(extractRenderedImages(`
+args:
+  - --prometheus-config-reloader=harbor.rcrumana.xyz/mirror/prometheus-operator/prometheus-config-reloader:v0.95.2
+  - --config-reloader-cpu-request=10m
+`), ['harbor.rcrumana.xyz/mirror/prometheus-operator/prometheus-config-reloader:v0.95.2']);
+
 const renderedCrds = `
 properties:
   image:
