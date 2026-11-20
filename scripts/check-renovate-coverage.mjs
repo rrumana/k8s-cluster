@@ -200,6 +200,10 @@ if (!kubernetesMinor || deschedulerRule?.allowedVersions !== `/^v?0\\.${kubernet
   fail('the descheduler Renovate release line must match the kubeadm Kubernetes minor');
 }
 
+if (!renovate.ignorePaths?.includes('cluster/platform/base/kube-system/snapshot-controller/upstream/**')) {
+  fail('track the complete vendored snapshot-controller release through its manual dependency');
+}
+
 const manualTrackPath = path.join(repoRoot, 'dependencies/renovate-manual-tracks.yaml');
 const manualTracks = fs.readFileSync(manualTrackPath, 'utf8');
 const requiredManualTracks = [

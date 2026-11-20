@@ -19,7 +19,8 @@
   "ignorePaths": [
     "snapshots/**",
     "cluster/platform/base/data/data-operators/postgres-operator/cnpg-*.yaml",
-    "cluster/platform/registry/harbor/vendor/**"
+    "cluster/platform/registry/harbor/vendor/**",
+    "cluster/platform/base/kube-system/snapshot-controller/upstream/**"
   ],
   "argocd": {
     "managerFilePatterns": [
