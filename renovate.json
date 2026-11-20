@@ -1052,7 +1052,8 @@
         "cluster/apps/media/**"
       ],
       "groupName": "Media application updates",
-      "groupSlug": "media-applications"
+      "groupSlug": "media-applications",
+      "rebaseWhen": "behind-base-branch"
     },
     {
       "description": "Gate observability and search updates while keeping independent components separate",

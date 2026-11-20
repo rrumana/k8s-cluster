@@ -32,7 +32,7 @@ spec:
               app.kubernetes.io/name: data-prepper
       containers:
         - name: data-prepper
-          image: harbor.rcrumana.xyz/mirror/opensearchproject/data-prepper:2.16.0
+          image: harbor.rcrumana.xyz/mirror/opensearchproject/data-prepper:2.17.0@sha256:e5bad3b97dea9b38db77e230b965fce246e013b24e783bc668848e88ccbbc1d6
           imagePullPolicy: IfNotPresent
           env:
             - name: JAVA_OPTS
