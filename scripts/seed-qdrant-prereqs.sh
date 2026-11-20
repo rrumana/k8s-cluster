@@ -12,7 +12,7 @@ HARBOR_CHARTS_REPO="oci://${HARBOR_HOST}/thirdparty-charts"
 SECRET_PATH=apps/databases/qdrant-api-keys
 
 # renovate: datasource=helm depName=qdrant versioning=helm registryUrl=https://qdrant.github.io/qdrant-helm
-QDRANT_CHART_VERSION="1.18.2"
+QDRANT_CHART_VERSION="1.20.2"
 
 need_cmd() {
   command -v "$1" >/dev/null 2>&1 || {
@@ -158,8 +158,8 @@ helm pull qdrant \
 helm push "${work_dir}/qdrant-${QDRANT_CHART_VERSION}.tgz" "$HARBOR_CHARTS_REPO"
 
 source_images=(
-  "docker.io/qdrant/qdrant:v1.18.2-unprivileged@sha256:b79aaa49ce7a7e5b7e9cf3fe76be400c911457084b4b7af47487c1c9ae5962e5"
-  "registry.suse.com/bci/bci-base:16.1@sha256:a59a0a6130e137e06f40d01109e30cc5ddba2f9c046d337d1e566c552a84c8ea"
+  "docker.io/qdrant/qdrant:v1.20.2-unprivileged@sha256:f60765106f26981dabc593d88fe4d0c8138893442c7c59d62257390891b65277"
+  "registry.suse.com/bci/bci-base:16.1@sha256:ebbc1059b7a969f50a41d186d1bbb390b65b348e89e4c0bf74e62ee3d8c72dbf"
 )
 destination_repositories=(
   "${HARBOR_HOST}/mirror/qdrant/qdrant"
