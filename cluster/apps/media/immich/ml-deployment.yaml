@@ -22,7 +22,7 @@ spec:
         linkerd.io/inject: enabled
         # Pin the verified multi-architecture proxy index.
         config.linkerd.io/proxy-image: harbor.rcrumana.xyz/proxy-ghcr/linkerd/proxy
-        config.linkerd.io/proxy-version: edge-26.11.1@sha256:1334bb108f2dfb54389e6147b48cb6cd6f99789e9b759a71252d53caf11d016e
+        config.linkerd.io/proxy-version: edge-26.11.2@sha256:0eefc665d1975a0fce9136849dd1215b198d1f58695aa9a1c439ad147b9c3d82
       labels:
         app: immich
         component: machine-learning

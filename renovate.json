@@ -145,6 +145,19 @@
       "depNameTemplate": "docker.io/opensearchproject/opensearch",
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Track the multiarch Linkerd proxy pin for the Spark-hosted Immich worker",
+      "managerFilePatterns": [
+        "/^cluster/apps/media/immich/ml-deployment\\.yaml$/"
+      ],
+      "matchStrings": [
+        "config\\.linkerd\\.io/proxy-version: (?<currentValue>edge-[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "depNameTemplate": "ghcr.io/linkerd/proxy",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "regex:^edge-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
     }
   ],
   "packageRules": [
@@ -1231,6 +1244,18 @@
       "matchFileNames": [
         "cluster/platform/service-mesh/linkerd/**",
         "cluster/platform/gitops/argocd/apps/linkerd*.yaml"
+      ],
+      "groupName": "Linkerd stack updates",
+      "groupSlug": "linkerd-stack",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Update the explicit ARM64 proxy with the Linkerd release",
+      "matchDepNames": [
+        "ghcr.io/linkerd/proxy"
+      ],
+      "matchFileNames": [
+        "cluster/apps/media/immich/ml-deployment.yaml"
       ],
       "groupName": "Linkerd stack updates",
       "groupSlug": "linkerd-stack",
