@@ -109,6 +109,19 @@
     },
     {
       "customType": "regex",
+      "description": "Track the Gitea Actions chart runner and nested Docker daemon image pins",
+      "managerFilePatterns": [
+        "/^cluster/apps/development/gitea-runner/values\\.yaml$/"
+      ],
+      "matchStrings": [
+        "registry: harbor\\.rcrumana\\.xyz\\s+repository: (?<depName>mirror/(?:gitea/runner|library/docker))\\s+tag: (?<currentValue>[^\\s]+)\\s+digest: (?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "depNameTemplate": "harbor.rcrumana.xyz/{{{depName}}}",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
       "description": "Track the image digests used by the Valkey Helm releases behind the global Harbor mirror",
       "managerFilePatterns": [
         "/^cluster/platform/base/data/data-definitions/valkey/[^/]+/values\\.yaml$/"
