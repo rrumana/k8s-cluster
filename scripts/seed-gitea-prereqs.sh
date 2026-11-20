@@ -67,7 +67,7 @@ source_images=(
   "docker.gitea.com/runner:6.0.0@sha256:f9a1f17484398b861c25a763b81febfb394b17b72e0522c25d8067d7b484f347"
   "docker.gitea.com/runner-images:ubuntu-latest@sha256:5b2160caf22a66bdd70da35cc92d0a44dfa84a43c7eecb88843feb3cf7b170f1"
   "docker.io/library/docker:29.9.3-dind-rootless@sha256:e3d0fa70055956693134873845b743bbe35b5199c68a52347032ae3e5dbac9a0"
-  "docker.io/library/busybox:1.38.0@sha256:1cfa4e2b09e127b9c4ed43578d3f3c18e7d44ea47b9ea98475c0cbe9086525f8"
+  "docker.io/library/busybox:1.38.0@sha256:f97baa533a26513c453a362be331a43eb60214302f449c16571b23cea141dce4"
   "docker.io/bitnami/kubectl:latest@sha256:8919c149c2e3d6860e0143c117900e64d71395172aaef0e01e604bb98c8e7ce0"
   "docker.io/bitnami/valkey:latest@sha256:b3aab5a205bc332520ff7ae168c392d98c85f75840e409598dd814443f3cd27d"
   "docker.io/bitnami/valkey-sentinel:latest@sha256:86801058575132d33030de7bb5207344676344562b5254b547dcd8c64619b172"
