@@ -29,7 +29,7 @@ spec:
           annotations:
             summary: OpenWebUI has fewer than two available replicas
         - alert: DeepSeekInferenceUnavailable
-          expr: (sum(up{namespace="ai",service="tensorfold-deepseek41"}) < 1) or absent(up{namespace="ai",service="tensorfold-deepseek41"})
+          expr: (sum by (namespace, service) (up{namespace="ai",service="tensorfold-deepseek41"}) < 1) or absent(up{namespace="ai",service="tensorfold-deepseek41"})
           for: 5m
           labels: {severity: warning}
           annotations:

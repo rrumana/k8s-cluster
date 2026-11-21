@@ -57,6 +57,20 @@ STARTTLS, and routes warning/critical alerts to the administrator. Watchdog and
 InfoInhibitor are discarded; an external dead-man receiver remains outstanding.
 Test actual notification receipt after changing delivery configuration.
 
+A Kubernetes node outage sends one alert per affected node after three minutes.
+The rule also detects a wired outage when both kubelet and node-exporter scrapes
+fail on the same host. Same-node pod readiness, crash-loop and kubelet warnings
+are inhibited through five minutes of recovery. Pod warnings without an assigned
+node and independent service failures follow the normal email route. The two
+DaemonSet scheduling and rollout warnings share a 15-minute batch across namespaces.
+
+The [host utilization rules](../cluster/platform/observability/monitoring/node-and-workload-alerts.yaml)
+exclude the two Sparks from the percentage-based memory warning because model
+residency uses about 96% of their unified memory. A Spark system NVMe warning
+requires queue depth above 10 together with average read or write latency above
+20 ms, or no completed I/O, for 30 minutes. Other disks retain the queue-depth
+threshold. Test routing with a local receiver when replaying outages.
+
 Capacity rules distinguish the Eva application pool from dedicated Spark
 capacity, and compare both requests and observed memory against surviving-host
 capacity. They are planning signals: placement, local volumes, PDBs and shared

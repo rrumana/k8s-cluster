@@ -1,0 +1,108 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: node-and-workload-alerts
+  namespace: monitoring
+  labels: {release: kube-prometheus-stack}
+spec:
+  groups:
+    - name: kubernetes-node-availability
+      rules:
+        - alert: KubeNodeUnavailable
+          expr: |
+            group by (cluster, node) (
+              (kube_node_status_condition{job="kube-state-metrics",condition="Ready",status="true"} == 0
+                and on (cluster, node) kube_node_spec_unschedulable{job="kube-state-metrics"} == 0)
+              or
+              (
+                label_replace(up{job="kubelet",metrics_path="/metrics",node!=""} == 0,
+                  "host_ip", "$1", "instance", "(.+):[0-9]+")
+                and on (cluster, host_ip)
+                  label_replace(up{job="node-exporter"} == 0, "host_ip", "$1", "instance", "(.+):[0-9]+")
+                and on (cluster, node) kube_node_spec_unschedulable{job="kube-state-metrics"} == 0
+              )
+              or
+              (kube_node_spec_taint{job="kube-state-metrics",key="node.kubernetes.io/unreachable",effect="NoSchedule"} == 1
+                unless on (cluster, node) kube_node_spec_taint{job="kube-state-metrics",key=~"ToBeDeletedByClusterAutoscaler|cloud.google.com/impending-node-termination|aws-node-termination-handler/spot-itn"} == 1)
+            )
+          for: 3m
+          # Cover the five-minute crash-loop lookback while node agents settle.
+          keep_firing_for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: Kubernetes node {{ $labels.node }} is unavailable
+            description: Check node reachability, kubelet and the Ready condition.
+            runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubenodenotready/
+        - record: kube_pod:assigned_node
+          expr: max by (cluster, namespace, pod, uid, node) (kube_pod_info{job="kube-state-metrics",node!=""})
+        - record: kube_pod:not_ready
+          expr: |
+            max by (cluster, job, namespace, pod, uid) (
+              kube_pod_status_phase{job="kube-state-metrics",phase=~"Pending|Unknown"} == 1
+              or (kube_pod_status_phase{job="kube-state-metrics",phase="Running"} == 1
+                  and on (cluster, namespace, pod, uid)
+                    kube_pod_status_ready{job="kube-state-metrics",condition="true"} == 0)
+            )
+            and on (cluster, namespace, pod, uid) kube_pod_owner{job="kube-state-metrics",owner_kind!="Job"}
+            unless on (cluster, namespace, pod, uid) kube_pod_status_reason{job="kube-state-metrics",reason="SchedulingGated"} == 1
+        - record: kube_pod_container:crash_looping
+          expr: max_over_time(kube_pod_container_status_waiting_reason{job="kube-state-metrics",reason="CrashLoopBackOff"}[5m]) >= 1
+        # The fallback retains unscheduled pods and warnings with missing metadata.
+        - alert: KubePodNotReady
+          expr: |
+            kube_pod:not_ready * on (cluster, namespace, pod, uid) group_left(node) kube_pod:assigned_node
+            or on (cluster, namespace, pod, uid) kube_pod:not_ready
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: Pod {{ $labels.namespace }}/{{ $labels.pod }} has been unready for 15 minutes
+            runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepodnotready/
+        - alert: KubePodCrashLooping
+          expr: |
+            kube_pod_container:crash_looping * on (cluster, namespace, pod, uid) group_left(node) kube_pod:assigned_node
+            or on (cluster, namespace, pod, uid) kube_pod_container:crash_looping
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: Container {{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.pod }} is crash-looping
+            runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepodcrashlooping/
+    - name: host-utilization
+      rules:
+        # Spark node-exporter targets use the reserved LAN addresses in docs/architecture.md.
+        - alert: NodeMemoryHighUtilization
+          expr: |
+            100 * (1 - node_memory_MemAvailable_bytes{job="node-exporter",instance!~"192[.]168[.]1[.](19|20):9100"}
+              / node_memory_MemTotal_bytes{job="node-exporter"}) > 90
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: Memory utilization on {{ $labels.instance }} has exceeded 90% for 15 minutes
+            runbook_url: https://runbooks.prometheus-operator.dev/runbooks/node/nodememoryhighutilization/
+        - alert: NodeDiskIOSaturation
+          expr: |
+            (instance_device:node_disk_io_time_weighted_seconds:rate5m{instance!~"192[.]168[.]1[.](19|20):9100"}
+              or instance_device:node_disk_io_time_weighted_seconds:rate5m{device!="nvme0n1"}) > 10
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: Disk queue depth on {{ $labels.instance }} {{ $labels.device }} has exceeded 10 for 30 minutes
+            runbook_url: https://runbooks.prometheus-operator.dev/runbooks/node/nodediskiosaturation/
+        - alert: SparkDiskIOSaturation
+          expr: |
+            (instance_device:node_disk_io_time_weighted_seconds:rate5m{instance=~"192[.]168[.]1[.](19|20):9100",device="nvme0n1"} > 10)
+            and on (instance, device) (
+              rate(node_disk_read_time_seconds_total{job="node-exporter",device="nvme0n1"}[5m])
+                > 0.020 * rate(node_disk_reads_completed_total{job="node-exporter",device="nvme0n1"}[5m])
+              or
+              rate(node_disk_write_time_seconds_total{job="node-exporter",device="nvme0n1"}[5m])
+                > 0.020 * rate(node_disk_writes_completed_total{job="node-exporter",device="nvme0n1"}[5m])
+              or
+              (rate(node_disk_reads_completed_total{job="node-exporter",device="nvme0n1"}[5m])
+                + rate(node_disk_writes_completed_total{job="node-exporter",device="nvme0n1"}[5m]) == 0)
+            )
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: Slow NVMe I/O on {{ $labels.instance }} {{ $labels.device }}
+            description: For 30 minutes the average queue exceeded 10 with read or write latency above 20 ms, or with no completed I/O.
+            runbook_url: https://runbooks.prometheus-operator.dev/runbooks/node/nodediskiosaturation/

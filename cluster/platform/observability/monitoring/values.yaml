@@ -28,6 +28,14 @@ defaultRules:
     # and distinguish current CronJob failures from recovered historical runs.
     KubeMemoryOvercommit: true
     KubeJobFailed: true
+    # Replacements in node-and-workload-alerts.yaml consolidate node outages,
+    # attribute pod symptoms and account for Spark host utilization.
+    KubeNodeNotReady: true
+    KubeNodeUnreachable: true
+    KubePodNotReady: true
+    KubePodCrashLooping: true
+    NodeMemoryHighUtilization: true
+    NodeDiskIOSaturation: true
   rules:
     kubeApiserverBurnrate: false
     kubeProxy: false
