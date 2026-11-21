@@ -22,7 +22,7 @@ configMapGenerator:
       - KV_SHARD=1
       - GRAPH_CAP=32
       - PROMPT_CACHE_GIB=0.5
-      - PAIR_GENERATION=mia-c7f2b85-1m-pool4m-c16-shard1-g32-cx7-20261120-post-reset
+      - PAIR_GENERATION=mia-c7f2b85-1m-pool4m-c16-shard1-g32-cx7-20261120-gid-discovery
       - MIN_AVAIL_GIB=112
       - MEMGUARD_GIB=2.5
 labels:

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Launch a TensorFold rank with a generation barrier and the recipe's host-memory guard."""
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -39,6 +40,22 @@ def available_gib():
         if line.startswith('MemAvailable:'):
             return int(line.split()[1]) / 1048576
     raise RuntimeError('MemAvailable is missing')
+
+
+def roce_gid_index(devices, rank, sysfs=Path('/sys/class/infiniband')):
+    # TensorFold accepts one local index for both direct-link rails.
+    ports = [sysfs / device / 'ports/1' for device in devices.split(',')]
+    addresses = [ipaddress.IPv6Address(f'::ffff:192.168.{subnet}.{10 + rank}')
+                 for subnet in (100, 101)]
+    if len(ports) != len(addresses):
+        raise ValueError('expected two CX7 rails')
+    for entry in sorted((ports[0] / 'gids').iterdir(), key=lambda path: int(path.name)):
+        index = entry.name
+        if all(ipaddress.IPv6Address((port / 'gids' / index).read_text().strip()) == address
+               and (port / 'gid_attrs/types' / index).read_text().strip() == 'RoCE v2'
+               for port, address in zip(ports, addresses)):
+            return index
+    raise RuntimeError(f'no common IPv4 RoCE v2 GID index on {devices} for rank {rank}')
 
 
 def main():
@@ -96,8 +113,6 @@ def main():
     knobs = {k: os.environ[k] for k in ['CONTEXT', 'POOL', 'PARALLEL', 'DRAFTS', 'RDMA', 'PAIR_GENERATION']}
     knobs.update(KV_SHARD=shard, PROMPT_CACHE_GIB=prompt_cache, GRAPH_CAP=graph_cap)
     fingerprint = hashlib.sha256(json.dumps(knobs, sort_keys=True).encode()).hexdigest()
-    synchronize(rank, '192.168.100.10', '192.168.100.11', fingerprint,
-                timeout=1800, port=25061)
     drafts = os.environ['DRAFTS'] == '1'
     rdma = os.environ['RDMA'] == '1'
     env = os.environ.copy()
@@ -105,7 +120,7 @@ def main():
                TF_DS_STREAMS=str(parallel), TF_DS_REPLAY_FLOOR='1',
                TF_DS_RANK_CACHE=cache, TF_DS_KIT=kit,
                TENSORFOLD_CUDA_KERNELS=kit+'/aot', TF_DS_ENGRAM=engram,
-               TF_DS_TOKEN_MAP=token_map, TF_RDMA_GID_INDEX='3',
+               TF_DS_TOKEN_MAP=token_map,
                TF_RDMA_IDLE_S='2', TF_RDMA_NAP_US='500',
                TF_DS_GRAPHS='1', TF_DS_GRAPH_CAP=str(graph_cap), TF_DS_HC_SIDE='1',
                TF_DS_L2_PREFETCH='1', TF_DS_ENGRAM_AIO='1',
@@ -117,8 +132,12 @@ def main():
                    TF_DS_KV_SHARD_TWINS='1', TF_DS_KV_SHARD_CHECK='1024')
     if rdma:
         env['TF_RDMA_DEVICES'] = env['NCCL_IB_HCA']
+        index = roce_gid_index(env['TF_RDMA_DEVICES'], rank)
+        env.update(TF_RDMA_GID_INDEX=index, NCCL_IB_GID_INDEX=index)
     else:
         env.pop('TF_RDMA_DEVICES', None)
+    synchronize(rank, '192.168.100.10', '192.168.100.11', fingerprint,
+                timeout=1800, port=25061)
     if rank == 0:
         command = ['tensorfold-native', 'serve', model, '--backend', 'cuda',
                    '--host', '192.168.1.19', '--port', '8888',

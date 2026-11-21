@@ -37,7 +37,6 @@ spec:
           env:
             - {name: NODE_RANK, value: '0'}
             - {name: NCCL_IB_HCA, value: 'rocep1s0f1,roceP2p1s0f1'}
-            - {name: NCCL_IB_GID_INDEX, value: '3'}
             - {name: NCCL_SOCKET_IFNAME, value: enp1s0f1np1}
             - {name: NCCL_NET, value: IB}
             - {name: NCCL_NET_PLUGIN, value: none}
@@ -124,7 +123,6 @@ spec:
           env:
             - {name: NODE_RANK, value: '1'}
             - {name: NCCL_IB_HCA, value: 'rocep1s0f0,roceP2p1s0f0'}
-            - {name: NCCL_IB_GID_INDEX, value: '3'}
             - {name: NCCL_SOCKET_IFNAME, value: enp1s0f0np0}
             - {name: NCCL_NET, value: IB}
             - {name: NCCL_NET_PLUGIN, value: none}
