@@ -1,0 +1,42 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: protect-vault-audit-access
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: [CREATE, UPDATE, CONNECT]
+        resources: [pods, pods/exec, pods/attach, pods/ephemeralcontainers, replicationcontrollers]
+      - apiGroups: [apps, batch]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, replicasets, statefulsets, daemonsets, jobs, cronjobs]
+  matchConditions:
+    - name: security-namespace
+      expression: request.namespace == 'security'
+  validations:
+    - expression: >-
+        request.userInfo.groups.exists(g, g in ['system:masters', 'kubeadm:cluster-admins']) ||
+        request.userInfo.username in ['ryan.rumana+admin@gmail.com', 'system:serviceaccount:argocd:argocd-application-controller'] ||
+        (request.userInfo.username in [
+          'system:serviceaccount:kube-system:deployment-controller',
+          'system:serviceaccount:kube-system:replicaset-controller',
+          'system:serviceaccount:kube-system:statefulset-controller',
+          'system:serviceaccount:kube-system:cronjob-controller',
+          'system:serviceaccount:kube-system:job-controller'
+        ] && !has(request.subResource) && request.resource.resource in ['pods', 'replicasets', 'jobs']) ||
+        (request.resource.resource == 'pods' && !has(request.subResource) && request.operation == 'UPDATE' &&
+          ('system:nodes' in request.userInfo.groups ||
+           (request.userInfo.username == 'system:serviceaccount:security:vault' && dyn(object).spec == dyn(oldObject).spec)))
+      message: Security namespace workloads and interactive pod access are restricted to the owner and authorized reconciliation identities.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: protect-vault-audit-access
+spec:
+  policyName: protect-vault-audit-access
+  validationActions: [Deny, Audit]

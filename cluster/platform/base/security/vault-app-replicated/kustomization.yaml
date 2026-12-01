@@ -9,6 +9,7 @@ configMapGenerator:
 
 resources:
   - audit-storage.yaml
+  - protect-audit-access.yaml
   - certificates.yaml
   - networkpolicy.yaml
   - configmap.yaml
