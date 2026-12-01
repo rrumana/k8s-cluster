@@ -288,10 +288,10 @@ grafana:
           url: https://opensearch-logs.search.svc.cluster.local:9200
           basicAuth: true
           basicAuthUser: ${OPENSEARCH_USERNAME}
-          database: logs-*
           jsonData:
-            flavor: Opensearch
-            version: 3.0.0
+            database: logs-*
+            flavor: opensearch
+            version: "3.10.0"
             timeField: "@timestamp"
             maxConcurrentShardRequests: 5
             pplEnabled: true
