@@ -12,7 +12,7 @@ spec:
       annotations:
         # The ConfigMap is mounted with subPath, so bump this value whenever
         # fluent-bit.conf changes to trigger a controlled DaemonSet rollout.
-        homelab.rcrumana.xyz/fluent-bit-config-version: "5"
+        homelab.rcrumana.xyz/fluent-bit-config-version: "6"
       labels:
         app.kubernetes.io/name: fluent-bit
     spec:
@@ -37,11 +37,15 @@ spec:
           image: harbor.rcrumana.xyz/mirror/fluent/fluent-bit:5.2.0@sha256:e2718c47aaab7d99587fdffe78818549bdd09dee5e30a9199d2ff3da6e2c7628
           imagePullPolicy: IfNotPresent
           env:
+            - name: TZ
+              value: UTC
             - name: NODE_NAME
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
           ports:
+            - containerPort: 2021
+              name: audit-metrics
             - containerPort: 2020
               name: http-metrics
           readinessProbe:
@@ -64,6 +68,9 @@ spec:
               cpu: '1'
               memory: 512Mi
           volumeMounts:
+            - name: audit-signals
+              mountPath: /audit-signals
+              readOnly: true
             - name: config
               mountPath: /fluent-bit/etc/fluent-bit.conf
               subPath: fluent-bit.conf
@@ -79,6 +86,8 @@ spec:
             - name: state
               mountPath: /var/fluent-bit/state
       volumes:
+        - name: audit-signals
+          configMap: {name: audit-signals}
         - name: config
           configMap:
             name: fluent-bit-config

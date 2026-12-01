@@ -3,7 +3,12 @@ kind: Kustomization
 
 namespace: search
 
+configMapGenerator:
+  - name: audit-signals
+    files: [audit-signals.lua]
+
 resources:
+  - audit-metrics-ingress.yaml
   - native-backup-pvc.yaml
   - opensearch-logs-cluster.yaml
   - data-prepper-configmap.yaml

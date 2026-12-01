@@ -9,6 +9,9 @@ spec:
   selector:
     app.kubernetes.io/name: fluent-bit
   ports:
+    - name: audit-metrics
+      port: 2021
+      targetPort: audit-metrics
     - name: http-metrics
       port: 2020
       targetPort: http-metrics

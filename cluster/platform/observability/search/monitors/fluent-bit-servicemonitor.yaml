@@ -8,6 +8,9 @@ spec:
     matchLabels:
       app.kubernetes.io/name: fluent-bit
   endpoints:
+    - port: audit-metrics
+      path: /metrics
+      interval: 30s
     - port: http-metrics
       # v2 retains the existing counters and adds storage/backlog capacity
       # metrics needed to observe filesystem buffering.

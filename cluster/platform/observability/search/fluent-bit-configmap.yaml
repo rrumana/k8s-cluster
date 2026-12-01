@@ -72,6 +72,30 @@ data:
         Add         sourceNode ${NODE_NAME}
 
     [FILTER]
+        Name        lua
+        Match       audit.api
+        Script      /audit-signals/audit-signals.lua
+        Call        classify
+
+    [FILTER]
+        Name                log_to_metrics
+        Match               audit.api
+        Tag                 security_metrics
+        Metric_Mode         gauge
+        Metric_Name         last_event_seconds
+        Metric_Description  Timestamp of the latest matching Kubernetes audit event
+        Metric_Namespace    kubernetes_audit
+        Metric_Subsystem    security
+        Value_Field         signal_time
+        Regex               signal_kind .+
+        Add_Label           category signal_kind
+        Add_Label           actor signal_actor
+        Add_Label           target_namespace signal_namespace
+        Add_Label           action signal_action
+        Add_Label           result signal_result
+        Flush_Interval_Sec  5
+
+    [FILTER]
         Name        nest
         Match       audit.*
         Operation   nest
@@ -105,8 +129,14 @@ data:
         Add         cluster k8s-cluster
 
     [OUTPUT]
+        Name              prometheus_exporter
+        Match             security_metrics
+        Host              0.0.0.0
+        Port              2021
+
+    [OUTPUT]
         Name              http
-        Match             *
+        Match_Regex       ^(kube|audit)[.]
         Host              data-prepper.search.svc.cluster.local
         Port              2021
         URI               /logs
