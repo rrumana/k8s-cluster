@@ -14,7 +14,7 @@ end
 
 function classify(tag, ts, event)
     local ref = event.objectRef or {}
-    local actor = (event.user or {}).username or ""
+    local actor = (event.impersonatedUser or event.user or {}).username or ""
     local code = tonumber((event.responseStatus or {}).code)
     if not code or actor == "" or event.stage == "RequestReceived" then return 0, ts, event end
     local ns, resource, verb = ref.namespace or "cluster", ref.resource or "", event.verb
@@ -27,9 +27,12 @@ function classify(tag, ts, event)
     elseif protected[ns] and (ref.subresource == "exec" or ref.subresource == "attach" or ref.subresource == "portforward") then
         signal = "interactive_pod_access"
     elseif protected[ns] and ref.subresource == "token" and (denied or not actor:match("^system:node:")) then
+        if not denied and actor == "system:serviceaccount:security:external-secrets"
+            and ns == "security" and ref.name == "external-secrets" then return 0, ts, event end
         signal = "service_account_token_request"
     elseif (resource == "clusterrolebindings" or (protected[ns] and resource == "rolebindings"))
         and (verb == "create" or verb == "update" or verb == "patch" or verb == "delete") then
+        if code == 404 and verb == "delete" then return 0, ts, event end
         signal = "rbac_binding_change"
     end
     if not signal then return 0, ts, event end
