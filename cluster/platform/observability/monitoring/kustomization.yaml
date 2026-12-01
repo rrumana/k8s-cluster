@@ -13,6 +13,7 @@ configMapGenerator:
         argocd.argoproj.io/sync-wave: "-40"
 
 resources:
+  - grafana-provisioning-rbac.yaml
   - grafana-oidc-externalsecret.yaml
   - control-plane
   - capacity-and-batch-alerts.yaml
