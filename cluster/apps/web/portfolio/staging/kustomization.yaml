@@ -11,6 +11,13 @@ resources:
   - networkpolicy.yaml
   - vpa.yaml
 
+configMapGenerator:
+  - name: portfolio-staging-robots
+    literals:
+      - |
+        robots.txt=User-agent: *
+        Disallow: /
+
 labels:
   - pairs:
       app.kubernetes.io/name: portfolio-staging

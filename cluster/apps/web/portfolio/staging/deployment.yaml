@@ -36,10 +36,19 @@ spec:
                 matchLabels:
                   app: portfolio-staging
               topologyKey: kubernetes.io/hostname
+      volumes:
+        - name: robots
+          configMap:
+            name: portfolio-staging-robots
       containers:
         - name: portfolio
-          image: harbor.rcrumana.xyz/apps-private/portfolio@sha256:64b15aeb2c732e0cd3067101e14c567aeff68ff6b5da46cc95084f57f71ac317
+          image: harbor.rcrumana.xyz/apps-private/portfolio@sha256:8aa928133295f6971cb6b26e5564bae29c1858ff28cc1f8cb1509f70fc6144bd
           imagePullPolicy: Always
+          volumeMounts:
+            - name: robots
+              mountPath: /app/static/dist/robots.txt
+              subPath: robots.txt
+              readOnly: true
           securityContext:
             runAsNonRoot: true
             runAsUser: 10001
