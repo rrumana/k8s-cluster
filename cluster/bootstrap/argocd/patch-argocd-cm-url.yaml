@@ -5,5 +5,4 @@ metadata:
 data:
   url: https://argocd.rcrumana.xyz
   accounts.homepage: apiKey
-  # Retain during Homepage credential migration.
-  accounts.admin: apiKey, login
+  admin.enabled: "false"

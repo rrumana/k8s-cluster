@@ -110,8 +110,11 @@ Seed administrator OIDC prerequisites with
 ExternalSecret mappings or Authentik environment dependencies. The helper retains
 existing Argo CD, Grafana and Harbor client secrets under
 `kv/apps/identity/admin-oidc`; providers and applications consume the same values.
-Argo CD keeps existing local automation tokens; its SSO RBAC grants administration
-only to the owner email and gives other SSO identities no default access. Grafana
+Argo CD uses Authentik for human access. Its SSO RBAC grants administration
+only to the owner email and gives other SSO identities no default access. The
+built-in admin is disabled. Homepage uses the API-only `homepage` account
+to read application status. During an identity outage, use the owner's existing
+Kubernetes and GitOps access for recovery. Grafana
 uses automatic OIDC login and retains existing service credentials. Harbor keeps
 robot/registry authentication and declares OIDC settings through an ExternalSecret.
 The separate `ceph-dashboard-identity` Application refreshes IdP metadata and
