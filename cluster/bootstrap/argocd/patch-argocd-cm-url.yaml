@@ -4,5 +4,6 @@ metadata:
   name: argocd-cm
 data:
   url: https://argocd.rcrumana.xyz
-  # Preserve the existing bootstrap administrator capabilities.
+  accounts.homepage: apiKey
+  # Retain during Homepage credential migration.
   accounts.admin: apiKey, login
