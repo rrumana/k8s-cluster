@@ -9,6 +9,24 @@ resources:
   - https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.2/manifests/install.yaml
 
 patches:
+  # Sync operations use the controller. Keep the API server's cross-namespace
+  # permissions limited to workload inspection and application discovery.
+  - target:
+      kind: ClusterRole
+      name: argocd-server
+    patch: |-
+      - op: replace
+        path: /rules
+        value:
+          - apiGroups: [""]
+            resources: ["events"]
+            verbs: ["list"]
+          - apiGroups: [""]
+            resources: ["pods", "pods/log"]
+            verbs: ["get"]
+          - apiGroups: ["argoproj.io"]
+            resources: ["applications", "applicationsets"]
+            verbs: ["get", "list", "watch"]
   - path: patch-argocd-cm-identity.yaml
     target:
       kind: ConfigMap
