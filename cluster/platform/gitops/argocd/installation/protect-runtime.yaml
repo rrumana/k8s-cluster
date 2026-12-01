@@ -39,11 +39,11 @@ spec:
           'system:serviceaccount:kube-system:statefulset-controller',
           'system:serviceaccount:kube-system:job-controller',
           'system:serviceaccount:kube-system:cronjob-controller'
-        ] && request.subResource == '' && request.resource.resource in ['pods', 'replicasets', 'jobs']) ||
+        ] && !has(request.subResource) && request.resource.resource in ['pods', 'replicasets', 'jobs']) ||
         ('system:nodes' in request.userInfo.groups &&
           ((request.resource.resource == 'serviceaccounts' && request.subResource == 'token' &&
             has(dyn(object).spec.boundObjectRef) && dyn(object).spec.boundObjectRef.kind == 'Pod') ||
-           (request.resource.resource == 'pods' && request.subResource == '' && request.operation == 'UPDATE')))
+           (request.resource.resource == 'pods' && !has(request.subResource) && request.operation == 'UPDATE')))
       message: Argo CD runtime changes and credential access require an authorized owner or reconciliation identity.
 ---
 apiVersion: admissionregistration.k8s.io/v1
