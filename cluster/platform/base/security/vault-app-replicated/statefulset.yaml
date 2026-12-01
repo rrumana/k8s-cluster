@@ -39,6 +39,19 @@ spec:
                   app.kubernetes.io/name: vault
                   vault.rcrumana.xyz/generation: app-replicated
               topologyKey: kubernetes.io/hostname
+      initContainers:
+        - name: prepare-private-audit
+          image: harbor.rcrumana.xyz/mirror/hashicorp/vault:2.2.2@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6
+          command: [sh, -ec, 'umask 077; mkdir -p "/audit/$POD_NAME"; chmod 0700 "/audit/$POD_NAME"']
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef: {fieldPath: metadata.name}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: private-audit, mountPath: /audit}
       containers:
         - name: vault
           image: harbor.rcrumana.xyz/mirror/hashicorp/vault:2.2.2@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6
@@ -55,7 +68,8 @@ spec:
               [ -n "${API_ADDR}" ] && sed -Ei "s|API_ADDR|${API_ADDR?}|g" /tmp/storageconfig.hcl;
               [ -n "${TRANSIT_ADDR}" ] && sed -Ei "s|TRANSIT_ADDR|${TRANSIT_ADDR?}|g" /tmp/storageconfig.hcl;
               [ -n "${RAFT_ADDR}" ] && sed -Ei "s|RAFT_ADDR|${RAFT_ADDR?}|g" /tmp/storageconfig.hcl;
-              /usr/local/bin/docker-entrypoint.sh vault server -config=/tmp/storageconfig.hcl
+              sh /audit-tools/rotate-audit.sh &
+              exec /usr/local/bin/docker-entrypoint.sh vault server -config=/tmp/storageconfig.hcl
           env:
             - name: HOST_IP
               valueFrom:
@@ -130,6 +144,12 @@ spec:
           securityContext:
             allowPrivilegeEscalation: false
           volumeMounts:
+            - name: private-audit
+              mountPath: /vault/audit
+              subPathExpr: $(VAULT_K8S_POD_NAME)
+            - name: audit-rotation
+              mountPath: /audit-tools
+              readOnly: true
             - name: tls
               mountPath: /vault/tls
               readOnly: true
@@ -149,6 +169,10 @@ spec:
       serviceAccountName: vault
       terminationGracePeriodSeconds: 10
       volumes:
+        - name: private-audit
+          persistentVolumeClaim: {claimName: vault-private-audit}
+        - name: audit-rotation
+          configMap: {name: vault-audit-rotation}
         - name: tls
           secret:
             secretName: vault-api-tls

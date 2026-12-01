@@ -3,7 +3,12 @@ kind: Kustomization
 
 namespace: security
 
+configMapGenerator:
+  - name: vault-audit-rotation
+    files: [rotate-audit.sh]
+
 resources:
+  - audit-storage.yaml
   - certificates.yaml
   - networkpolicy.yaml
   - configmap.yaml
