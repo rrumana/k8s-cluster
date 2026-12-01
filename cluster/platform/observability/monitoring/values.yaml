@@ -247,37 +247,62 @@ grafana:
       labelValue: "1"
       searchNamespace: monitoring
       resource: configmap
+      skipReload: true
+      provider:
+        updateIntervalSeconds: 30
     datasources:
-      resource: configmap
+      enabled: false
     resources:
       requests:
         cpu: 10m
         memory: 128Mi
       limits:
         memory: 256Mi
-  additionalDataSources:
-    - name: OpenSearch
-      uid: opensearch-logs
-      type: grafana-opensearch-datasource
-      access: proxy
-      url: https://opensearch-logs.search.svc.cluster.local:9200
-      basicAuth: true
-      basicAuthUser: ${OPENSEARCH_USERNAME}
-      database: logs-*
-      jsonData:
-        flavor: Opensearch
-        version: 3.0.0
-        timeField: "@timestamp"
-        maxConcurrentShardRequests: 5
-        pplEnabled: true
-        tlsSkipVerify: false
-        tlsAuthWithCACert: true
-        logMessageField: message
-        logLevelField: level
-      secureJsonData:
-        basicAuthPassword: ${OPENSEARCH_PASSWORD}
-        tlsCACert: ${OPENSEARCH_CA}
-      editable: true
+  # The Grafana chart mounts these files at startup and includes them in
+  # the pod configuration checksum. Preserve UIDs used by existing dashboards.
+  datasources:
+    datasource.yaml:
+      apiVersion: 1
+      datasources:
+        - name: Prometheus
+          type: prometheus
+          uid: prometheus
+          url: http://kube-prometheus-stack-prometheus.monitoring:9090/
+          access: proxy
+          isDefault: true
+          jsonData:
+            httpMethod: POST
+            timeInterval: 10s
+        - name: Alertmanager
+          type: alertmanager
+          uid: alertmanager
+          url: http://kube-prometheus-stack-alertmanager.monitoring:9093/
+          access: proxy
+          jsonData:
+            handleGrafanaManagedAlerts: false
+            implementation: prometheus
+        - name: OpenSearch
+          uid: opensearch-logs
+          type: grafana-opensearch-datasource
+          access: proxy
+          url: https://opensearch-logs.search.svc.cluster.local:9200
+          basicAuth: true
+          basicAuthUser: ${OPENSEARCH_USERNAME}
+          database: logs-*
+          jsonData:
+            flavor: Opensearch
+            version: 3.0.0
+            timeField: "@timestamp"
+            maxConcurrentShardRequests: 5
+            pplEnabled: true
+            tlsSkipVerify: false
+            tlsAuthWithCACert: true
+            logMessageField: message
+            logLevelField: level
+          secureJsonData:
+            basicAuthPassword: ${OPENSEARCH_PASSWORD}
+            tlsCACert: ${OPENSEARCH_CA}
+          editable: true
 
   resources:
     requests:
