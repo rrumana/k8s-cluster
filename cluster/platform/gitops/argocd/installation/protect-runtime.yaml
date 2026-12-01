@@ -1,0 +1,55 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: protect-argocd-runtime
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "CONNECT"]
+        resources:
+          - pods
+          - pods/ephemeralcontainers
+          - pods/exec
+          - pods/attach
+          - pods/portforward
+          - serviceaccounts/token
+          - replicationcontrollers
+          - secrets
+      - apiGroups: ["apps", "batch"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: [deployments, statefulsets, daemonsets, replicasets, jobs, cronjobs]
+  matchConditions:
+    - name: argocd-only
+      expression: request.namespace == 'argocd'
+    - name: runtime-or-legacy-token
+      expression: >-
+        request.resource.resource != 'secrets' ||
+        (has(object.type) && object.type == 'kubernetes.io/service-account-token')
+  validations:
+    - expression: >-
+        request.userInfo.groups.exists(g, g in ['system:masters', 'kubeadm:cluster-admins']) ||
+        request.userInfo.username in ['ryan.rumana+admin@gmail.com', 'system:serviceaccount:argocd:argocd-application-controller'] ||
+        (request.userInfo.username in [
+          'system:serviceaccount:kube-system:deployment-controller',
+          'system:serviceaccount:kube-system:replicaset-controller',
+          'system:serviceaccount:kube-system:statefulset-controller',
+          'system:serviceaccount:kube-system:job-controller',
+          'system:serviceaccount:kube-system:cronjob-controller'
+        ] && request.subResource == '' && request.resource.resource in ['pods', 'replicasets', 'jobs']) ||
+        ('system:nodes' in request.userInfo.groups &&
+          ((request.resource.resource == 'serviceaccounts' && request.subResource == 'token' &&
+            has(object.spec.boundObjectRef) && object.spec.boundObjectRef.kind == 'Pod') ||
+           (request.resource.resource == 'pods' && request.subResource == '' && request.operation == 'UPDATE')))
+      message: Argo CD runtime changes and credential access require an authorized owner or reconciliation identity.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: protect-argocd-runtime
+spec:
+  policyName: protect-argocd-runtime
+  validationActions: [Deny, Audit]
