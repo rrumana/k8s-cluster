@@ -56,6 +56,7 @@ data:
         Logical_Op  OR
         Regex       verb ^(create|update|patch|delete|deletecollection)$
         Regex       $objectRef['resource'] ^secrets$
+        Regex       $objectRef['subresource'] ^(exec|attach|portforward|token)$
 
     [FILTER]
         Name        modify
@@ -63,6 +64,8 @@ data:
         # Defense against a future audit-policy change exposing bodies.
         Remove      requestObject
         Remove      responseObject
+        # Exec arguments and other query parameters can contain credentials.
+        Remove      requestURI
         # Free-form annotation keys conflict with OpenSearch dotted mappings.
         # They remain in the local audit files.
         Remove      annotations

@@ -18,6 +18,7 @@ resources:
   - control-plane
   - capacity-and-batch-alerts.yaml
   - node-and-workload-alerts.yaml
+  - security-alerts.yaml
   - alertmanager-externalsecret.yaml
   - alertmanager-smtp-egress.yaml
   - grafana-dashboard-linkerd.yaml

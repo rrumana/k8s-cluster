@@ -1,0 +1,18 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: privileged-access-alerts
+  namespace: monitoring
+  labels: {release: kube-prometheus-stack}
+spec:
+  groups:
+    - name: protected-runtime-access
+      rules:
+        - alert: ArgoRuntimeAdmissionDenied
+          expr: sum(increase(apiserver_validating_admission_policy_check_total{policy="protect-argocd-runtime",enforcement_action="deny"}[10m])) > 0
+          labels:
+            severity: warning
+            namespace: argocd
+          annotations:
+            summary: Kubernetes denied an Argo CD runtime request
+            description: Inspect Kubernetes audit events for namespace argocd during the preceding ten minutes. Check the actor, verb, object reference and response status before changing policy.
