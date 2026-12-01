@@ -271,7 +271,7 @@ data:
       ],
       "refresh": "30s",
       "schemaVersion": 42,
-      "tags": ["qdrant", "databases"],
+      "tags": ["qdrant", "databases", "vector-search"],
       "templating": {"list": []},
       "time": {"from": "now-6h", "to": "now"},
       "timezone": "browser",
