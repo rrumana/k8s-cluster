@@ -51,6 +51,17 @@ def reconcile(request, client_secret, owner_policy):
     request("POST", "sys/auth/oidc/tune", {"listing_visibility": "unauth"})
 
 
+def reconcile_audit(request):
+    devices = request("GET", "sys/audit")["data"]
+    expected = {"file_path": "/vault/audit/audit.log", "mode": "0600", "log_raw": "false"}
+    private = devices.get("private/")
+    if private is None:
+        request("PUT", "sys/audit/private", {"type": "file", "options": expected})
+        return
+    if private["type"] != "file" or any(private["options"].get(k) != v for k, v in expected.items()):
+        raise RuntimeError("Existing private audit device differs from GitOps configuration")
+
+
 def main():
     context = ssl.create_default_context(cafile="/vault-ca/ca.crt")
     token = None
@@ -77,6 +88,7 @@ def main():
         "jwt": Path("/identity-auth/token").read_text(),
     })
     token = login["auth"]["client_token"]
+    reconcile_audit(request)
     reconcile(request, os.environ["OIDC_CLIENT_SECRET"], Path("/identity/owner-policy.hcl").read_text())
     print("Vault owner OIDC is configured; Kubernetes machine authentication and recovery access are unchanged.")
 

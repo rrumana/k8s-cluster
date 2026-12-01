@@ -17,3 +17,15 @@ path "auth/oidc/role/homelab-owner" {
 path "sys/policies/acl/homelab-owner" {
   capabilities = ["create", "read", "update"]
 }
+path "sys/audit" {
+  capabilities = ["read", "sudo"]
+}
+# Permit only the private file backend. No authority to remove an audit device.
+path "sys/audit/private" {
+  capabilities = ["create", "update", "sudo"]
+  required_parameters = ["type", "options"]
+  allowed_parameters = {
+    "type" = ["file"]
+    "options" = [{ "file_path" = "/vault/audit/audit.log", "mode" = "0600", "log_raw" = "false" }]
+  }
+}
