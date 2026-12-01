@@ -1,16 +1,17 @@
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
 metadata:
   name: fluent-bit-metrics-ingress
 spec:
-  podSelector:
+  endpointSelector:
     matchLabels: {app.kubernetes.io/name: fluent-bit}
-  policyTypes: [Ingress]
   ingress:
-    - ports: [{port: 2020, protocol: TCP}]
-    - from:
-        - namespaceSelector:
-            matchLabels: {kubernetes.io/metadata.name: monitoring}
-          podSelector:
-            matchLabels: {app.kubernetes.io/name: prometheus}
-      ports: [{port: 2021, protocol: TCP}]
+    - fromEntities: [all]
+      toPorts:
+        - ports: [{port: "2020", protocol: TCP}]
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            k8s:app.kubernetes.io/name: prometheus
+      toPorts:
+        - ports: [{port: "2021", protocol: TCP}]
