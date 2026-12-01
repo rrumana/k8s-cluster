@@ -26,8 +26,18 @@ backups remain held; it must not contain the only copy of important source.
 The instance runner is in `ci`, has capacity one, uses rootless DinD, and has
 no host mounts or Kubernetes token. Registration uses the instance token at
 Vault `kv/apps/development/gitea-actions-runner:token`. Repository build secrets
-belong in Gitea Actions secrets. Review workflow changes before giving them
-secrets; fork/untrusted contributions require an approval boundary.
+belong in repository-scoped Gitea Actions secrets. All projects can use
+`ubuntu-latest` for ordinary CI. Job containers receive no Docker socket,
+host volumes or Kubernetes identity. The runner's rootless Docker daemon itself
+still uses a privileged Kubernetes sidecar on a shared node.
+
+When a build needs additional access, record the repository, operation,
+destination, approving owner and expiry in a LAB ticket. Prefer a scoped
+registry robot for publishing. If host-level privileges are necessary, use a
+separate isolated runner registered to that repository. A runner label only
+selects a worker. Keep elevated jobs behind reviewed protected branches and
+exclude fork pull requests from privileged jobs and release credentials.
+Remove the grant after its expiry or when the build no longer needs it.
 
 ## Harbor and reproducible artifacts
 

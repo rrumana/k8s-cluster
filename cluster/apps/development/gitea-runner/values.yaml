@@ -84,7 +84,8 @@ statefulset:
         network: ""
         privileged: false
         valid_volumes: []
-        docker_host: unix:///var/run/docker.sock
+        # Use the daemon to launch jobs without passing its socket to job containers.
+        docker_host: "-"
         force_pull: true
         force_rebuild: false
         require_docker: true
