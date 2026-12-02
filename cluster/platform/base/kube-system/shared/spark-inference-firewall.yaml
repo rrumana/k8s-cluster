@@ -18,7 +18,7 @@ metadata:
 spec:
   nodeSelector:
     matchLabels:
-      kubernetes.io/hostname: spark-1
+      homelab.rcrumana.xyz/accelerator: nvidia-gb10
   enableDefaultDeny:
     ingress: true
     egress: false
