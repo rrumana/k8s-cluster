@@ -64,8 +64,6 @@ data:
         # Defense against a future audit-policy change exposing bodies.
         Remove      requestObject
         Remove      responseObject
-        # Exec arguments and other query parameters can contain credentials.
-        Remove      requestURI
         # Free-form annotation keys conflict with OpenSearch dotted mappings.
         # They remain in the local audit files.
         Remove      annotations
@@ -76,6 +74,13 @@ data:
         Match       audit.api
         Script      /audit-signals/audit-signals.lua
         Call        classify
+
+    [FILTER]
+        Name        modify
+        Match       audit.*
+        # Classify the exact probe locally, then discard potentially sensitive
+        # arguments before either log export or metric generation.
+        Remove      requestURI
 
     [FILTER]
         Name                log_to_metrics

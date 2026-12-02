@@ -23,7 +23,7 @@ spec:
             max by (category, actor, target_namespace, action, result) (
               kubernetes_audit_security_last_event_seconds{category="rbac_binding_change",actor="system:serviceaccount:argocd:argocd-application-controller",action="patch/clusterrolebindings",target_namespace="cluster",result="200"}
               or kubernetes_audit_security_last_event_seconds{category="rbac_binding_change",actor="system:serviceaccount:argocd:argocd-application-controller",action="patch/rolebindings",target_namespace=~"argocd|security",result="200"}
-              or kubernetes_audit_security_last_event_seconds{category="interactive_pod_access",actor="kubernetes-admin",action="get/exec",target_namespace="security",result="101"}
+              or kubernetes_audit_security_last_event_seconds{category="vault_health_probe",actor="kubernetes-admin",action="get/exec",target_namespace="security",result="101"}
             )
         - alert: RecurringKubernetesPrivilegedAccess
           expr: time() - cluster_audit:recurring_privileged_access:last_event_seconds < 300

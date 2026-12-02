@@ -12,6 +12,30 @@ local function expected_reader(actor, ns)
         or actor == "system:serviceaccount:kube-system:generic-garbage-collector"
 end
 
+-- Match the exact read-only request made by the node auto-unseal timer.
+-- Never put the URI or command arguments in exported labels.
+local health_command = {"wget", "-qO-", "-T", "6",
+    "http://127.0.0.1:8200/v1/sys/health?standbyok=true&sealedcode=200&uninitcode=200"}
+local function vault_health_probe(event, ref)
+    if event.impersonatedUser or not (ref.name or ""):match("^vault%-app%-replicated%-[012]$") then return false end
+    local path, query = (event.requestURI or ""):match("^([^?]+)%?(.+)$")
+    if path ~= "/api/v1/namespaces/security/pods/" .. ref.name .. "/exec" then return false end
+    local count, container = 0, false
+    for param in query:gmatch("[^&]+") do
+        local key, value = param:match("^([^=]+)=(.*)$")
+        if key == "command" then
+            count = count + 1
+            value = value:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
+            if value ~= health_command[count] then return false end
+        elseif key == "container" and value == "vault" and not container then
+            container = true
+        elseif not ((key == "stderr" or key == "stdout") and value == "true") then
+            return false
+        end
+    end
+    return container and count == #health_command
+end
+
 function classify(tag, ts, event)
     local ref = event.objectRef or {}
     local actor = (event.impersonatedUser or event.user or {}).username or ""
@@ -26,6 +50,10 @@ function classify(tag, ts, event)
         signal = "workload_secret_read"
     elseif protected[ns] and (ref.subresource == "exec" or ref.subresource == "attach" or ref.subresource == "portforward") then
         signal = "interactive_pod_access"
+        if ns == "security" and resource == "pods" and ref.subresource == "exec" and verb == "get"
+            and code == 101 and actor == "kubernetes-admin" and vault_health_probe(event, ref) then
+            signal = "vault_health_probe"
+        end
     elseif protected[ns] and ref.subresource == "token" and (denied or not actor:match("^system:node:")) then
         if not denied and actor == "system:serviceaccount:security:external-secrets"
             and ns == "security" and ref.name == "external-secrets" then return 0, ts, event end
