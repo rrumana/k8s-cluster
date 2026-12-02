@@ -28,6 +28,15 @@ spec:
           'system:serviceaccount:kube-system:cronjob-controller',
           'system:serviceaccount:kube-system:job-controller'
         ] && !has(request.subResource) && request.resource.resource in ['pods', 'replicasets', 'jobs']) ||
+        (request.userInfo.username == 'system:serviceaccount:kube-system:generic-garbage-collector' &&
+          request.operation == 'UPDATE' && request.resource.resource == 'jobs' && !has(request.subResource) &&
+          request.name == 'vault-identity-reconcile' && has(oldObject.metadata.deletionTimestamp) &&
+          oldObject.metadata.finalizers == ['foregroundDeletion'] &&
+          (!has(object.metadata.finalizers) || size(object.metadata.finalizers) == 0) &&
+          dyn(object).spec == dyn(oldObject).spec &&
+          object.metadata.?labels == oldObject.metadata.?labels &&
+          object.metadata.?annotations == oldObject.metadata.?annotations &&
+          object.metadata.?ownerReferences == oldObject.metadata.?ownerReferences) ||
         (request.resource.resource == 'pods' && !has(request.subResource) && request.operation == 'UPDATE' &&
           ('system:nodes' in request.userInfo.groups ||
            (request.userInfo.username == 'system:serviceaccount:security:vault' && dyn(object).spec == dyn(oldObject).spec)))
