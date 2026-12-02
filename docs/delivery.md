@@ -142,7 +142,7 @@ Each referenced ticket visible to the Gitea PR Links member gets one clickable
 comment per PR. Edits, closes, reopens and merges update that comment. Removing
 the key marks the reference removed. Ticket status stays under workspace control.
 The [repository list](../cluster/apps/productivity/huly/gitea/repositories.json)
-scopes delivery to the cluster, nodes, portfolio and Game of Life repositories.
+scopes delivery to the cluster, NixOS fleet, portfolio and Game of Life repositories.
 
 The internal bridge verifies Gitea's signature, persists the PR number on Ceph
 and reads its current state with a restricted read-only bot. Its Huly identity is
