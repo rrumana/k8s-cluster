@@ -17,3 +17,12 @@ labels:
       app.kubernetes.io/name: unifi-os-server
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
+
+configMapGenerator:
+  - name: unifi-ulp-device-info
+    files:
+      - sudo=ulp-device-id.sh
+      - device-info.conf=ulp-device-info.conf
+    options:
+      annotations:
+        argocd.argoproj.io/sync-wave: "-40"

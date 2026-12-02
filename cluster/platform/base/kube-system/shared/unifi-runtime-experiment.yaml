@@ -25,7 +25,11 @@ spec:
         !(has(object.spec.hostPID) && object.spec.hostPID) && !(has(object.spec.hostIPC) && object.spec.hostIPC) &&
         object.spec.serviceAccountName == 'unifi-os-server' &&
         has(object.spec.automountServiceAccountToken) && !object.spec.automountServiceAccountToken &&
-        (!has(object.spec.volumes) || object.spec.volumes.all(v, has(v.emptyDir))) &&
+        (!has(object.spec.volumes) || object.spec.volumes.all(v, has(v.emptyDir) ||
+          (has(v.configMap) && v.configMap.name.startsWith('unifi-ulp-device-info-')) ||
+          (has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName in [
+            'lab13-check-persistent', 'lab13-check-var-log', 'lab13-check-data', 'lab13-check-srv',
+            'lab13-check-var-lib-unifi', 'lab13-check-var-lib-mongodb', 'lab13-check-rabbitmq-ssl']))) &&
         !has(object.spec.initContainers) && !has(object.spec.ephemeralContainers) &&
         object.spec.containers.size() == 1 &&
         object.spec.containers.all(c,
