@@ -42,7 +42,7 @@ spec:
             name: portfolio-staging-robots
       containers:
         - name: portfolio
-          image: harbor.rcrumana.xyz/apps-private/portfolio@sha256:8aa928133295f6971cb6b26e5564bae29c1858ff28cc1f8cb1509f70fc6144bd
+          image: harbor.rcrumana.xyz/apps-private/portfolio@sha256:78ac748e5c8bac56b64b8bad8d51c9a5e7e6582877bdba0770c6806a882f04eb
           imagePullPolicy: Always
           volumeMounts:
             - name: robots
