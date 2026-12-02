@@ -29,8 +29,11 @@ spec:
         - name: tensorfold
           image: harbor.rcrumana.xyz/apps-private/tensorfold-deepseek41@sha256:55f324e2a0fc5ba6c45472b8ebc8b684f90861fd6edbb0d5e1ae62070ac89ee5
           command: [/opt/nvidia/nvidia_entrypoint.sh, python3, -S, /launcher/supervise.py]
-          # RDMA requires direct access to the host verbs devices.
-          securityContext: {privileged: true}
+          # The launcher raises RLIMIT_MEMLOCK for registered RDMA memory.
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL], add: [SYS_RESOURCE]}
+            seccompProfile: {type: RuntimeDefault}
           ports: [{name: http, containerPort: 8888}]
           envFrom:
             - configMapRef: {name: tensorfold-settings}
@@ -51,8 +54,8 @@ spec:
             - {name: HF_HUB_OFFLINE, value: '1'}
             - {name: OMP_NUM_THREADS, value: '1'}
           resources:
-            requests: {cpu: '12', memory: 100Gi, nvidia.com/gpu: '1'}
-            limits: {memory: 112Gi, nvidia.com/gpu: '1'}
+            requests: {cpu: '12', memory: 100Gi, nvidia.com/gpu: '1', homelab.rcrumana.xyz/spark-rdma: '1'}
+            limits: {memory: 112Gi, nvidia.com/gpu: '1', homelab.rcrumana.xyz/spark-rdma: '1'}
           startupProbe:
             exec:
               command: [python3, -S, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8888/health', timeout=3).read()"]
@@ -66,15 +69,12 @@ spec:
             timeoutSeconds: 5
           volumeMounts:
             - {name: data, mountPath: /data, readOnly: true}
-            - {name: rdma, mountPath: /dev/infiniband}
             - {name: shm, mountPath: /dev/shm}
             - {name: launcher, mountPath: /launcher, readOnly: true}
             - {name: auth, mountPath: /auth, readOnly: true}
       volumes:
         - name: data
           hostPath: {path: /var/lib/ai/models, type: Directory}
-        - name: rdma
-          hostPath: {path: /dev/infiniband, type: Directory}
         - name: shm
           emptyDir: {medium: Memory, sizeLimit: 4Gi}
         - name: launcher
@@ -115,8 +115,11 @@ spec:
         - name: tensorfold
           image: harbor.rcrumana.xyz/apps-private/tensorfold-deepseek41@sha256:55f324e2a0fc5ba6c45472b8ebc8b684f90861fd6edbb0d5e1ae62070ac89ee5
           command: [/opt/nvidia/nvidia_entrypoint.sh, python3, -S, /launcher/supervise.py]
-          # RDMA requires direct access to the host verbs devices.
-          securityContext: {privileged: true}
+          # The launcher raises RLIMIT_MEMLOCK for registered RDMA memory.
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL], add: [SYS_RESOURCE]}
+            seccompProfile: {type: RuntimeDefault}
           ports: [{name: http, containerPort: 8888}]
           envFrom:
             - configMapRef: {name: tensorfold-settings}
@@ -137,8 +140,8 @@ spec:
             - {name: HF_HUB_OFFLINE, value: '1'}
             - {name: OMP_NUM_THREADS, value: '1'}
           resources:
-            requests: {cpu: '12', memory: 100Gi, nvidia.com/gpu: '1'}
-            limits: {memory: 112Gi, nvidia.com/gpu: '1'}
+            requests: {cpu: '12', memory: 100Gi, nvidia.com/gpu: '1', homelab.rcrumana.xyz/spark-rdma: '1'}
+            limits: {memory: 112Gi, nvidia.com/gpu: '1', homelab.rcrumana.xyz/spark-rdma: '1'}
           startupProbe:
             exec:
               command: [python3, -S, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8888/health', timeout=3).read()"]
@@ -152,15 +155,12 @@ spec:
             timeoutSeconds: 5
           volumeMounts:
             - {name: data, mountPath: /data, readOnly: true}
-            - {name: rdma, mountPath: /dev/infiniband}
             - {name: shm, mountPath: /dev/shm}
             - {name: launcher, mountPath: /launcher, readOnly: true}
             - {name: auth, mountPath: /auth, readOnly: true}
       volumes:
         - name: data
           hostPath: {path: /var/lib/ai/models, type: Directory}
-        - name: rdma
-          hostPath: {path: /dev/infiniband, type: Directory}
         - name: shm
           emptyDir: {medium: Memory, sizeLimit: 4Gi}
         - name: launcher
