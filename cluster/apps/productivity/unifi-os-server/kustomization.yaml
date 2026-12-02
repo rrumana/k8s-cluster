@@ -26,3 +26,10 @@ configMapGenerator:
     options:
       annotations:
         argocd.argoproj.io/sync-wave: "-40"
+  - name: unifi-network-mongo-check
+    files:
+      - sudo=network-mongo-check.sh
+      - order.conf=network-order.conf
+    options:
+      annotations:
+        argocd.argoproj.io/sync-wave: "-40"

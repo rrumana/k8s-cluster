@@ -15,34 +15,46 @@ spec:
   matchConditions:
     - name: selected-runtime
       expression: has(object.spec.runtimeClassName) && object.spec.runtimeClassName == 'unifi-cgroup'
+  variables:
+    - name: rehearsal
+      expression: >-
+        object.metadata.name.startsWith('lab13-') && has(object.metadata.labels) &&
+        'lab13-isolation' in object.metadata.labels && object.metadata.labels['lab13-isolation'] == object.metadata.name
+    - name: production
+      expression: >-
+        object.metadata.name.startsWith('unifi-os-server-') && has(object.metadata.labels) &&
+        !('lab13-isolation' in object.metadata.labels) && 'app' in object.metadata.labels &&
+        object.metadata.labels['app'] == 'unifi-os-server' && has(object.metadata.ownerReferences) &&
+        object.metadata.ownerReferences.exists(r, r.kind == 'ReplicaSet' && has(r.controller) && r.controller &&
+          r.name.startsWith('unifi-os-server-'))
   validations:
     - expression: >-
-        request.namespace == 'productivity' && object.metadata.name.startsWith('lab13-') &&
-        has(object.metadata.labels) && 'lab13-isolation' in object.metadata.labels &&
-        object.metadata.labels['lab13-isolation'] == object.metadata.name &&
+        request.namespace == 'productivity' && (variables.rehearsal || variables.production) &&
         has(object.spec.hostUsers) && object.spec.hostUsers == false &&
         !(has(object.spec.hostNetwork) && object.spec.hostNetwork) &&
         !(has(object.spec.hostPID) && object.spec.hostPID) && !(has(object.spec.hostIPC) && object.spec.hostIPC) &&
         object.spec.serviceAccountName == 'unifi-os-server' &&
         has(object.spec.automountServiceAccountToken) && !object.spec.automountServiceAccountToken &&
         (!has(object.spec.volumes) || object.spec.volumes.all(v, has(v.emptyDir) ||
-          (has(v.configMap) && v.configMap.name.startsWith('unifi-ulp-device-info-')) ||
-          (has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName in [
+          (has(v.configMap) && (v.configMap.name.startsWith('unifi-ulp-device-info-') || v.configMap.name.startsWith('unifi-network-mongo-check-'))) ||
+          (has(v.persistentVolumeClaim) && ((variables.production && v.persistentVolumeClaim.claimName in ['unifi-os-server-persistent-critical', 'unifi-os-server-var-log-critical', 'unifi-os-server-data-critical', 'unifi-os-server-srv-critical', 'unifi-os-server-var-lib-unifi-critical', 'unifi-os-server-var-lib-mongodb-critical', 'unifi-os-server-rabbitmq-ssl-critical']) || (variables.rehearsal && v.persistentVolumeClaim.claimName in [
             'lab13-check-persistent', 'lab13-check-var-log', 'lab13-check-data', 'lab13-check-srv',
-            'lab13-check-var-lib-unifi', 'lab13-check-var-lib-mongodb', 'lab13-check-rabbitmq-ssl']))) &&
+            'lab13-check-var-lib-unifi', 'lab13-check-var-lib-mongodb', 'lab13-check-rabbitmq-ssl']))))) &&
         !has(object.spec.initContainers) && !has(object.spec.ephemeralContainers) &&
         object.spec.containers.size() == 1 &&
         object.spec.containers.all(c,
           c.image == 'harbor.rcrumana.xyz/mirror/lemker/unifi-os-server@sha256:26aacd939f5d2cfddc3b14e72de61a5a81bc70c0c6eeca3ea5de2f5e94a89203' &&
+          (!variables.production || (!has(c.command) && !has(c.args))) &&
           has(c.securityContext) &&
           !(has(c.securityContext.privileged) && c.securityContext.privileged) &&
           has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation &&
           has(c.securityContext.seccompProfile) && c.securityContext.seccompProfile.type == 'RuntimeDefault' &&
           (!has(c.securityContext.capabilities) || !has(c.securityContext.capabilities.add))) &&
         (request.operation != 'CREATE' ||
-         request.userInfo.groups.exists(g, g in ['kubeadm:cluster-admins','system:masters']) ||
-         request.userInfo.username == 'ryan.rumana+admin@gmail.com')
-      message: This runtime is reserved for owner-created isolated UniFi diagnostic pods.
+         (variables.production && request.userInfo.username == 'system:serviceaccount:kube-system:replicaset-controller') ||
+         (variables.rehearsal && (request.userInfo.groups.exists(g, g in ['kubeadm:cluster-admins','system:masters']) ||
+         request.userInfo.username == 'ryan.rumana+admin@gmail.com')))
+      message: This runtime is restricted to the isolated UniFi rehearsal and controller workloads.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
