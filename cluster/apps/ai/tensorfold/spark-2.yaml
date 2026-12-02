@@ -1,0 +1,6 @@
+device:
+  - name: spark-rdma-rank-1
+    groups:
+      - paths:
+          - path: /dev/infiniband/uverbs0
+          - path: /dev/infiniband/uverbs2

@@ -22,7 +22,10 @@ spec:
           image: harbor.rcrumana.xyz/proxy-dockerhub/squat/generic-device-plugin@sha256:8dc84958301f054bf72d9753a7a2c9af3d6642a9844b34d1171b3f2cdb4a15f6
           args:
             - --domain=homelab.rcrumana.xyz
-            - --device={"name":"spark-rdma","groups":[{"paths":[{"path":"/dev/infiniband/uverbs1"},{"path":"/dev/infiniband/uverbs3"}]}]}
+            - --config=/config/$(NODE_NAME).yaml
+          env:
+            - name: NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
           securityContext:
             runAsUser: 0
             allowPrivilegeEscalation: false
@@ -35,9 +38,12 @@ spec:
           ports: [{name: health, containerPort: 8080}]
           readinessProbe: {httpGet: {path: /health, port: health}}
           volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
             - {name: plugins, mountPath: /var/lib/kubelet/device-plugins}
             - {name: devices, mountPath: /dev/infiniband, readOnly: true}
       volumes:
+        - name: config
+          configMap: {name: spark-rdma-devices}
         - name: plugins
           hostPath: {path: /var/lib/kubelet/device-plugins, type: Directory}
         - name: devices

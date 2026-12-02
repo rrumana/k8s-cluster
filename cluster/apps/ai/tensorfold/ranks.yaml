@@ -54,8 +54,8 @@ spec:
             - {name: HF_HUB_OFFLINE, value: '1'}
             - {name: OMP_NUM_THREADS, value: '1'}
           resources:
-            requests: {cpu: '12', memory: 100Gi, nvidia.com/gpu: '1', homelab.rcrumana.xyz/spark-rdma: '1'}
-            limits: {memory: 112Gi, nvidia.com/gpu: '1', homelab.rcrumana.xyz/spark-rdma: '1'}
+            requests: {cpu: '12', memory: 100Gi, nvidia.com/gpu: '1', homelab.rcrumana.xyz/spark-rdma-rank-0: '1'}
+            limits: {memory: 112Gi, nvidia.com/gpu: '1', homelab.rcrumana.xyz/spark-rdma-rank-0: '1'}
           startupProbe:
             exec:
               command: [python3, -S, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8888/health', timeout=3).read()"]
@@ -140,8 +140,8 @@ spec:
             - {name: HF_HUB_OFFLINE, value: '1'}
             - {name: OMP_NUM_THREADS, value: '1'}
           resources:
-            requests: {cpu: '12', memory: 100Gi, nvidia.com/gpu: '1', homelab.rcrumana.xyz/spark-rdma: '1'}
-            limits: {memory: 112Gi, nvidia.com/gpu: '1', homelab.rcrumana.xyz/spark-rdma: '1'}
+            requests: {cpu: '12', memory: 100Gi, nvidia.com/gpu: '1', homelab.rcrumana.xyz/spark-rdma-rank-1: '1'}
+            limits: {memory: 112Gi, nvidia.com/gpu: '1', homelab.rcrumana.xyz/spark-rdma-rank-1: '1'}
           startupProbe:
             exec:
               command: [python3, -S, -c, "import urllib.request; urllib.request.urlopen('http://192.168.1.19:8888/health', timeout=3).read()"]

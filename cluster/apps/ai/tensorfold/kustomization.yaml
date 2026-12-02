@@ -9,6 +9,12 @@ resources:
   - ranks.yaml
   - service.yaml
 configMapGenerator:
+  - name: spark-rdma-devices
+    options:
+      annotations: {argocd.argoproj.io/sync-wave: "-35"}
+    files:
+      - spark-1.yaml
+      - spark-2.yaml
   - name: tensorfold-launcher
     files:
       - supervise.py
