@@ -4,6 +4,7 @@ kind: Kustomization
 resources:
   - ../../../../bootstrap/argocd
   - protect-runtime.yaml
+  - protect-configuration.yaml
 
 # The namespaces Application owns this object. Bootstrap still creates it for
 # a fresh installation; Argo's ongoing self-management must not claim it.

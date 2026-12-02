@@ -1,0 +1,44 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: protect-argocd-configuration
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [configmaps, secrets]
+  matchConditions:
+    - name: argocd-only
+      expression: request.namespace == 'argocd'
+  validations:
+    - expression: >-
+        request.userInfo.groups.exists(g, g in ['system:masters', 'kubeadm:cluster-admins']) ||
+        request.userInfo.username in ['ryan.rumana+admin@gmail.com', 'system:serviceaccount:argocd:argocd-application-controller'] ||
+        (request.resource.resource == 'secrets' && (
+          (request.userInfo.username == 'system:serviceaccount:security:external-secrets' &&
+           request.name in ['argocd-oidc', 'gitea-k8s-cluster-repository', 'harbor-oci-repo-creds']) ||
+          (request.userInfo.username == 'system:serviceaccount:argocd:argocd-redis' && request.name == 'argocd-redis') ||
+          (request.userInfo.username == 'system:serviceaccount:argocd:argocd-server' && request.name == 'argocd-secret') ||
+          (request.userInfo.username == 'system:serviceaccount:cert-manager:cert-manager' &&
+           ((has(request.name) && request.name == 'argocd-server-tls') ||
+            (request.operation != 'DELETE' && has(object.metadata.ownerReferences) &&
+             object.metadata.ownerReferences.exists(o, o.kind == 'Certificate' && o.name == 'argocd-server-tls')) ||
+            (request.operation == 'DELETE' && has(oldObject.metadata.ownerReferences) &&
+             oldObject.metadata.ownerReferences.exists(o, o.kind == 'Certificate' && o.name == 'argocd-server-tls')))) ||
+          (request.userInfo.username == 'system:serviceaccount:kube-system:generic-garbage-collector' &&
+           request.operation == 'DELETE' && has(oldObject.metadata.ownerReferences))
+        )) ||
+        (request.resource.resource == 'configmaps' && request.name == 'kube-root-ca.crt' &&
+         request.userInfo.username == 'system:serviceaccount:kube-system:root-ca-cert-publisher')
+      message: Argo CD configuration writes are restricted to GitOps, the owner and resource-specific reconcilers.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: protect-argocd-configuration
+spec:
+  policyName: protect-argocd-configuration
+  validationActions: [Deny, Audit]
