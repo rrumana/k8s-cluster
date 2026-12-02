@@ -309,3 +309,23 @@ names rather than private Service IPs as client addresses.
 
 Contact the operator through the original trusted channel for an expired invitation,
 unexpected access or a lost device. Never send authentication secrets for support.
+
+## Privileged access monitoring
+
+Kubernetes privileged-access alerts go to the existing administrator email
+receiver. Use the alert time, actor, action, target namespace and HTTP result to
+find the event in the Kubernetes audit index. The object reference identifies
+the target. For impersonated requests compare the original and effective
+identities. Workload Secret-read detection covers the argocd, identity and
+security namespaces. The collector also checks interactive pod access, token
+requests and RBAC binding writes. The raw request URI and object bodies are
+excluded from new centrally shipped audit records.
+
+Vault writes HMAC-protected request and response records to its private file
+device. Use owner Kubernetes recovery access to inspect `/vault/audit` in the
+relevant Vault replica. After leadership changes check the previous leader too.
+Each replica has a separate directory on the replicated CephFS claim. Ordinary
+Grafana and OpenSearch readers have no access through the shared log pipeline.
+Cluster and storage administrators remain trusted. Files rotate daily or at
+32 MiB, with a retention limit of 30 days or 48 rotated segments per replica.
+Review available space and the Vault audit device on a low-storage alert.

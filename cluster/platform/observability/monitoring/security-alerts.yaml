@@ -25,3 +25,12 @@ spec:
           annotations:
             summary: "{{ $labels.actor }} performed {{ $labels.action }} in {{ $labels.target_namespace }} (HTTP {{ $labels.result }})"
             description: "Find the {{ $labels.category }} event in kubernetes_audit by actor, namespace and time. The object reference identifies the target and the audit ID correlates request stages. For impersonation, review both user and impersonatedUser."
+        - alert: VaultPrivateAuditStorageLow
+          expr: |
+            min(kubelet_volume_stats_available_bytes{namespace="security",persistentvolumeclaim="vault-private-audit"}
+              / kubelet_volume_stats_capacity_bytes{namespace="security",persistentvolumeclaim="vault-private-audit"}) < 0.20
+          for: 5m
+          labels: {severity: critical, namespace: security}
+          annotations:
+            summary: Private Vault audit storage has less than 20% free
+            description: Check CephFS health and per-replica rotation. Vault requests depend on successful delivery to an audit device.
