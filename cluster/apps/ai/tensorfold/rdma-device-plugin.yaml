@@ -1,0 +1,43 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: spark-rdma-device-plugin
+  annotations: {argocd.argoproj.io/sync-wave: "-30"}
+spec:
+  selector:
+    matchLabels: {app: spark-rdma-device-plugin}
+  template:
+    metadata:
+      labels: {app: spark-rdma-device-plugin}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        homelab.rcrumana.xyz/accelerator: nvidia-gb10
+        kubernetes.io/arch: arm64
+      tolerations:
+        - {key: homelab.rcrumana.xyz/accelerator, operator: Equal, value: nvidia-gb10, effect: NoSchedule}
+      containers:
+        - name: device-plugin
+          image: harbor.rcrumana.xyz/proxy-dockerhub/squat/generic-device-plugin@sha256:8dc84958301f054bf72d9753a7a2c9af3d6642a9844b34d1171b3f2cdb4a15f6
+          args:
+            - --domain=homelab.rcrumana.xyz
+            - --device={"name":"spark-rdma","groups":[{"paths":[{"path":"/dev/infiniband/uverbs1"},{"path":"/dev/infiniband/uverbs3"}]}]}
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          ports: [{name: health, containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /health, port: health}}
+          volumeMounts:
+            - {name: plugins, mountPath: /var/lib/kubelet/device-plugins}
+            - {name: devices, mountPath: /dev/infiniband, readOnly: true}
+      volumes:
+        - name: plugins
+          hostPath: {path: /var/lib/kubelet/device-plugins, type: Directory}
+        - name: devices
+          hostPath: {path: /dev/infiniband, type: Directory}

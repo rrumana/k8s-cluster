@@ -5,6 +5,7 @@ resources:
   - externalsecret.yaml
   - serviceaccount.yaml
   - monitoring.yaml
+  - rdma-device-plugin.yaml
   - ranks.yaml
   - service.yaml
 configMapGenerator:
