@@ -4,6 +4,7 @@ kind: Kustomization
 namespace: databases
 
 resources:
+  - serviceaccount.yaml
   - certificate.yaml
   - externalsecret.yaml
   - networkpolicy.yaml

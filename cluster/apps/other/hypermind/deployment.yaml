@@ -16,6 +16,7 @@ spec:
       labels:
         app: hypermind
     spec:
+      automountServiceAccountToken: false
       serviceAccountName: hypermind
       # Keep Hyperswarm ephemeral UDP ports out of the host namespace, where
       # they collide with Cilium transparent DNS forwarding for other Pods.

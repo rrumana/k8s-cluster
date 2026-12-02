@@ -1,5 +1,9 @@
 fullnameOverride: qdrant
 
+serviceAccount:
+  create: false
+  name: qdrant
+
 replicaCount: 3
 minReadySeconds: 10
 
@@ -17,7 +21,7 @@ podAnnotations:
   # Increment through GitOps after a TLS or API-key rotation. Qdrant reloads
   # REST certificates, but gRPC/peer TLS and environment variables need a pod
   # restart.
-  qdrant.rcrumana.xyz/rollout-revision: "1"
+  qdrant.rcrumana.xyz/rollout-revision: "2"
 
 additionalLabels:
   app.kubernetes.io/part-of: data-platform
