@@ -28,9 +28,10 @@ spec:
     - fromEntities: [world, unmanaged, init, ingress, kube-apiserver]
       toPorts: &servingPort
         - ports: [{port: "8888", protocol: TCP}]
-    - fromNodes:
+    - fromEndpoints:
         - matchExpressions:
-            - {key: kubernetes.io/hostname, operator: NotIn, values: [spark-1, spark-2]}
+            - {key: "node:kubernetes.io/hostname", operator: Exists}
+            - {key: "node:kubernetes.io/hostname", operator: NotIn, values: [spark-1, spark-2]}
       toPorts: *servingPort
     - fromEndpoints:
         - matchExpressions:
