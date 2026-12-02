@@ -20,10 +20,12 @@ spec:
     matchLabels:
       kubernetes.io/hostname: spark-1
   enableDefaultDeny:
-    ingress: false
+    ingress: true
     egress: false
   # Deny only new connections to the serving port. Local probes and the
   # host-network rank on spark-2 also use this port for readiness.
+  ingress:
+    - fromEntities: [all]
   ingressDeny:
     - fromEntities: [world, unmanaged, init, ingress, kube-apiserver]
       toPorts: &servingPort
