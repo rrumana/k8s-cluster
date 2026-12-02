@@ -10,3 +10,36 @@ spec:
   defaults:
     enable-host-firewall: "true"
     enable-node-selector-labels: "true"
+---
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: spark-inference-serving-port
+spec:
+  nodeSelector:
+    matchLabels:
+      kubernetes.io/hostname: spark-1
+  enableDefaultDeny:
+    ingress: false
+    egress: false
+  # Deny only new connections to the serving port. Local probes and the
+  # host-network rank on spark-2 also use this port for readiness.
+  ingressDeny:
+    - fromEntities: [world, unmanaged, init, ingress, kube-apiserver]
+      toPorts: &servingPort
+        - ports: [{port: "8888", protocol: TCP}]
+    - fromNodes:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: NotIn, values: [spark-1, spark-2]}
+      toPorts: *servingPort
+    - fromEndpoints:
+        - matchExpressions:
+            - {key: "k8s:io.kubernetes.pod.namespace", operator: Exists}
+            - {key: "k8s:io.kubernetes.pod.namespace", operator: NotIn, values: [ai, monitoring]}
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": ai}
+          matchExpressions:
+            - {key: "k8s:io.cilium.k8s.policy.serviceaccount", operator: NotIn, values: [llm-gateway]}
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": monitoring}
+          matchExpressions:
+            - {key: "k8s:io.cilium.k8s.policy.serviceaccount", operator: NotIn, values: [kube-prometheus-stack-prometheus]}
+      toPorts: *servingPort
