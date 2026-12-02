@@ -6,7 +6,7 @@ metadata:
     argocd.argoproj.io/sync-wave: "-30"
   labels: { app: arr-stack }
 spec:
-  replicas: 0
+  replicas: 1
   strategy: { type: Recreate }
   selector:
     matchLabels: { app: arr-stack }
@@ -36,6 +36,8 @@ spec:
           - name: ndots
             value: "2"
       volumes:
+        - name: gluetun-runtime
+          emptyDir: {}
         - name: dev-net-tun
           hostPath: { path: /dev/net/tun, type: CharDevice }
         - name: gluetun
@@ -76,16 +78,6 @@ spec:
             defaultMode: 0755
 
       initContainers:
-        - name: sysctl-init
-          image: harbor.rcrumana.xyz/proxy-dockerhub/library/busybox:1.38
-          securityContext:
-            privileged: true
-          command: ["sh","-c",<<-'EOS'
-            set -eux
-            sysctl -w net.ipv4.conf.all.rp_filter=0
-            sysctl -w net.ipv4.conf.default.rp_filter=0
-            sysctl -w net.ipv4.conf.tun0.rp_filter=0 || true
-            EOS]
         - name: fix-perms
           image: harbor.rcrumana.xyz/proxy-dockerhub/library/busybox:1.38
           securityContext:
@@ -275,12 +267,18 @@ spec:
           volumeMounts:
             - { name: qbit-config, mountPath: /config }
 
-      containers:
         - name: gluetun
+          restartPolicy: Always
+          startupProbe:
+            exec: {command: [/gluetun-entrypoint, healthcheck]}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
           image: harbor.rcrumana.xyz/mirror/qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027
           securityContext:
-            privileged: true
-            capabilities: { add: ["NET_ADMIN"] }
+            allowPrivilegeEscalation: false
+            seccompProfile: {type: RuntimeDefault}
+            capabilities: {drop: [ALL], add: [NET_ADMIN, CHOWN]}
           envFrom:
             - secretRef: { name: gluetun-env }
           env:
@@ -308,6 +306,7 @@ spec:
             - { name: FIREWALL_OUTBOUND_SUBNETS, value: "10.44.0.0/16,10.45.0.0/16" }
             - { name: BLOCK_IPV6, value: "on" }
           volumeMounts:
+            - { name: gluetun-runtime, mountPath: /tmp/gluetun }
             - { name: dev-net-tun, mountPath: /dev/net/tun }
             - { name: gluetun, mountPath: /gluetun }
             - { name: pf-state, mountPath: /pf/state }
@@ -315,6 +314,7 @@ spec:
             requests: { cpu: "200m", memory: "256Mi" }
             limits:   { cpu: "1", memory: "1Gi" }
 
+      containers:
         - name: pf-sync
           image: harbor.rcrumana.xyz/proxy-dockerhub/curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
           imagePullPolicy: IfNotPresent
