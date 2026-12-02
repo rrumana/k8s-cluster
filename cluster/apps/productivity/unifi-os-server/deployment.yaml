@@ -18,11 +18,14 @@ spec:
       labels:
         app: unifi-os-server
     spec:
+      runtimeClassName: unifi-cgroup
+      hostUsers: false
+      automountServiceAccountToken: false
       serviceAccountName: unifi-os-server
       terminationGracePeriodSeconds: 120
       containers:
         - name: unifi-os-server
-          image: harbor.rcrumana.xyz/mirror/lemker/unifi-os-server:2026-03-31
+          image: harbor.rcrumana.xyz/mirror/lemker/unifi-os-server@sha256:26aacd939f5d2cfddc3b14e72de61a5a81bc70c0c6eeca3ea5de2f5e94a89203
           imagePullPolicy: IfNotPresent
           env:
             - name: UOS_SYSTEM_IP
@@ -79,21 +82,24 @@ spec:
             - name: syslog
               containerPort: 5514
               protocol: UDP
-          # Route UI traffic only after the systemd-managed HTTPS listener is up.
-          # Readiness failure leaves recovery running without restarting MongoDB.
           readinessProbe:
-            tcpSocket:
-              port: uos-ui
-            initialDelaySeconds: 30
+            exec:
+              command:
+                - sh
+                - -ec
+                - >-
+                  systemctl is-active --quiet ulp-go &&
+                  systemctl is-active --quiet unifi &&
+                  systemctl is-active --quiet unifi-core &&
+                  curl -kfso /dev/null --max-time 3 https://127.0.0.1/
             periodSeconds: 10
-            timeoutSeconds: 2
+            timeoutSeconds: 5
             failureThreshold: 3
           securityContext:
-            privileged: true
-            allowPrivilegeEscalation: true
-            capabilities:
-              add:
-                - NET_ADMIN
+            privileged: false
+            allowPrivilegeEscalation: false
+            seccompProfile:
+              type: RuntimeDefault
           resources:
             requests:
               cpu: 500m
@@ -116,9 +122,24 @@ spec:
               mountPath: /var/lib/mongodb
             - name: rabbitmq-ssl
               mountPath: /etc/rabbitmq/ssl
-            # UniFi OS runs under systemd and needs writable cgroup access.
-            - name: cgroup
-              mountPath: /sys/fs/cgroup
+            - name: runtime
+              mountPath: /run
+            - name: runtime-lock
+              mountPath: /run/lock
+            - name: tmp
+              mountPath: /tmp
+            - name: ulp-helper
+              mountPath: /usr/local/libexec/ulp-device-info
+              readOnly: true
+            - name: ulp-service
+              mountPath: /etc/systemd/system/ulp-go.service.d
+              readOnly: true
+            - name: network-check
+              mountPath: /usr/local/libexec/unifi-mongo-check
+              readOnly: true
+            - name: network-order
+              mountPath: /etc/systemd/system/unifi.service.d
+              readOnly: true
       volumes:
         - name: persistent
           persistentVolumeClaim:
@@ -141,7 +162,43 @@ spec:
         - name: rabbitmq-ssl
           persistentVolumeClaim:
             claimName: unifi-os-server-rabbitmq-ssl-critical
-        - name: cgroup
-          hostPath:
-            path: /sys/fs/cgroup
-            type: Directory
+        - name: runtime
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+        - name: runtime-lock
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+        - name: ulp-helper
+          configMap:
+            name: unifi-ulp-device-info
+            items:
+              - key: sudo
+                path: sudo
+                mode: 365
+        - name: ulp-service
+          configMap:
+            name: unifi-ulp-device-info
+            items:
+              - key: device-info.conf
+                path: device-info.conf
+                mode: 292
+        - name: network-check
+          configMap:
+            name: unifi-network-mongo-check
+            items:
+              - key: sudo
+                path: sudo
+                mode: 365
+        - name: network-order
+          configMap:
+            name: unifi-network-mongo-check
+            items:
+              - key: order.conf
+                path: order.conf
+                mode: 292
