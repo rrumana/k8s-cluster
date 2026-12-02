@@ -4,3 +4,4 @@ kind: Kustomization
 resources:
   - harbor-pull-creds.yaml
   - kubeadm-config.yaml
+  - unifi-runtime-experiment.yaml
