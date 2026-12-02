@@ -1,0 +1,12 @@
+apiVersion: cilium.io/v2
+kind: CiliumNodeConfig
+metadata:
+  name: spark-inference-firewall
+  namespace: kube-system
+spec:
+  nodeSelector:
+    matchLabels:
+      kubernetes.io/hostname: spark-1
+  defaults:
+    enable-host-firewall: "true"
+    enable-node-selector-labels: "true"

@@ -5,3 +5,4 @@ resources:
   - harbor-pull-creds.yaml
   - kubeadm-config.yaml
   - unifi-runtime-experiment.yaml
+  - spark-inference-firewall.yaml
