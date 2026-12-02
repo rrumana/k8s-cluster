@@ -87,8 +87,8 @@ claims and Raft membership throughout maintenance.
 The independent PC provides the manual fallback:
 
 ```sh
-python3 ~/Dev/github/nixos-machines/scripts/vault-recovery.py status
-python3 ~/Dev/github/nixos-machines/scripts/vault-recovery.py unseal
+python3 ~/dev/current/nixos-machines/scripts/vault-recovery.py status
+python3 ~/dev/current/nixos-machines/scripts/vault-recovery.py unseal
 ```
 
 The helper sends shares from the local bundle over stdin and refuses unexpected
