@@ -11,6 +11,7 @@ spec:
       labels: {app: spark-rdma-device-plugin}
     spec:
       automountServiceAccountToken: false
+      imagePullSecrets: [{name: harbor-pull-creds}]
       nodeSelector:
         homelab.rcrumana.xyz/accelerator: nvidia-gb10
         kubernetes.io/arch: arm64
