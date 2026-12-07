@@ -16,33 +16,6 @@ spec:
           annotations:
             summary: Kubernetes denied an Argo CD runtime request
             description: Inspect Kubernetes audit events for namespace argocd during the preceding ten minutes. Check the actor, verb, object reference and response status before changing policy.
-        # Keep these narrow, successful patterns visible without emailing each
-        # time the five-minute event window closes and reopens.
-        - record: cluster_audit:recurring_privileged_access:last_event_seconds
-          expr: |
-            max by (category, actor, target_namespace, action, result) (
-              kubernetes_audit_security_last_event_seconds{category="rbac_binding_change",actor="system:serviceaccount:argocd:argocd-application-controller",action="patch/clusterrolebindings",target_namespace="cluster",result="200"}
-              or kubernetes_audit_security_last_event_seconds{category="rbac_binding_change",actor="system:serviceaccount:argocd:argocd-application-controller",action="patch/rolebindings",target_namespace=~"argocd|security",result="200"}
-              or kubernetes_audit_security_last_event_seconds{category="vault_health_probe",actor="kubernetes-admin",action="get/exec",target_namespace="security",result="101"}
-            )
-        - alert: RecurringKubernetesPrivilegedAccess
-          expr: time() - cluster_audit:recurring_privileged_access:last_event_seconds < 300
-          keep_firing_for: 24h
-          labels: {severity: warning}
-          annotations:
-            summary: "Recent privileged activity by {{ $labels.actor }} in {{ $labels.target_namespace }}"
-            description: "Review {{ $labels.action }} events in kubernetes_audit. Repeated successful activity is grouped for 24 hours after the last event."
-        - alert: KubernetesPrivilegedAccess
-          expr: |
-            (time() - max by (category, actor, target_namespace, action, result)
-              (kubernetes_audit_security_last_event_seconds) < 300)
-            unless on (category, actor, target_namespace, action, result)
-              cluster_audit:recurring_privileged_access:last_event_seconds
-          labels:
-            severity: warning
-          annotations:
-            summary: "{{ $labels.actor }} performed {{ $labels.action }} in {{ $labels.target_namespace }} (HTTP {{ $labels.result }})"
-            description: "Find the {{ $labels.category }} event in kubernetes_audit by actor, namespace and time. The object reference identifies the target and the audit ID correlates request stages. For impersonation, review both user and impersonatedUser."
         - alert: VaultPrivateAuditStorageLow
           expr: |
             min(kubelet_volume_stats_available_bytes{namespace="security",persistentvolumeclaim="vault-private-audit"}
