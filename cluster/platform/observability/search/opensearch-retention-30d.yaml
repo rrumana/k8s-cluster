@@ -11,8 +11,8 @@ spec:
     name: opensearch-logs
   policyId: logs-retention-30d-v1
   applyToExistingIndices: true
-  description: Keep operational log indices for 30 days, then delete expired indices
-    automatically.
+  description: Keep each daily index for 31 days so entries from the end of the day
+    have at least 30 days of history.
   defaultState: retained
   ismTemplate:
     indexPatterns:
@@ -24,7 +24,7 @@ spec:
     transitions:
     - stateName: delete
       conditions:
-        minIndexAge: 30d
+        minIndexAge: 31d
   - name: delete
     actions:
     - retry:
@@ -45,8 +45,8 @@ spec:
     name: opensearch-logs
   policyId: security-audit-retention-30d-v1
   applyToExistingIndices: true
-  description: Keep operational log indices for 30 days, then delete expired indices
-    automatically.
+  description: Keep each daily index for 31 days so entries from the end of the day
+    have at least 30 days of history.
   defaultState: retained
   ismTemplate:
     indexPatterns:
@@ -58,7 +58,7 @@ spec:
     transitions:
     - stateName: delete
       conditions:
-        minIndexAge: 30d
+        minIndexAge: 31d
   - name: delete
     actions:
     - retry:
