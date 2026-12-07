@@ -337,7 +337,7 @@ prometheus:
         value: "true"
         effect: NoSchedule
     retention: 30d
-    retentionSize: 90GiB
+    retentionSize: 128GiB
     scrapeInterval: 10s
     evaluationInterval: 10s
     enableRemoteWriteReceiver: false
@@ -356,7 +356,7 @@ prometheus:
             - ReadWriteOnce
           resources:
             requests:
-              storage: 100Gi
+              storage: 160Gi
           storageClassName: ceph-block-critical
     resources:
       requests:
