@@ -4,6 +4,8 @@ kind: Kustomization
 namespace: databases
 
 resources:
+  - deerflow-role-secret.yaml
+  - deerflow-database.yaml
   - openwebui-role-secret.yaml
   - openwebui-database.yaml
   - cluster.yaml
