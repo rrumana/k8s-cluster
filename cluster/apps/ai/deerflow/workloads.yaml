@@ -392,6 +392,8 @@ spec:
           name: deerflow-deer-flow-nginx
       - name: nginx-cache
         emptyDir: {}
+      imagePullSecrets:
+      - name: harbor-pull-creds
       automountServiceAccountToken: false
       nodeSelector:
         homelab.rcrumana.xyz/node-plane: storage

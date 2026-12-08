@@ -3,6 +3,7 @@
   "harborHost": "harbor.rcrumana.xyz",
   "requiredPlatforms": ["linux/amd64", "linux/arm64"],
   "imageMappings": [
+    {"destinationPrefix": "harbor.rcrumana.xyz/mirror/searxng/", "sourcePrefix": "docker.io/searxng/", "registryUrl": "https://index.docker.io"},
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/linuxserver/", "sourcePrefix": "lscr.io/linuxserver/", "registryUrl": "https://lscr.io" },
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/cloudnative-pg/", "sourcePrefix": "ghcr.io/cloudnative-pg/", "registryUrl": "https://ghcr.io" },
     { "destinationPrefix": "harbor.rcrumana.xyz/mirror/tensorchord/", "sourcePrefix": "ghcr.io/tensorchord/", "registryUrl": "https://ghcr.io" },

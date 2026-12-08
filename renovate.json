@@ -262,6 +262,19 @@
       "pinDigests": true
     },
     {
+      "description": "Upstream mapping: harbor.rcrumana.xyz/mirror/searxng/ -> docker.io/searxng/",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "harbor.rcrumana.xyz/mirror/searxng/**"
+      ],
+      "overridePackageName": "{{replace 'harbor.rcrumana.xyz/mirror/searxng/' 'docker.io/searxng/' packageName}}",
+      "registryUrls": [
+        "https://index.docker.io"
+      ]
+    },
+    {
       "description": "Upstream mapping: harbor.rcrumana.xyz/mirror/linuxserver/ -> lscr.io/linuxserver/",
       "matchDatasources": [
         "docker"
