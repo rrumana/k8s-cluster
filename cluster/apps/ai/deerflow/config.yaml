@@ -11,6 +11,10 @@ models:
     use_responses_api: false
 recursion_limit: 100
 max_recursion_limit: 1000
+agents_api:
+  enabled: true
+agent_storage:
+  backend: db
 database:
   backend: postgres
   postgres_url: $DATABASE_URL

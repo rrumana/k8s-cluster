@@ -13,11 +13,15 @@ configMapGenerator:
     files: [config.yaml]
   - name: deerflow-deer-flow-extensions
     literals:
-      - 'extensions_config.json={"mcpServers":{},"skills":{"deep-research":{"enabled":true}}}'
+      - 'extensions_config.json={"mcpServers":{},"skills":{"deep-research":{"enabled":true},"bootstrap":{"enabled":true}}}'
   - name: deerflow-deer-flow-nginx
     files: [nginx.conf]
   - name: research-skill
-    files: [skill=deep-research.skill]
+    files:
+      - skill=deep-research.skill
+      - bootstrap=bootstrap/SKILL.md
+      - guide=bootstrap/references/conversation-guide.md
+      - soul=bootstrap/templates/SOUL.template.md
   - name: search-settings
     files: [settings.yml=searxng.yml]
   - name: model-proxy-config

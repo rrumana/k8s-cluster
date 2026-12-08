@@ -297,6 +297,12 @@ spec:
           items:
           - key: skill
             path: public/deep-research/SKILL.md
+          - key: bootstrap
+            path: public/bootstrap/SKILL.md
+          - key: guide
+            path: public/bootstrap/references/conversation-guide.md
+          - key: soul
+            path: public/bootstrap/templates/SOUL.template.md
       - name: home
         persistentVolumeClaim:
           claimName: deerflow-deer-flow-home
