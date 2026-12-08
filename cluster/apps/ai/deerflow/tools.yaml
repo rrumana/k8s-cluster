@@ -23,6 +23,7 @@ spec:
         linkerd.io/inject: enabled
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
       nodeSelector:
         homelab.rcrumana.xyz/node-plane: storage
       imagePullSecrets:
@@ -105,6 +106,7 @@ spec:
         app: searxng
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
       nodeSelector:
         homelab.rcrumana.xyz/node-plane: storage
       imagePullSecrets:
@@ -206,6 +208,7 @@ spec:
         app: crawl4ai
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
       nodeSelector:
         homelab.rcrumana.xyz/node-plane: storage
       imagePullSecrets:
