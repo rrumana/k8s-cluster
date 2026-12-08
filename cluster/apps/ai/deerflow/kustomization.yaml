@@ -19,9 +19,9 @@ configMapGenerator:
   - name: research-skill
     files:
       - skill=deep-research.skill
-      - bootstrap=bootstrap/SKILL.md
-      - guide=bootstrap/references/conversation-guide.md
-      - soul=bootstrap/templates/SOUL.template.md
+      - bootstrap=bootstrap/bootstrap.skill
+      - guide=bootstrap/references/conversation-guide.skill
+      - soul=bootstrap/templates/SOUL.template.skill
   - name: search-settings
     files: [settings.yml=searxng.yml]
   - name: model-proxy-config
