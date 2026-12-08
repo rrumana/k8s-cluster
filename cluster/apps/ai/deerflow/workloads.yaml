@@ -42,9 +42,8 @@ spec:
             drop:
             - ALL
         workingDir: /app/frontend
-        args:
-        - pnpm
-        - start
+        # Use the bundled Next.js binary; Corepack would download pnpm as uid 1000.
+        command: [node, node_modules/next/dist/bin/next, start]
         ports:
         - name: http
           containerPort: 3000
