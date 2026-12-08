@@ -130,7 +130,10 @@ frontend starts the bundled Next.js executable directly.
 The research worker sends Chat Completions through a dedicated proxy that
 authenticates a trial credential and forwards only that operation to LiteLLM.
 SearXNG sends queries to public search providers. Crawl4AI opens source pages on
-an isolated network path. Both run on Eva. This trial enables thread files and
+an isolated network path. Both run on Eva. DeerFlow 2.2.0 gives the model the
+first 4,096 characters of Markdown from each page it fetches. A citation can
+also come from a search snippet. Check the source page when a conclusion
+depends on a specific figure. This trial enables thread files and
 public web research. Host shell execution, a persistent interactive desktop and
 personal account connectors are outside its configured toolset.
 
