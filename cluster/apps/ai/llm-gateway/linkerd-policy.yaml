@@ -19,3 +19,4 @@ spec:
       serviceAccounts:
         - {name: openwebui, namespace: ai}
         - {name: llm-gateway, namespace: ai}
+        - {name: deerflow-model, namespace: deerflow}

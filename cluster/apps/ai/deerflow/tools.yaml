@@ -1,0 +1,263 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: deerflow-model
+  namespace: deerflow
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: model-proxy
+  namespace: deerflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: model-proxy
+  template:
+    metadata:
+      labels:
+        app: model-proxy
+      annotations:
+        linkerd.io/inject: enabled
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
+      imagePullSecrets:
+      - name: harbor-pull-creds
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        runAsUser: 101
+        runAsGroup: 101
+        runAsNonRoot: true
+        fsGroup: 101
+      containers:
+      - name: proxy
+        image: harbor.rcrumana.xyz/proxy-dockerhub/library/nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+        command:
+        - /bin/sh
+        - -ec
+        args:
+        - |-
+          umask 077
+          envsubst '${TRIAL_KEY} ${UPSTREAM_KEY}' </config/nginx.conf >/tmp/model.conf
+          exec nginx -c /tmp/model.conf -g "daemon off;"
+        envFrom:
+        - secretRef:
+            name: model-proxy
+        ports:
+        - containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+        resources:
+          requests:
+            memory: 16Mi
+            cpu: 100m
+          limits:
+            memory: 64Mi
+            cpu: '2'
+        volumeMounts:
+        - name: config
+          mountPath: /config
+          readOnly: true
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+      volumes:
+      - name: config
+        configMap:
+          name: model-proxy-config
+      serviceAccountName: deerflow-model
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: model-proxy
+  namespace: deerflow
+spec:
+  selector:
+    app: model-proxy
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: searxng
+  namespace: deerflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: searxng
+  template:
+    metadata:
+      labels:
+        app: searxng
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
+      imagePullSecrets:
+      - name: harbor-pull-creds
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        runAsUser: 977
+        runAsGroup: 977
+        runAsNonRoot: true
+        fsGroup: 977
+      containers:
+      - name: server
+        image: harbor.rcrumana.xyz/mirror/searxng/searxng@sha256:287af61f1a13e86d02974fcde91a3413a9945788de38b61ffbc491d81a19bcc2
+        ports:
+        - name: http
+          containerPort: 8080
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        volumeMounts:
+        - name: settings
+          mountPath: /etc/searxng
+          readOnly: true
+        - name: cache
+          mountPath: /var/cache/searxng
+        - name: tmp
+          mountPath: /tmp
+        command:
+        - /usr/local/searxng/.venv/bin/granian
+        - searx.webapp:app
+        env:
+        - name: SEARXNG_SETTINGS_PATH
+          value: /etc/searxng/settings.yml
+        - name: SEARXNG_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: search-key
+              key: secret
+        - name: GRANIAN_HOST
+          value: 0.0.0.0
+        - name: GRANIAN_WORKERS
+          value: '1'
+        - name: GRANIAN_LOG_ACCESS_ENABLED
+          value: 'false'
+        readinessProbe:
+          tcpSocket:
+            port: http
+        livenessProbe:
+          tcpSocket:
+            port: http
+          initialDelaySeconds: 30
+      volumes:
+      - name: settings
+        configMap:
+          name: search-settings
+      - name: cache
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: tmp
+        emptyDir:
+          sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: searxng
+  namespace: deerflow
+spec:
+  selector:
+    app: searxng
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crawl4ai
+  namespace: deerflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: crawl4ai
+  template:
+    metadata:
+      labels:
+        app: crawl4ai
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
+      imagePullSecrets:
+      - name: harbor-pull-creds
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: reader
+        image: harbor.rcrumana.xyz/proxy-dockerhub/unclecode/crawl4ai:0.9.2@sha256:bd36741e7bdd35ddc1a05d9183e1d6d8cefb61dd640d944a25d026b76e917690
+        env:
+        - name: CRAWL4AI_API_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: reader-key
+              key: secret
+        ports:
+        - containerPort: 11235
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 11235
+        resources:
+          requests:
+            memory: 384Mi
+            cpu: 100m
+          limits:
+            memory: 2Gi
+            cpu: '2'
+        volumeMounts:
+        - name: shm
+          mountPath: /dev/shm
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+      volumes:
+      - name: shm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crawl4ai
+  namespace: deerflow
+spec:
+  selector:
+    app: crawl4ai
+  ports:
+  - name: http
+    port: 11235
+    targetPort: 11235

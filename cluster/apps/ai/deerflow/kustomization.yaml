@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: deerflow
+resources:
+  - credentials.yaml
+  - networkpolicy.yaml
+  - services.yaml
+  - workloads.yaml
+  - tools.yaml
+configMapGenerator:
+  - name: deerflow-deer-flow-config
+    files: [config.yaml]
+  - name: deerflow-deer-flow-extensions
+    literals:
+      - 'extensions_config.json={"mcpServers":{},"skills":{"deep-research":{"enabled":true}}}'
+  - name: deerflow-deer-flow-nginx
+    files: [nginx.conf]
+  - name: research-skill
+    files: [skill=deep-research.skill]
+  - name: search-settings
+    files: [settings.yml=searxng.yml]
+  - name: model-proxy-config
+    files: [nginx.conf=model-proxy.conf]

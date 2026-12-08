@@ -6,6 +6,7 @@ resources:
   - argocd-bootstrap-app.yaml
   - gateway-api-app.yaml
   - ai-inference-app.yaml
+  - deerflow-app.yaml
   - openwebui-app.yaml
   - valkey-apps-app.yaml
   - namespaces-app.yaml
