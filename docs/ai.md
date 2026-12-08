@@ -110,53 +110,6 @@ restart. The bounded [migration hook](../cluster/apps/ai/openwebui/migration-job
 and [migration guard](../cluster/apps/ai/openwebui/migration-guard.py) own database
 upgrades; application replicas do not independently run migrations.
 
-## Private DeerFlow research trial
-
-[DeerFlow](https://deerflow.rcrumana.xyz) is a separate LAN/Headscale application.
-Sign in with Authentik using the everyday owner identity or a verified-email user
-assigned to `app-deerflow`. Local registration is closed. The dedicated local
-bootstrap administrator is for recovery. Initialize a fresh database through
-the gateway's loopback API before admitting users. The credentials live under
-`kv/apps/ai/deerflow-trial` in Vault.
-
-The [application manifests](../cluster/apps/ai/deerflow/) use the frontend,
-backend, routing, and public bootstrap and deep-research skills from [DeerFlow
-v2.2.0](https://github.com/bytedance/deer-flow/releases/tag/v2.2.0).
-Kustomize tracks the application configuration and skills as content-hashed
-ConfigMaps. When upgrading, compare the tagged Helm templates and its frontend
-routing, backend command, configuration schema, skills and reader adapter together. The packaged
-frontend starts the bundled Next.js executable directly.
-
-Open **Agents → New Agent** to create a personal assistant. Give it a name,
-describe its behavior, then choose **More actions → Save agent** in the setup
-conversation. Open its gallery card to chat or edit its settings. Each user
-has their own agent names and definitions in PostgreSQL. **Import Agent**
-accepts the [research reviewer package](../cluster/apps/ai/deerflow/examples/research-reviewer.json).
-It asks the local model to open material sources, hold comparison assumptions
-fixed, and check the arithmetic. Importing creates a personal copy.
-
-The research worker sends Chat Completions through a dedicated proxy that
-authenticates a trial credential and forwards only that operation to LiteLLM.
-SearXNG sends queries to public search providers. Crawl4AI opens source pages on
-an isolated network path. Both run on Eva. The cluster's
-[web fetch tool](../cluster/apps/ai/deerflow/research_reader.py) returns up to
-8,192 Markdown characters and a continuation offset for longer pages. Each
-request reads the live page again, so changing pages can shift offsets. A citation can
-also come from a search snippet. Check the source page when a conclusion
-depends on a specific figure. This trial enables thread files and
-public web research. Host shell execution, a persistent interactive desktop and
-personal account connectors are outside its configured toolset.
-
-`pg-ai` hosts the separate `deerflow` database, including users, conversations,
-scheduler state and LangGraph checkpoints. Thread files and runtime data use
-the application PVC. Database and volume
-recovery share the cluster's [backup limitations](storage-backups.md). One
-gateway runs the scheduler, with at most one scheduled job executing at once.
-Interactive chats also consume shared Spark capacity. A gateway restart can
-interrupt an active investigation. Reopen the original thread to inspect its
-saved work before continuing. A closed browser tab and a restarted gateway
-have different effects.
-
 ## Change and operate
 
 Persistent changes go through GitOps. The inference Application retains its

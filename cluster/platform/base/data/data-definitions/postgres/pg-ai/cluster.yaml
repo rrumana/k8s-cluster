@@ -42,13 +42,6 @@ spec:
   enableSuperuserAccess: true
   managed:
     roles:
-      - name: deerflow
-        ensure: present
-        login: true
-        superuser: false
-        connectionLimit: 32
-        passwordSecret:
-          name: deerflow-postgres-role
       - name: openwebui
         ensure: present
         login: true
