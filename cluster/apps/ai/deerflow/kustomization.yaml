@@ -3,6 +3,7 @@ kind: Kustomization
 namespace: deerflow
 resources:
   - credentials.yaml
+  - ingress.yaml
   - networkpolicy.yaml
   - services.yaml
   - workloads.yaml
