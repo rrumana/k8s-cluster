@@ -10,7 +10,7 @@ resources:
   - tools.yaml
 configMapGenerator:
   - name: deerflow-deer-flow-config
-    files: [config.yaml]
+    files: [config.yaml, research_reader.py]
   - name: deerflow-deer-flow-extensions
     literals:
       - 'extensions_config.json={"mcpServers":{},"skills":{"deep-research":{"enabled":true},"bootstrap":{"enabled":true}}}'

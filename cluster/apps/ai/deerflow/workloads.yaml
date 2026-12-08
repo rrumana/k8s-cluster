@@ -273,6 +273,10 @@ spec:
           mountPath: /app/backend/config.yaml
           subPath: config.yaml
           readOnly: true
+        - name: config
+          mountPath: /app/backend/research_reader.py
+          subPath: research_reader.py
+          readOnly: true
         - name: skills
           mountPath: /app/skills
           readOnly: true

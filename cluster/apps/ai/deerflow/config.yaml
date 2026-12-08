@@ -55,7 +55,7 @@ tools:
     base_url: http://searxng:8080
   - name: web_fetch
     group: web
-    use: deerflow.community.crawl4ai.tools:web_fetch_tool
+    use: research_reader:web_fetch
     base_url: http://crawl4ai:11235
     token: $CRAWL4AI_TOKEN
     network_isolation_confirmed: true
