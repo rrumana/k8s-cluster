@@ -14,3 +14,7 @@ labels:
       app.kubernetes.io/name: plex
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
+
+replicas:
+  - name: plex
+    count: 0

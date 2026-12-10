@@ -16,3 +16,7 @@ labels:
       app.kubernetes.io/name: whiteboard
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
+
+replicas:
+  - name: whiteboard
+    count: 0

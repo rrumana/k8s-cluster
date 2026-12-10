@@ -16,3 +16,7 @@ labels:
       app.kubernetes.io/name: portfolio
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
+
+replicas:
+  - name: portfolio
+    count: 0

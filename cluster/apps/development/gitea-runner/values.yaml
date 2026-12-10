@@ -11,7 +11,7 @@ existingSecret: gitea-actions-token
 existingSecretKey: token
 
 statefulset:
-  replicas: 1
+  replicas: 0
   timezone: America/Los_Angeles
   serviceAccountName: gitea-runner
   nodeSelector:

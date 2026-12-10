@@ -36,3 +36,7 @@ labels:
       app.kubernetes.io/name: homepage-client
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
+
+replicas:
+  - name: homepage-client
+    count: 0

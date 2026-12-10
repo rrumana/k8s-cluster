@@ -20,3 +20,9 @@ labels:
       app.kubernetes.io/name: immich
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
+
+replicas:
+  - name: immich-machine-learning
+    count: 0
+  - name: immich-server
+    count: 0

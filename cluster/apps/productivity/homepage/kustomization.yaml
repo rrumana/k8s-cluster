@@ -36,3 +36,7 @@ labels:
       app.kubernetes.io/name: homepage
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
+
+replicas:
+  - name: homepage
+    count: 0

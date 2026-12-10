@@ -13,3 +13,7 @@ resources:
 configMapGenerator:
   - name: pomerium-config
     files: [config.yaml]
+
+replicas:
+  - name: pomerium
+    count: 0

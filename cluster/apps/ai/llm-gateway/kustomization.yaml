@@ -21,3 +21,7 @@ labels:
       app.kubernetes.io/name: llama-backend
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
+
+replicas:
+  - name: llm-gateway
+    count: 0

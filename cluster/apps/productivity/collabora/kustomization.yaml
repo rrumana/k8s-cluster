@@ -16,3 +16,7 @@ labels:
       app.kubernetes.io/name: collabora
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
+
+replicas:
+  - name: collabora
+    count: 0

@@ -140,7 +140,7 @@ phpClientHttpsFix:
   enabled: true
   protocol: https
 
-replicaCount: 1
+replicaCount: 0
 
 deploymentAnnotations:
   argocd.argoproj.io/sync-wave: "-30"

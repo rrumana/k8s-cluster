@@ -20,3 +20,9 @@ labels:
       app.kubernetes.io/name: headscale
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
+
+replicas:
+  - name: headscale
+    count: 0
+  - name: headscale-ui
+    count: 0

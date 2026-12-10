@@ -17,3 +17,7 @@ labels:
       app.kubernetes.io/name: vaultwarden
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
+
+replicas:
+  - name: vaultwarden
+    count: 0

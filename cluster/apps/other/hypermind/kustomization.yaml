@@ -14,3 +14,7 @@ labels:
       app.kubernetes.io/name: hypermind
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
+
+replicas:
+  - name: hypermind
+    count: 0
