@@ -38,7 +38,7 @@ spec:
           effect: NoSchedule
       containers:
         - name: shaper
-          image: alpine:3.24
+          image: alpine:3.25
           imagePullPolicy: IfNotPresent
           securityContext:
             privileged: true
@@ -71,7 +71,7 @@ spec:
                   fieldPath: spec.nodeName
             - name: KUBECTL_VERSION
               # renovate: datasource=github-releases depName=kubernetes/kubernetes versioning=loose
-              value: "v1.37.2"
+              value: "v1.37.4"
           command: ["/bin/sh", "/etc/egress-qos/setup.sh"]
           readinessProbe:
             exec:

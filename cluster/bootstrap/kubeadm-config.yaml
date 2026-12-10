@@ -1,7 +1,7 @@
 apiVersion: kubeadm.k8s.io/v1beta4
 kind: ClusterConfiguration
 # renovate: datasource=github-releases depName=kubernetes/kubernetes versioning=loose
-kubernetesVersion: v1.37.2
+kubernetesVersion: v1.37.4
 # Explicit pins: the reviewed one-minor etcd upgrade accompanies Kubernetes 1.37.2.
 apiServer:
   extraArgs:
