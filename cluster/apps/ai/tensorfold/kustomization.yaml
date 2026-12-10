@@ -37,9 +37,3 @@ labels:
       app.kubernetes.io/part-of: ai-inference
       app.kubernetes.io/managed-by: argocd
     includeSelectors: false
-
-replicas:
-  - name: tensorfold-deepseek41-rank-0
-    count: 0
-  - name: tensorfold-deepseek41-rank-1
-    count: 0

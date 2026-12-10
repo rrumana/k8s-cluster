@@ -145,7 +145,7 @@ blueprints:
     - authentik-blueprints
 
 server:
-  replicas: 0
+  replicas: 2
   serviceAccountName: authentik
   automountServiceAccountToken: false
 
@@ -200,7 +200,7 @@ server:
           - auth.rcrumana.xyz
 
 worker:
-  replicas: 0
+  replicas: 2
   # Mounted ConfigMap updates can race discovery across workers. Roll workers
   # through GitOps after updating blueprints so startup discovery reads the
   # current files; keep the serving tier running.

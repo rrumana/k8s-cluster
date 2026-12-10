@@ -37,9 +37,3 @@ labels:
       app.kubernetes.io/name: jellyfin
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
-
-replicas:
-  - name: jellyfin
-    count: 0
-  - name: jellyfin-ffmpeg
-    count: 0

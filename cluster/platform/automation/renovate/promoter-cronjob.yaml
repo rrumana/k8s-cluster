@@ -3,7 +3,6 @@ kind: CronJob
 metadata:
   name: renovate-promoter
 spec:
-  suspend: true
   # Normal cadence; the promoter is idempotent and skips successful PR heads.
   schedule: "*/30 * * * *"
   timeZone: America/Los_Angeles

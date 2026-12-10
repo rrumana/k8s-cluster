@@ -17,9 +17,3 @@ configMapGenerator:
     files:
       - gitea/bridge.py
       - gitea/repositories.json
-
-replicas:
-  - name: huly-gitea
-    count: 0
-  - name: huly-redpanda
-    count: 0

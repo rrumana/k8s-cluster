@@ -33,7 +33,3 @@ configMapGenerator:
     options:
       annotations:
         argocd.argoproj.io/sync-wave: "-40"
-
-replicas:
-  - name: unifi-os-server
-    count: 0

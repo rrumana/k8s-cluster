@@ -29,7 +29,3 @@ labels:
       app.kubernetes.io/name: arr
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
-
-replicas:
-  - name: arr-stack
-    count: 0

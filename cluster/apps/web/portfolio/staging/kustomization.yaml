@@ -23,7 +23,3 @@ labels:
       app.kubernetes.io/name: portfolio-staging
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
-
-replicas:
-  - name: portfolio-staging
-    count: 0

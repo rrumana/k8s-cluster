@@ -3,7 +3,6 @@ kind: CronJob
 metadata:
   name: renovate
 spec:
-  suspend: true
   # Temporary backlog-drain cadence. Return to daily once update drift is cleared.
   schedule: "15 9 * * *"
   timeZone: America/Los_Angeles

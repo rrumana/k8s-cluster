@@ -25,7 +25,3 @@ labels:
       app.kubernetes.io/name: uptime-kuma
       app.kubernetes.io/managed-by: argocd
     includeSelectors: true
-
-replicas:
-  - name: uptime-kuma
-    count: 0

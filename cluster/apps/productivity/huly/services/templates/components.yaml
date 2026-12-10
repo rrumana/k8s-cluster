@@ -5,7 +5,7 @@ kind: Deployment
 metadata:
   name: huly-{{ $name }}
 spec:
-  replicas: 0
+  replicas: {{ default 1 $component.replicas }}
   selector:
     matchLabels: {app: huly-{{ $name }}}
   template:
