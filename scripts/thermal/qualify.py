@@ -213,18 +213,26 @@ def meter_read(path):
 
 
 def qualify(a):
-    if not math.isfinite(a.ambient):
-        raise ValueError("invalid ambient temperature")
-    if not math.isfinite(a.other_amps) or not 0 <= a.other_amps < 12:
-        raise ValueError("supply a conservative upper bound for other branch loads")
-    if a.max_amps + a.other_amps > 12:
-        raise ValueError(
-            "PDU limit plus reserved non-PDU current must be <= 12 A on this 15 A circuit"
-        )
-    if not all(
-        math.isfinite(v) and v > 0 for v in (a.max_amps, a.max_watts, a.disk_mib_s)
-    ):
-        raise ValueError("limits and minimum per-drive throughput must be positive")
+    if not math.isfinite(a.disk_mib_s) or a.disk_mib_s <= 0:
+        raise ValueError("minimum per-drive throughput must be positive")
+    if a.thermal_only:
+        if any(v is not None for v in (a.meter, a.max_amps, a.max_watts, a.other_amps)):
+            raise ValueError("meter options apply only to combined power qualification")
+    else:
+        if None in (a.meter, a.max_amps, a.max_watts, a.other_amps, a.ambient):
+            raise ValueError("combined qualification requires meter, power limits, reserve and ambient")
+        if not math.isfinite(a.ambient):
+            raise ValueError("invalid ambient temperature")
+        if not math.isfinite(a.other_amps) or not 0 <= a.other_amps < 12:
+            raise ValueError("supply a conservative upper bound for other branch loads")
+        if a.max_amps + a.other_amps > 12:
+            raise ValueError(
+                "PDU limit plus reserved non-PDU current must be <= 12 A on this 15 A circuit"
+            )
+        if not all(
+            math.isfinite(v) and v > 0 for v in (a.max_amps, a.max_watts, a.disk_mib_s)
+        ):
+            raise ValueError("limits and minimum per-drive throughput must be positive")
     fsid = healthy()
     maps = layout()
     allowed = set(a.allowlist.read_text().splitlines())
@@ -237,9 +245,10 @@ def qualify(a):
             )
 
     check_inventory()
-    baseline = meter_read(a.meter)
-    if baseline["amps"] >= a.max_amps or baseline["watts"] >= a.max_watts:
-        raise ValueError("PDU already at stop limit")
+    if not a.thermal_only:
+        baseline = meter_read(a.meter)
+        if baseline["amps"] >= a.max_amps or baseline["watts"] >= a.max_watts:
+            raise ValueError("PDU already at stop limit")
     a.out.mkdir(parents=True, exist_ok=False)
     peers = {}
     peak_w = peak_a = 0
@@ -253,6 +262,7 @@ def qualify(a):
         store(
             a.out / "plan.json",
             {
+                "thermal_only": a.thermal_only,
                 "nodes": maps,
                 "fsid": fsid,
                 "approved_workloads": sorted(allowed),
@@ -323,21 +333,23 @@ def qualify(a):
             wall_begin = time.time()
             print(
                 stage,
-                "— record a fresh meter reading after the load settles",
+                "" if a.thermal_only else "— record a fresh meter reading after the load settles",
                 flush=True,
             )
             previous = None
             qualified = None
             while True:
                 now = time.monotonic()
-                m = meter_read(a.meter)
-                peak_w = max(peak_w, m["watts"])
-                peak_a = max(peak_a, m["amps"])
-                if m["amps"] >= a.max_amps or m["watts"] >= a.max_watts:
-                    record(a.out, {"stage": stage, "stop_meter": m})
-                    raise RuntimeError(
-                        f"PDU reached stop at {m['amps']} A / {m['watts']} W"
-                    )
+                m = None
+                if not a.thermal_only:
+                    m = meter_read(a.meter)
+                    peak_w = max(peak_w, m["watts"])
+                    peak_a = max(peak_a, m["amps"])
+                    if m["amps"] >= a.max_amps or m["watts"] >= a.max_watts:
+                        record(a.out, {"stage": stage, "stop_meter": m})
+                        raise RuntimeError(
+                            f"PDU reached stop at {m['amps']} A / {m['watts']} W"
+                        )
                 if now - last_check >= 30:
                     if healthy() != fsid:
                         raise RuntimeError("cluster identity changed")
@@ -397,7 +409,7 @@ def qualify(a):
                         peak_cpu[n] = max(peak_cpu[n], min(row[n]["cpu"]))
                         peak_gpu[n] = max(peak_gpu[n], row[n]["gpu"])
                 if stage != "soak":
-                    if now - begin >= 20 and m["time"] >= wall_begin + 15:
+                    if now - begin >= 20 and (a.thermal_only or m["time"] >= wall_begin + 15):
                         break
                     if now - begin > 120:
                         raise RuntimeError("stage meter confirmation missing")
@@ -447,8 +459,9 @@ def qualify(a):
         summary = dict(
             outcome=outcome,
             detail=detail,
-            peak_observed_watts=peak_w,
-            peak_observed_amps=peak_a,
+            thermal_only=a.thermal_only,
+            peak_observed_watts=None if a.thermal_only else peak_w,
+            peak_observed_amps=None if a.thermal_only else peak_a,
             peak_min_core_utilization=peak_cpu,
             peak_gpu_utilization=peak_gpu,
             peak_temperatures_c=maxima,
@@ -479,10 +492,12 @@ def main():
     p = sub.add_parser("run")
     p.add_argument("namespace")
     p.add_argument("--allowlist", type=Path, required=True)
-    p.add_argument("--meter", type=Path, required=True)
+    p.add_argument("--thermal-only", action="store_true")
+    p.add_argument("--meter", type=Path)
     p.add_argument("--out", type=Path, required=True)
-    for key in ("max-watts", "max-amps", "other-amps", "ambient", "disk-mib-s"):
-        p.add_argument("--" + key, type=float, required=True)
+    for key in ("max-watts", "max-amps", "other-amps", "ambient"):
+        p.add_argument("--" + key, type=float)
+    p.add_argument("--disk-mib-s", type=float, required=True)
     p.add_argument("--notes", required=True)
     p.add_argument("--confirm-window", action="store_true", required=True)
     a = parser.parse_args()

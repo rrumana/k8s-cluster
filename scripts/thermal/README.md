@@ -74,3 +74,15 @@ Temperature stops are 95°C for Eva CPU/Spark ACPI zones, 85°C for GPU, 70°C f
    ```
 3. Restore original node scheduling, databases, applications and ingress through the recorded GitOps plan, then resume jobs/autoscaling. Verify database readiness, Ceph quorum and clean PGs, Argo sync, SSO, a representative application read, and actual inference. Check that all original enabled schedules and replica counts are restored.
 4. Attach `plan.json`, `samples.jsonl`, `summary.json`, cooldown readings and operator notes to LAB-32. Record peak observed and sustained PDU W/A, branch-load reserve, worst node and sensor, per-drive throughput, utilization coverage, and whether temperatures plateaued near the end. Compare baseline/soak clocks and investigate sustained declines. If the meter hit a limit, record the highest completed stage and first limiting observation. Grant operational sign-off only after the meter, thermal trend, service restoration and error-log review. The automatic result alone cannot certify breaker protection, unmeasured hotspots or an absolute hardware maximum.
+
+### Thermal-only window
+
+Use the same window preparation, scratch namespace, reviewed allowlist, staged load and restoration procedure. For temperature characterization without electrical measurements, run the controller directly without the meter-entry terminal.
+
+```sh
+"$Q" run "$NS" --thermal-only --allowlist "$WORK/approved-owners" \
+  --out "$WORK/soak" --disk-mib-s "$MIN_MIB_PER_OSD" \
+  --notes "$HARDWARE_NOTES" --confirm-window
+```
+
+Ambient temperature is optional in this mode. The result records temperature, utilization and storage coverage. Electrical peaks are null and breaker headroom remains unassessed.

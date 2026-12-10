@@ -13,11 +13,12 @@ import qualify as q
 
 
 class Rehearsal(unittest.TestCase):
-    def simulate(self, failure=None):
+    def simulate(self, failure=None, thermal_only=False):
         with TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
             d = Path(tmp)
             (d / "owners").write_text("system/DaemonSet/test\n")
             args = argparse.Namespace(
+                thermal_only=thermal_only,
                 namespace="lab32-" + "a" * 32,
                 out=d / "run",
                 meter=d / "meter",
@@ -29,6 +30,8 @@ class Rehearsal(unittest.TestCase):
                 notes="simulated",
                 disk_mib_s=100,
             )
+            if thermal_only:
+                args.meter = args.max_amps = args.max_watts = args.other_amps = args.ambient = None
             layout = {
                 n: ({f"nvme{i}n1": j * 4 + i for i in range(4)} if j < 4 else {})
                 for j, n in enumerate(q.NODES)
@@ -59,6 +62,7 @@ class Rehearsal(unittest.TestCase):
                 return answer
 
             def meter(path):
+                self.assertFalse(thermal_only)
                 watts = 1150 if failure == "power" and count[0] > 15 else 950
                 return {"watts": watts, "amps": 9, "volts": 119, "time": clock[0]}
 
@@ -92,6 +96,12 @@ class Rehearsal(unittest.TestCase):
         s = self.simulate()
         self.assertEqual(s["outcome"], "OBSERVED_ENVELOPE_PASSED")
         self.assertGreaterEqual(s["qualified_seconds"], 3600)
+
+    def test_unmetered_soak(self):
+        summary = self.simulate(thermal_only=True)
+        self.assertGreaterEqual(summary["qualified_seconds"], 3600)
+        self.assertIsNone(summary["peak_observed_watts"])
+        self.assertIn("eva-3", self.simulate("hot", thermal_only=True)["detail"])
 
     def test_missing_drive_load(self):
         self.assertIn("coverage", self.simulate("disk")["detail"])
