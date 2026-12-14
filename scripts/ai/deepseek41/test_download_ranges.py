@@ -61,7 +61,7 @@ class RangesTest(unittest.TestCase):
     def test_ranges_install_exact_content_and_repeat_without_network(self):
         with redirect_stdout(io.StringIO()):
             self.module.download('weights', len(PAYLOAD), DIGEST)
-        blob = self.module.ROOT/'hub/models--deepseek-ai--DeepSeek-V4.1-Flash-1017/blobs'/DIGEST
+        blob = self.module.ROOT/'hub/models--deepseek-ai--DeepSeek-V4.1-Flash-1214/blobs'/DIGEST
         self.assertEqual(blob.read_bytes(), PAYLOAD)
         self.assertEqual(sorted(REQUESTS), [(0,65535), (65536,131071), (131072,len(PAYLOAD)-1)])
         count = len(REQUESTS)
@@ -89,7 +89,7 @@ class RangesTest(unittest.TestCase):
         (parts/'000000.json').write_text('{}')
         with redirect_stdout(io.StringIO()), self.assertRaisesRegex(RuntimeError, 'SHA256 mismatch'):
             self.module.download('weights', len(PAYLOAD), DIGEST)
-        blob = self.module.ROOT/'hub/models--deepseek-ai--DeepSeek-V4.1-Flash-1017/blobs'/DIGEST
+        blob = self.module.ROOT/'hub/models--deepseek-ai--DeepSeek-V4.1-Flash-1214/blobs'/DIGEST
         self.assertFalse(blob.exists())
 
 

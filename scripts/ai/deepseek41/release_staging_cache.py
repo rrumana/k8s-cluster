@@ -7,7 +7,7 @@ import sys
 
 if sys.argv[1:] != ['--serving-stopped']:
     raise SystemExit('Usage: release_staging_cache.py --serving-stopped')
-root = Path('/var/lib/ai/models/deepseek41')
+root = Path('/var/lib/ai/models/deepseek41-1214')
 if not root.is_dir() or root.is_symlink():
     raise SystemExit('expected the dedicated, real new-model directory')
 seen = set()

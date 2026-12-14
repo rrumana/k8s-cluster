@@ -1,0 +1,261 @@
+diff --git a/zig/build/cuda.zig b/zig/build/cuda.zig
+index 57f7750..f520029 100644
+--- a/zig/build/cuda.zig
++++ b/zig/build/cuda.zig
+@@ -162,7 +162,9 @@ pub fn targets(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
+     ds_lanes.addImport("dsv41", ds_check.import_table.get("dsv41").?);
+     ds_lanes.addImport("cuda", cuda);
+     ds_lanes.addImport("lanes", mods.lanes);
+-    b.installArtifact(b.addExecutable(.{ .name = "tf-dsv41-lanes", .root_module = ds_lanes }));
++    const install_ds_lanes = b.addInstallArtifact(b.addExecutable(.{ .name = "tf-dsv41-lanes", .root_module = ds_lanes }), .{});
++    b.getInstallStep().dependOn(&install_ds_lanes.step);
++    b.step("tf-dsv41-lanes", "Build tf-dsv41-lanes").dependOn(&install_ds_lanes.step);
+     // the GLM port's spill block staging kernel (dsv41_port.cu) against its CPU reference, one GPU
+     const ds_port = b.createModule(.{ .root_source_file = b.path("zig/src/families/dsv41/port_main.zig"), .target = target, .optimize = optimize, .link_libc = true });
+     ds_port.addImport("cuda", cuda);
+diff --git a/zig/src/families/dsv41/checkpoint.zig b/zig/src/families/dsv41/checkpoint.zig
+index eb70693..6ce6e1b 100644
+--- a/zig/src/families/dsv41/checkpoint.zig
++++ b/zig/src/families/dsv41/checkpoint.zig
+@@ -119,10 +119,21 @@ const Source = struct { t: st.Tensor, name: []const u8 };
+ 
+ fn source(sh: *const Shards, k: Key, buf: []u8) !Source {
+     const name = if (!k.exl3) k.name else blk: {
+-        const tail = if (std.mem.eql(u8, k.part, "tr")) "trellis" else if (std.mem.eql(u8, k.part, "suh")) "suh" else if (std.mem.eql(u8, k.part, "svh")) "svh" else return error.BadKey;
++        const tail = if (std.mem.eql(u8, k.part, "tr")) "trellis" else if (std.mem.eql(u8, k.part, "suh")) "suh" else if (std.mem.eql(u8, k.part, "svh")) "svh" else if (std.mem.eql(u8, k.part, "dense_f32")) "weight" else return error.BadKey;
+         break :blk try std.fmt.bufPrint(buf, "{s}.{s}", .{ k.name, tail });
+     };
+-    return .{ .t = sh.get(name) orelse return error.MissingTensor, .name = name };
++    if (sh.get(name)) |tensor| return .{ .t = tensor, .name = name };
++    // ExLlamaV3 stores the two DSpark Markov matrices under their conversion names.
++    for ([_][2][]const u8{
++        .{ ".markov_head.embed.weight", ".markov_head.markov_w1.weight" },
++        .{ ".markov_head.head.weight", ".markov_head.markov_w2.weight" },
++    }) |alias| {
++        if (std.mem.endsWith(u8, name, alias[0])) {
++            const actual = try std.fmt.bufPrint(buf, "{s}{s}", .{ name[0 .. name.len - alias[0].len], alias[1] });
++            return .{ .t = sh.get(actual) orelse return error.MissingTensor, .name = actual };
++        }
++    }
++    return error.MissingTensor;
+ }
+ 
+ /// The layout `key` reads into.
+@@ -132,7 +143,16 @@ pub fn describe(sh: *const Shards, key: []const u8) !Slice {
+     const s = try source(sh, k, &buf);
+     var out: Slice = .{ .dtype = try dtypeOf(s.t.dtype), .rank = s.t.rank, .shape = s.t.shape, .bytes = 0 };
+     if (k.dtype) |d| out.dtype = d;
+-    if (k.exl3) {
++    if (std.mem.eql(u8, k.part, "dense_f32")) {
++        if (s.t.rank != 2 or s.t.dtype != .f16) return error.UnexpectedTensor;
++        // A floating weight is [output, input], whereas EXL3 trellises are [K/16, N/16, words].
++        const outputs = k.cols orelse [2]usize{ 0, s.t.dim(0) };
++        const inputs = k.rows orelse [2]usize{ 0, s.t.dim(1) };
++        if (outputs[1] > s.t.dim(0) or inputs[1] > s.t.dim(1)) return error.BadSize;
++        out.dtype = .f32;
++        out.shape[0] = outputs[1] - outputs[0];
++        out.shape[1] = inputs[1] - inputs[0];
++    } else if (k.exl3) {
+         if (std.mem.eql(u8, k.part, "tr")) {
+             if (k.rows) |r| out.shape[0] = (r[1] - r[0]) / 16;
+             if (k.cols) |c| out.shape[1] = (c[1] - c[0]) / 16;
+@@ -161,6 +181,16 @@ pub fn read(sh: *const Shards, key: []const u8, out: []u8) !void {
+         if (from == .bf16 and k.dtype.? == .f32) return widenBFloat(t.bytes, out);
+         return error.UnsupportedConversion;
+     }
++    if (std.mem.eql(u8, k.part, "dense_f32")) {
++        const outputs = k.cols orelse [2]usize{ 0, t.dim(0) };
++        const inputs = k.rows orelse [2]usize{ 0, t.dim(1) };
++        const width = inputs[1] - inputs[0];
++        for (outputs[0]..outputs[1], 0..) |row, i| {
++            const offset = (row * t.dim(1) + inputs[0]) * 2;
++            widenHalf(t.bytes[offset..][0 .. width * 2], out[i * width * 4 ..][0 .. width * 4]);
++        }
++        return;
++    }
+     const es = (try dtypeOf(t.dtype)).size();
+     if (std.mem.eql(u8, k.part, "tr")) {
+         const row = t.dim(1) * t.dim(2) * es; // one K tile row: every N tile's words
+diff --git a/zig/src/families/dsv41/prompt.zig b/zig/src/families/dsv41/prompt.zig
+index d77e94b..a9e8d0d 100644
+--- a/zig/src/families/dsv41/prompt.zig
++++ b/zig/src/families/dsv41/prompt.zig
+@@ -263,6 +263,8 @@ pub const Chunk = struct {
+     // the grouped EXL3 linears of decode-sized rows (1..128): rotated rows, split-K partials, each layer's counters
+     gxh: u64 = 0, // fp16 [128, the largest group's sum of K]
+     gz: u64 = 0, // fp32 [the largest group's split-K partials at 128 rows]
++    plain_input: u64 = 0, // widened BF16 rows for FP32 GEMMs of checkpoint FP16 weights
++    plain_output: u64 = 0, // FP32 result when the caller needs BF16
+     plain_tmp: u64 = 0, // bf16 [cap, the widest plain linear's N]: a plain linear's result when the caller wants fp32
+     counters: [640]Counter = undefined,
+     n_counters: usize = 0,
+@@ -425,6 +427,8 @@ pub const Chunk = struct {
+         var max_xk: usize = 0;
+         var max_kn: usize = 0;
+         var max_plain_n: usize = 0;
++        var max_f32_k: usize = 0;
++        var max_f32_n: usize = 0;
+         for (e.w.layers) |lay| {
+             var ls: [16]?weights.Linear = @splat(null);
+             ls[0] = lay.wq_a;
+@@ -441,12 +445,17 @@ pub const Chunk = struct {
+                 const l = ol orelse continue;
+                 max_xk = @max(max_xk, l.k);
+                 max_kn = @max(max_kn, @as(usize, l.k) * l.n);
+-                if (l.plain != 0) max_plain_n = @max(max_plain_n, l.n);
++                if (l.plain_f32) {
++                    max_f32_k = @max(max_f32_k, l.k);
++                    max_f32_n = @max(max_f32_n, l.n);
++                } else if (l.plain != 0) max_plain_n = @max(max_plain_n, l.n);
+             }
+         }
+         ch.ws = .{ .xh = try a.take(cap * max_xk * 2), .w = try a.take(max_kn * 2), .h = try a.take(128 * 128 * 2) };
+         ch.blas_ws = try a.take(cublas.Blas.workspace_bytes);
+         // a plain (mixed pack) linear's fp32 output: its bf16 result, then ops.toF32
++        ch.plain_input = try a.take(@max(cap * max_f32_k * 4, 1));
++        ch.plain_output = try a.take(@max(cap * max_f32_n * 4, 1));
+         ch.plain_tmp = try a.take(@max(cap * max_plain_n * 2, 1));
+         // grouped linears: every layer's counters (int32 [8 N / 128], zeros, left zero by each launch), the largest
+         // group's rotated rows and partials at 128 rows
+@@ -603,6 +612,21 @@ fn plainRows(e: *const Engine, m: usize) usize {
+     return @min(e.plain_rows, e.round_rows);
+ }
+ 
++/// FP16 checkpoint weights are widened exactly in the rank cache. The activations are
++/// already BF16. Accumulate in FP32, then convert only if the consumer asks for BF16.
++fn plainMatmul(e: *const Engine, ch: *const Chunk, l: weights.Linear, x: u64, out: u64, rows: usize, bf16_output: bool) !void {
++    if (l.plain_f32) {
++        try e.ops.toF32(e.s, x, ch.plain_input, rows * l.k);
++        const dest = if (bf16_output) ch.plain_output else out;
++        try e.blas.xwT(ch.plain_input, l.plain, dest, rows, l.k, l.n);
++        if (bf16_output) try e.ops.toBf16(e.s, dest, out, rows * l.n);
++    } else {
++        const dest = if (bf16_output) out else ch.plain_tmp;
++        try e.blas.linearBf16(x, l.plain, dest, rows, l.k, l.n);
++        if (!bf16_output) try e.ops.toF32(e.s, dest, out, rows * l.n);
++    }
++}
++
+ /// Exl3Group(ls) on m (1..128) rows (linear.py): one rot_many launch rotating every layer's input rows xs[i] (bf16,
+ /// row stride ldxs[i]) into the group's buffer, then a glinear launch for each (bits, warps) set, outputs into outs[i]
+ /// (row stride ldos[i], dtype types[i]); programmatic dependent launches, split-K partials dropped from L2 (the served
+@@ -634,12 +658,7 @@ pub fn grouped(e: *const Engine, ch: *const Chunk, m: usize, ls: []const weights
+     for (plain[0..n_plain]) |i| {
+         const l = ls[i];
+         if (ldxs[i] != @as(usize, l.k) or ldos[i] != @as(usize, l.n)) return error.UnsupportedPlainLinear;
+-        if (types[i] == .bf16) {
+-            try e.blas.linearBf16(xs[i], l.plain, outs[i], mp, @as(usize, l.k), @as(usize, l.n));
+-        } else {
+-            try e.blas.linearBf16(xs[i], l.plain, ch.plain_tmp, mp, @as(usize, l.k), @as(usize, l.n));
+-            try e.ops.toF32(e.s, ch.plain_tmp, outs[i], mp * @as(usize, l.n));
+-        }
++        try plainMatmul(e, ch, l, xs[i], outs[i], mp, types[i] == .bf16);
+     }
+ }
+ 
+@@ -667,12 +686,7 @@ pub fn groupedRotated(e: *const Engine, ch: *const Chunk, m: usize, calls: []exl
+     const mp = plainRows(e, m);
+     for (plain[0..n_plain]) |c| {
+         if (c.x == 0 or c.xh != 0 or c.ldx != @as(i64, c.layer.k) or c.ldy != @as(i64, c.layer.n)) return error.UnsupportedPlainLinear;
+-        if (c.y_dtype == .bf16) {
+-            try e.blas.linearBf16(c.x, c.layer.plain, c.y, mp, @as(usize, c.layer.k), @as(usize, c.layer.n));
+-        } else {
+-            try e.blas.linearBf16(c.x, c.layer.plain, ch.plain_tmp, mp, @as(usize, c.layer.k), @as(usize, c.layer.n));
+-            try e.ops.toF32(e.s, ch.plain_tmp, c.y, mp * @as(usize, c.layer.n));
+-        }
++        try plainMatmul(e, ch, c.layer, c.x, c.y, mp, c.y_dtype == .bf16);
+     }
+ }
+ 
+@@ -885,12 +899,7 @@ fn mmRows(e: *const Engine, ch: *const Chunk, m: usize, l: weights.Linear, x: u6
+     if (l.plain != 0) {
+         if (ldx != @as(usize, l.k) or os != @as(usize, l.n)) return error.UnsupportedPlainLinear;
+         const mp = plainRows(e, m);
+-        if (out_type == .bf16) {
+-            try e.blas.linearBf16(x, l.plain, out, mp, @as(usize, l.k), @as(usize, l.n));
+-        } else {
+-            try e.blas.linearBf16(x, l.plain, ch.plain_tmp, mp, @as(usize, l.k), @as(usize, l.n));
+-            try e.ops.toF32(e.s, ch.plain_tmp, out, mp * @as(usize, l.n));
+-        }
++        try plainMatmul(e, ch, l, x, out, mp, out_type == .bf16);
+         return;
+     }
+     if (prompt_rows.denseOnGemm(m, e.gemm_rows)) return exl3_prefill.matmul(e.pf, e.t, ch.ws, l, x, .bf16, ldx, out, out_type, os, m);
+diff --git a/zig/src/families/dsv41/weights.zig b/zig/src/families/dsv41/weights.zig
+index 0ae9745..e718f14 100644
+--- a/zig/src/families/dsv41/weights.zig
++++ b/zig/src/families/dsv41/weights.zig
+@@ -20,7 +20,7 @@ const span_piece = 64 << 20;
+ /// plain: a mixed pack's float linear (EAQ v1.1 stores 27 indexer/compressor linears as BF16 `.weight`): its BF16
+ /// [N, K] bytes, with words, suh and svh 0. A plain linear runs through cuBLAS (`cublas.Blas.linearBf16`) instead of
+ /// the EXL3 kernels; the same image still serves packs whose every linear is EXL3.
+-pub const Linear = struct { words: u64, suh: u64, svh: u64, k: u32, n: u32, k2: u32, plan_n: u32 = 0, plain: u64 = 0 };
++pub const Linear = struct { words: u64, suh: u64, svh: u64, k: u32, n: u32, k2: u32, plan_n: u32 = 0, plain: u64 = 0, plain_f32: bool = false };
+ 
+ /// A layer's routed experts and its shared expert (the last entry), as exl3_experts.prepare lays them out. On a 2D node
+ /// (exl3/experts2d.py prepare) gate / up hold its intermediate blocks (width of the half's down_k) and down its
+@@ -399,10 +399,10 @@ const Loader = struct {
+     /// A mixed pack's float linear: the checkpoint's BF16 `.weight` [n, k], uploaded whole.
+     fn plainLinear(L: *Loader, name: []const u8, key: []const u8) !Linear {
+         const s = try L.shape2(key);
+-        if (s.dtype != .bf16) return error.UnsupportedPlainLinear;
++        if (s.dtype != .bf16 and s.dtype != .f32) return error.UnsupportedPlainLinear;
+         const ptr = try L.upload(name, try L.entry(key));
+         L.plain_count += 1;
+-        return .{ .words = 0, .suh = 0, .svh = 0, .k = @intCast(s.shape[1]), .n = @intCast(s.shape[0]), .k2 = 0, .plain = ptr };
++        return .{ .words = 0, .suh = 0, .svh = 0, .k = @intCast(s.shape[1]), .n = @intCast(s.shape[0]), .k2 = 0, .plain = ptr, .plain_f32 = s.dtype == .f32 };
+     }
+ 
+     /// linear(prefix, cols, rows): Exl3Linear.from_tensors in strips, or a mixed pack's plain BF16 `.weight` when the
+@@ -411,6 +411,14 @@ const Loader = struct {
+     fn linear(L: *Loader, prefix: []const u8, cols: ?[2]usize, rows: ?[2]usize) !Linear {
+         var kb: [256]u8 = undefined;
+         var nb: [256]u8 = undefined;
++        var dense_buf: [256]u8 = undefined;
++        const dense_key = try plan.partKey(&dense_buf, prefix, cols, rows, "dense_f32");
++        const dense_name = try std.fmt.bufPrint(&nb, "{s}.weight", .{prefix});
++        const have_dense = switch (L.src) {
++            .cache => |cache| cache.index.get(dense_key) != null,
++            .shards => |sh| if (sh.get(dense_name)) |t| t.dtype == .f16 else false,
++        };
++        if (have_dense) return L.plainLinear(dense_name, dense_key);
+         if (cols == null and rows == null) {
+             var pb: [256]u8 = undefined;
+             var pbk: [256]u8 = undefined;
+diff --git a/zig/src/server/messages.zig b/zig/src/server/messages.zig
+index 01744bf..3a5a035 100644
+--- a/zig/src/server/messages.zig
++++ b/zig/src/server/messages.zig
+@@ -250,20 +250,31 @@ pub fn normalizeImages(cx: *Cx, messages: ?Value, late_system: []const u8, needs
+                 const r = role.?.string;
+                 if (!std.mem.eql(u8, r, "user") and !std.mem.eql(u8, r, "tool")) for (content.?.array) |part| if (isImagePart(part)) return cx.refuse(image_role_refusal);
+                 var text: std.ArrayList(u8) = .empty;
++                var blocks: std.ArrayList(Value) = .empty;
+                 for (content.?.array, 0..) |part, k| {
+                     if (k > 0) try text.appendSlice(cx.a, "\n\n");
+                     if (isImagePart(part)) {
+                         try im.list.append(cx.a, try imageBytes(cx, part));
+                         try text.appendSlice(cx.a, im.placeholder);
++                        const image_block = try json.newObject(cx.a);
++                        try image_block.put(cx.a, "type", .{ .string = "image" });
++                        try blocks.append(cx.a, .{ .object = image_block });
+                         continue;
+                     }
+                     const typed = part == .object and part.get("type") != null and part.get("type").? == .string and std.mem.eql(u8, part.get("type").?.string, "text");
+                     if (!typed or fields.hasMedia(part)) return cx.refuse(text_only_refusal);
+                     const t = part.get("text") orelse return cx.refuse("image input: a text part needs a text string");
+                     if (t != .string) return cx.refuse("image input: a text part needs a text string");
+-                    try text.appendSlice(cx.a, try escape(cx, t.string, im.placeholder));
++                    const escaped = try escape(cx, t.string, im.placeholder);
++                    try text.appendSlice(cx.a, escaped);
++                    const block = try withField(cx, part.object, "text", .{ .string = escaped });
++                    try blocks.append(cx.a, .{ .object = block });
+                 }
+                 item = try withField(cx, obj, "content", .{ .string = text.items });
++                // The 1214 template distinguishes genuine image blocks from reserved
++                // marker text. Keep the decoded bytes solely in im.list.
++                if (std.mem.eql(u8, r, "user") or std.mem.eql(u8, r, "tool"))
++                    try item.put(cx.a, "content_blocks", .{ .array = blocks.items });
+             } else if (content == null or content.? == .null) {
+                 item = try withField(cx, obj, "content", .{ .string = "" });
+             } else if (content.? != .string) {

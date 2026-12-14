@@ -83,21 +83,25 @@ def main():
         raise SystemExit('prompt cache must be between 0.125 and 4 GiB')
     if not 1 <= graph_cap <= 128:
         raise SystemExit('graph cap must be between 1 and 128')
-    data = Path('/data/deepseek41')
+    data = Path('/data/deepseek41-1214')
     if not (data / 'prepared.json').is_file():
         raise SystemExit('local model preparation receipt is missing')
     prepared = json.loads((data/'prepared.json').read_text())
-    if (prepared.get('model_revision') != '45ee5d0fd106c94a3d77f721e09cbb2f50e5a16b'
+    if (prepared.get('model_revision') != '8aa45ea4118eefed38765e226634c1ea4e34279a'
+            or prepared.get('engram_revision') != '1589ebaad349c28fa53ee02584ff0b48c1728522'
             or prepared.get('kit_revision') != 'abe07c7d509a0199cc7fec15263be2aa52ac652f'):
         raise SystemExit('local inputs do not match the pinned model and kernel kit')
+    template = data/'model/chat_template.jinja'
+    if hashlib.sha256(template.read_bytes()).hexdigest() != prepared.get('template_sha256'):
+        raise SystemExit('local chat template differs from the preparation receipt')
     entry = next(item for item in prepared['rank_files'] if item['rank'] == rank)
     if (data/'rank-cache'/entry['name']).stat().st_size != entry['bytes']:
         raise SystemExit('local rank weight file is incomplete')
-    kit = '/data/deepseek41/kit/kit'
-    model = '/data/deepseek41/model'
-    cache = '/data/deepseek41/rank-cache'
-    engram = '/data/deepseek41/engram'
-    token_map = '/data/deepseek41/dsv41_token_map.json'
+    kit = '/data/deepseek41-1214/kit/kit'
+    model = '/data/deepseek41-1214/model'
+    cache = '/data/deepseek41-1214/rank-cache'
+    engram = '/data/deepseek41-1214/engram'
+    token_map = '/data/deepseek41-1214/dsv41_token_map.json'
     minimum = float(os.environ.get('MIN_AVAIL_GIB', '112'))
     if available_gib() < minimum:
         raise SystemExit(f'need {minimum} GiB available before load; have {available_gib():.2f}')
@@ -141,7 +145,7 @@ def main():
     if rank == 0:
         command = ['tensorfold-native', 'serve', model, '--backend', 'cuda',
                    '--host', '192.168.1.19', '--port', '8888',
-                   '--name', 'DeepSeek-V4.1-Flash-1017', '--context', str(context),
+                   '--name', 'DeepSeek-V4.1-Flash-1214', '--context', str(context),
                    '--parallel', str(parallel), '--max-tokens', '32768',
                    '--prompt-cache-gib', str(prompt_cache),
                    '--temperature', '1.0', '--top-p', '0.95', '--top-k', '20',

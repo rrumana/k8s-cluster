@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded, resumable HTTP ranges for the two published 1017 Engram shards.
+"""Bounded, resumable HTTP ranges for the two published 1214 Engram shards.
 
 The Hub client caps ordinary HTTP at 50 GB; Xet's reconstruction exceeded the
 temporary downloader's memory budget. Each request here is at most 64 MiB and
@@ -19,25 +19,26 @@ import urllib.error
 import urllib.request
 
 sys.path.extend(glob.glob('/usr/local/lib/python*/dist-packages'))
+sys.path.append('/usr/lib/python3/dist-packages')
 os.environ.setdefault('HF_HUB_DISABLE_XET', '1')
 os.environ.setdefault('USE_TORCH', '0')
 os.nice(10)
 from huggingface_hub import get_hf_file_metadata, hf_hub_download, hf_hub_url
 
-ROOT = Path('/data/deepseek41')
-REPO = 'deepseek-ai/DeepSeek-V4.1-Flash-1017'
-REV = '1bae0e1088993b9b82de08f59de5be5a34e42170'
+ROOT = Path('/data/deepseek41-1214')
+REPO = 'deepseek-ai/DeepSeek-V4.1-Flash-1214'
+REV = '1589ebaad349c28fa53ee02584ff0b48c1728522'
 SHARDS = [
     ('model-00047-of-00048.safetensors', 101535150936,
-     '76a05106ece259be83d1bfea0dcb54f23377864ee60fd321690f35e6698a2af5'),
+     'd2f2b00b1913d0c508acee1c04051c648ce9dcf4e0328702fc5f0ed4d14dc7bf'),
     ('model-00048-of-00048.safetensors', 101537926640,
-     '9dc51433e195bc78b5ad846b68643cc0351d3b174e5e4309222d3b7402c83afd'),
+     '56f2a0e34e77d02ced3a9a25569283b1836dd0480faeb5c26811d9fdb70e9ead'),
 ]
 CHUNK = 64 * 1024**2
 
 
 def download(name, size, expected_sha):
-    cache = ROOT/'hub/models--deepseek-ai--DeepSeek-V4.1-Flash-1017'
+    cache = ROOT/'hub/models--deepseek-ai--DeepSeek-V4.1-Flash-1214'
     blob = cache/'blobs'/expected_sha
     view = cache/'snapshots'/REV/name
     blob.parent.mkdir(parents=True, exist_ok=True)

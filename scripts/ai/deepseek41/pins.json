@@ -4,14 +4,13 @@
   "engine_revision": "fbbc97132cd004237d9887b8d3185896efaedc5c",
   "inputs_revision": "59402086381a42c74d53053443224eec2790b4c5",
   "kit_revision": "abe07c7d509a0199cc7fec15263be2aa52ac652f",
-  "model": "Mia-AiLab/DeepSeek-V4.1-Flash-1017-EXL3-EAQ-v1-2.9-bpw",
-  "model_revision": "45ee5d0fd106c94a3d77f721e09cbb2f50e5a16b",
-  "engram_revision": "1bae0e1088993b9b82de08f59de5be5a34e42170",
+  "model": "Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw",
+  "model_revision": "8aa45ea4118eefed38765e226634c1ea4e34279a",
+  "engram_revision": "1589ebaad349c28fa53ee02584ff0b48c1728522",
   "abliteration": false,
   "alternative_quantizations": "Only evaluate if the Mia pack cannot meet measured capacity requirements.",
-  "image": "harbor.rcrumana.xyz/apps-private/tensorfold-deepseek41@sha256:55f324e2a0fc5ba6c45472b8ebc8b684f90861fd6edbb0d5e1ae62070ac89ee5",
-  "image_index_digest": "sha256:ae1f651107942372ac26035171cc01301df398479d894bd8f5e1cc0f71978606",
+  "image": "harbor.rcrumana.xyz/apps-private/tensorfold-deepseek41@sha256:9899e27ec83baaf4d3e2160130ae8dcb84c88bebbdf159813df067995c2ae0b1",
   "base_image": "nvcr.io/nvidia/pytorch:26.07-py3@sha256:2140e699b3beaf7f96a0081fd9c9406bc3832b435cdb60dfa2d261f7d2f34a1c",
-  "build_compiler_workers": 2,
-  "build_memory_limit_gib": 4
+  "build_compiler_workers": 1,
+  "runtime_base_image": "harbor.rcrumana.xyz/apps-private/tensorfold-deepseek41@sha256:55f324e2a0fc5ba6c45472b8ebc8b684f90861fd6edbb0d5e1ae62070ac89ee5"
 }

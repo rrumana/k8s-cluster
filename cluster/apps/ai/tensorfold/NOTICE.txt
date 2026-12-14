@@ -1,6 +1,8 @@
-chat_template.jinja is copied from MiaAI-Lab/DeepSeek-v4.1-Flash-1017-2x-DGX-Sparks,
-commit c7f2b85100f0a7b099c92a4e21825e30d93c9c51, model/chat_template.jinja.
-The recipe's Apache-2.0 license is retained in LICENSE.recipe.
+chat_template.jinja is adapted from Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw,
+revision 8aa45ea4118eefed38765e226634c1ea4e34279a (MIT). The TensorFold adaptation
+builds tool schemas from key/value pairs and reads normalized image blocks on tool turns.
+The template license is retained in LICENSE.template.
+The two-Spark build recipe retains its Apache-2.0 license in LICENSE.recipe.
 
 pair_barrier.py is this repository's shared two-rank startup rendezvous.
 The TensorFold image retains its upstream engine, input-tool and third-party notices

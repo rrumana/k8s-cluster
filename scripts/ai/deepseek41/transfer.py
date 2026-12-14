@@ -15,7 +15,7 @@ use chroot = false
 munge symlinks = false
 max connections = 1
 [stage]
-path = /var/lib/ai/models/deepseek41
+path = /var/lib/ai/models/deepseek41-1214
 read only = false
 hosts allow = 192.168.100.10
 hosts deny = *
@@ -40,8 +40,8 @@ def main():
         raise SystemExit('Usage: transfer.py --execute [--inputs-only] (run only with serving stopped)')
     inputs_only = '--inputs-only' in sys.argv
     receipt = 'download-receipt.json' if inputs_only else 'prepared.json'
-    subprocess.run(SSH+[HEAD, 'test -f /var/lib/ai/models/deepseek41/'+receipt], check=True)
-    subprocess.run(SSH+[WORKER, 'mkdir -p /var/lib/ai/models/deepseek41 && cat > /tmp/deepseek41-rsync.conf'],
+    subprocess.run(SSH+[HEAD, 'test -f /var/lib/ai/models/deepseek41-1214/'+receipt], check=True)
+    subprocess.run(SSH+[WORKER, 'mkdir -p /var/lib/ai/models/deepseek41-1214 && cat > /tmp/deepseek41-rsync.conf'],
                    input=CONFIG, text=True, check=True)
     with Path('/tmp/deepseek41-rsync-receiver.log').open('a') as log:
         receiver = subprocess.Popen(SSH+[WORKER,
@@ -66,7 +66,7 @@ def main():
                 "--exclude='*.incomplete*' --exclude='*.partial' "
                 "--exclude='/rank-cache/rank0of2-*' "
                 + exclusions +
-                "/var/lib/ai/models/deepseek41/ rsync://192.168.100.11:28731/stage/"], check=True)
+                "/var/lib/ai/models/deepseek41-1214/ rsync://192.168.100.11:28731/stage/"], check=True)
         finally:
             subprocess.run(SSH+[WORKER, CLEANUP], check=True)
             try:
