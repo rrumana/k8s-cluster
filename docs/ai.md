@@ -71,7 +71,7 @@ inference on sustained low host memory.
 | Limit | Current setting |
 | --- | --- |
 | Per-request context, including generated tokens | 1,048,576 tokens |
-| Shared token pool across both ranks | 4,227,072 tokens |
+| Shared token pool across both ranks | 2,621,440 tokens |
 | Concurrent serving streams | 16 |
 | Gateway default total generated tokens | 131,072 |
 | Gateway default thinking allocation | 32,768 tokens within the total |

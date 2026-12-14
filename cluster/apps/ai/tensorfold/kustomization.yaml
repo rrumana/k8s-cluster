@@ -22,14 +22,14 @@ configMapGenerator:
   - name: tensorfold-settings
     literals:
       - CONTEXT=1048576
-      - POOL=4227072
+      - POOL=2621440
       - PARALLEL=16
       - DRAFTS=1
       - RDMA=1
       - KV_SHARD=1
       - GRAPH_CAP=32
       - PROMPT_CACHE_GIB=0.5
-      - PAIR_GENERATION=mia-1214-8aa45ea-tp2-1
+      - PAIR_GENERATION=mia-1214-8aa45ea-tp2-2
       - MIN_AVAIL_GIB=112
       - MEMGUARD_GIB=2.5
 labels:

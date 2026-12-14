@@ -6,7 +6,7 @@ model_list:
       model: openai/DeepSeek-V4.1-Flash-1214
       api_base: http://tensorfold-deepseek41.ai.svc.cluster.local:8888/v1
       api_key: os.environ/VLLM_API_KEY
-      # A burst filling the shared 4M pool can require over 30 minutes of prefill.
+      # A burst filling the shared token pool can require over 30 minutes of prefill.
       timeout: 3600
       # This custom OpenAI-compatible model supports effort, but LiteLLM's
       # provider catalog does not recognize it. Forward rather than drop it.
