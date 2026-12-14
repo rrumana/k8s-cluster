@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: tensorfold-deepseek41-rank-0
 spec:
-  replicas: 1
+  replicas: 0
   revisionHistoryLimit: 2
   strategy: {type: Recreate}
   selector:
@@ -89,7 +89,7 @@ kind: Deployment
 metadata:
   name: tensorfold-deepseek41-rank-1
 spec:
-  replicas: 1
+  replicas: 0
   revisionHistoryLimit: 2
   strategy: {type: Recreate}
   selector:
