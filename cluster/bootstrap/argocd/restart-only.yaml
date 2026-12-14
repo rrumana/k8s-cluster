@@ -22,14 +22,28 @@ spec:
       expression: "has(oldObject.spec.template.metadata.annotations) ? oldObject.spec.template.metadata.annotations : {}"
     - name: after
       expression: "has(object.spec.template.metadata.annotations) ? object.spec.template.metadata.annotations : {}"
+    - name: dsGeneration
+      expression: "'deprecated.daemonset.template.generation'"
+    - name: oldAnnotations
+      expression: "has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}"
+    - name: newAnnotations
+      expression: "has(object.metadata.annotations) ? object.metadata.annotations : {}"
   validations:
     # Compare in both directions so deleting a field cannot bypass the check.
     # The API server updates generation and managedFields while applying a patch.
     - expression: >-
-        dyn(object.metadata).all(k, k in ['generation','managedFields'] ||
+        dyn(object.metadata).all(k, k in ['generation','managedFields','annotations'] ||
           (k in dyn(oldObject.metadata) && dyn(object.metadata)[k] == dyn(oldObject.metadata)[k])) &&
-        dyn(oldObject.metadata).all(k, k in ['generation','managedFields'] || k in dyn(object.metadata))
+        dyn(oldObject.metadata).all(k, k in ['generation','managedFields','annotations'] || k in dyn(object.metadata))
       message: Workload metadata must be preserved during an Argo CD restart.
+    # Kubernetes increments this legacy annotation when a DaemonSet template changes.
+    - expression: >-
+        variables.oldAnnotations.all(k, k in variables.newAnnotations) &&
+        variables.newAnnotations.all(k,
+          (k in variables.oldAnnotations && variables.newAnnotations[k] == variables.oldAnnotations[k]) ||
+          (request.resource.resource == 'daemonsets' && k == variables.dsGeneration &&
+           int(variables.newAnnotations[k]) == (k in variables.oldAnnotations ? int(variables.oldAnnotations[k]) : 0) + 1))
+      message: Workload annotations must be preserved during an Argo CD restart.
     - expression: >-
         dyn(object.spec).all(k, k == 'template' ||
           (k in dyn(oldObject.spec) && dyn(object.spec)[k] == dyn(oldObject.spec)[k])) &&
