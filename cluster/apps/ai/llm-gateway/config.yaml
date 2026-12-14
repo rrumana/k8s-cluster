@@ -1,9 +1,9 @@
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
 model_list:
-  - model_name: DeepSeek-V4.1-Flash-1017
+  - model_name: DeepSeek-V4.1-Flash-1214
     litellm_params:
-      model: openai/DeepSeek-V4.1-Flash-1017
+      model: openai/DeepSeek-V4.1-Flash-1214
       api_base: http://tensorfold-deepseek41.ai.svc.cluster.local:8888/v1
       api_key: os.environ/VLLM_API_KEY
       # A burst filling the shared 4M pool can require over 30 minutes of prefill.
@@ -11,6 +11,10 @@ model_list:
       # This custom OpenAI-compatible model supports effort, but LiteLLM's
       # provider catalog does not recognize it. Forward rather than drop it.
       allowed_openai_params: [reasoning_effort]
+# Existing API clients can finish conversations started with the previous model ID.
+router_settings:
+  model_group_alias:
+    DeepSeek-V4.1-Flash-1017: {model: DeepSeek-V4.1-Flash-1214, hidden: true}
 # No prompt/response cache: preserve user isolation and avoid persisting chat
 # content a second time. OpenWebUI already owns Postgres/Valkey coordination.
 litellm_settings:

@@ -1,12 +1,13 @@
 """Request budgets for the local DeepSeek model; no request logging or storage."""
-MODEL = 'DeepSeek-V4.1-Flash-1017'
+MODEL = 'DeepSeek-V4.1-Flash-1214'
+PREVIOUS_MODEL = 'DeepSeek-V4.1-Flash-1017'
 MAX_OUTPUT = 131072
 DEFAULT_REASONING = 32768
 MAX_REASONING = 65536
 
 
 def apply_budget(data):
-    if data.get('model') not in (MODEL, 'openai/'+MODEL):
+    if data.get('model') not in (MODEL, 'openai/'+MODEL, PREVIOUS_MODEL, 'openai/'+PREVIOUS_MODEL):
         return data
     result = dict(data)
     limits = [name for name in ('max_tokens', 'max_completion_tokens') if result.get(name) is not None]

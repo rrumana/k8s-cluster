@@ -1,7 +1,7 @@
 # AI serving
 
 [Open WebUI](https://chat.rcrumana.xyz) provides authenticated chat through LiteLLM
-and the paired TensorFold deployment of `DeepSeek-V4.1-Flash-1017`. Both Spark
+and the paired TensorFold deployment of `DeepSeek-V4.1-Flash-1214`. Both Spark
 machines serve one model together; neither is an independent inference replica.
 
 ## Request path
@@ -21,9 +21,10 @@ Other authorized internal clients use the same gateway. The backend API is not a
 public endpoint. Rank zero listens on `192.168.1.19:8888`; clients use the internal
 `tensorfold-deepseek41` Service through LiteLLM.
 
-In Open WebUI, select `DeepSeek-V4.1-Flash-1017`. Approved internal OpenAI-compatible
+In Open WebUI, select `DeepSeek-V4.1-Flash-1214`. Approved internal OpenAI-compatible
 clients use `http://llm-gateway.ai.svc.cluster.local:4000/v1`, the same model ID and
 their workload credential; keep its value outside Git and command output.
+The gateway also accepts `DeepSeek-V4.1-Flash-1017` as a compatibility alias for 1214.
 
 The deployed engine rejects structured-output options (`response_format` and
 `guided_*`). A prompt can request JSON, but callers must validate the result and
@@ -44,7 +45,7 @@ client such as OpenCode, choose an OpenAI-compatible **Chat Completions** provid
 | Client setting | Value |
 | --- | --- |
 | Base URL | `https://chat.rcrumana.xyz/api` |
-| Model ID | `DeepSeek-V4.1-Flash-1017` |
+| Model ID | `DeepSeek-V4.1-Flash-1214` |
 | Authentication | Bearer token from the user's Open WebUI account |
 
 Clients append `/models` or `/chat/completions` to that base URL. Store the key in
@@ -63,7 +64,7 @@ CX7 interfaces. The direct cable connects port 1 on Spark 1 to port 0 on
 Spark 2. Each rank selects its local RDMA devices in `ranks.yaml`. The two
 jumbo-frame networks are `192.168.100.0/24` and `192.168.101.0/24`, with
 `.10` on Spark 1 and `.11` on Spark 2. Model files are read-only mounts from
-`/var/lib/ai/models/deepseek41` on each Spark. The supervisor verifies preparation
+`/var/lib/ai/models/deepseek41-1214` on each Spark. The supervisor verifies preparation
 receipts and rank weights, requires 112 GiB available before loading, and stops
 inference on sustained low host memory.
 
@@ -127,9 +128,13 @@ verify both replacement ranks become ready. See
 [Spark acceleration](media.md#spark-acceleration-and-builds) for GPU/media headroom.
 
 [Model preparation tools](../scripts/ai/deepseek41/) retain pinned source and input
-identities in `pins.json`. Prepare and verify both hosts while serving is stopped;
-mount `/var/lib/ai/models` at `/data` for the image's `/opt/tensorfold/tools/inputs`
-utilities. Keep generated downloads, receipts and build workspaces outside Git.
+identities in `pins.json`. The 1214 runtime partitions its FP16 Engram
+projections by rank and widens the weights exactly for FP32 multiplication.
+The checkpoint uses its matching 1214 base-model Engram tables. Stage both downloads
+with `download.py`, running a second copy with `DEEPSEEK_INPUT_ROLE=engram`.
+Stop both serving ranks before running `prepare.py` and `transfer.py --execute`.
+Mount the node's `/var/lib/ai/models/deepseek41-1214` at `/data/deepseek41-1214`
+and the deployed chat template at `/operator/chat_template.jinja` for preparation. Keep generated downloads, receipts and build workspaces outside Git.
 The host-local model directory is recovery input, not disposable Pod storage.
 
 Before upgrades, run the focused tests beside TensorFold, LiteLLM and Open WebUI,
