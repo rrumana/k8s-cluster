@@ -33,6 +33,9 @@ spec:
     - expression: >-
         request.userInfo.groups.exists(g, g in ['system:masters', 'kubeadm:cluster-admins']) ||
         request.userInfo.username in ['ryan.rumana+admin@gmail.com', 'system:serviceaccount:argocd:argocd-application-controller'] ||
+        (request.userInfo.username == 'system:serviceaccount:argocd:argocd-server' &&
+         request.operation == 'UPDATE' && request.resource.group == 'apps' &&
+         request.resource.resource in ['deployments','statefulsets','daemonsets'] && !has(request.subResource)) ||
         (request.userInfo.username in [
           'system:serviceaccount:kube-system:deployment-controller',
           'system:serviceaccount:kube-system:replicaset-controller',

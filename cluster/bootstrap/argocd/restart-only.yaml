@@ -1,0 +1,58 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: argocd-server-restart-only
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [UPDATE]
+        resources: [deployments, statefulsets, daemonsets]
+  matchConditions:
+    - name: argocd-server
+      expression: request.userInfo.username == 'system:serviceaccount:argocd:argocd-server'
+  variables:
+    - name: restart
+      expression: "'kubectl.kubernetes.io/restartedAt'"
+    - name: before
+      expression: "has(oldObject.spec.template.metadata.annotations) ? oldObject.spec.template.metadata.annotations : {}"
+    - name: after
+      expression: "has(object.spec.template.metadata.annotations) ? object.spec.template.metadata.annotations : {}"
+  validations:
+    # Compare in both directions so deleting a field cannot bypass the check.
+    # The API server updates generation and managedFields while applying a patch.
+    - expression: >-
+        dyn(object.metadata).all(k, k in ['generation','managedFields'] ||
+          (k in dyn(oldObject.metadata) && dyn(object.metadata)[k] == dyn(oldObject.metadata)[k])) &&
+        dyn(oldObject.metadata).all(k, k in ['generation','managedFields'] || k in dyn(object.metadata))
+      message: Workload metadata must be preserved during an Argo CD restart.
+    - expression: >-
+        dyn(object.spec).all(k, k == 'template' ||
+          (k in dyn(oldObject.spec) && dyn(object.spec)[k] == dyn(oldObject.spec)[k])) &&
+        dyn(oldObject.spec).all(k, k in dyn(object.spec)) &&
+        object.spec.template.spec == oldObject.spec.template.spec
+      message: Only the pod template restart annotation may change.
+    - expression: >-
+        dyn(object.spec.template.metadata).all(k, k == 'annotations' ||
+          (k in dyn(oldObject.spec.template.metadata) &&
+           dyn(object.spec.template.metadata)[k] == dyn(oldObject.spec.template.metadata)[k])) &&
+        dyn(oldObject.spec.template.metadata).all(k, k == 'annotations' || k in dyn(object.spec.template.metadata)) &&
+        variables.before.all(k, k == variables.restart || k in variables.after) &&
+        variables.after.all(k, k == variables.restart ||
+          (k in variables.before && variables.after[k] == variables.before[k])) &&
+        variables.restart in variables.after && variables.after[variables.restart].matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$')
+      message: Argo CD may only set kubectl.kubernetes.io/restartedAt to a timestamp.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: argocd-server-restart-only
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: argocd-server-restart-only
+  validationActions: [Deny, Audit]
