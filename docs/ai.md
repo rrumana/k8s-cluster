@@ -58,6 +58,44 @@ API path prefixes after Open WebUI syncs. It copies the 1017 workspace model
 registration and its grants to 1214 when the new registration is missing.
 Open WebUI checks these grants when listing models and serving chat requests.
 
+### Delegate from Codex to DeepSeek
+
+Run the following from a current cluster checkout on the laptop. Use Python 3.11+
+with venv and pip, and a Codex CLI installation on PATH. Tested with CLI 0.174.0
+on Linux. The installer registers a local stdio MCP server, installs the pinned
+SDKs into a user virtual environment, and copies the homelab profile if it is
+missing. Run the same command after pulling updates.
+
+```bash
+python3 scripts/remote-access/deepseek-task/install.py
+```
+
+On a new machine, start `codex -p homelab` and complete the Authentik browser
+sign-in. Workers reuse that gateway credential. Open a fresh **plain `codex`**
+session in the checkout you want the workers to inspect. The parent uses its
+normal provider. Check `/mcp` for `homelab-deepseek` and try:
+
+> Use deepseek_task to trace a Codex request from ingress to TensorFold. Ask the
+> worker to cite files, wait for its answer, and spot-check one citation.
+
+The parent supplies the assignment and any acceptance criteria. Each worker has
+its own ephemeral Codex thread in the calling checkout, with read-only shell
+access. External MCP servers, plugins, hooks and recursive delegation are
+disabled for workers. The parent receives task IDs, final answers and errors.
+
+| Action | Arguments | Behavior |
+| --- | --- | --- |
+| `start` | `task`, optional `acceptance` | Return a new task ID immediately |
+| `wait` | `task_id`, optional `wait_seconds` | Return state and any final answer or error. Use 0 to poll or up to 30 seconds to wait. |
+| `message` | `task_id`, `task` | Add instructions to queued work, steer a live turn, or continue the same thread after completion |
+| `cancel` | `task_id` | Cancel queued work or interrupt an active turn |
+
+Four turns can run concurrently per MCP server process. Additional starts and
+follow-ups queue in order. An idle thread retains its context and frees its slot.
+Task IDs last for the lifetime of the MCP server. To change the limit, rerun the
+installer with `--max-parallel N` and open a new session. Updates retain that
+setting. To unregister the tool, run `codex mcp remove homelab-deepseek`.
+
 ## Capacity and budgets
 
 TensorFold uses pinned ARM64 images, host networking, the NVIDIA runtime and both
