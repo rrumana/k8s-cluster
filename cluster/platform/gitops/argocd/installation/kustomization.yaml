@@ -3,6 +3,7 @@ kind: Kustomization
 
 resources:
   - ../../../../bootstrap/argocd
+  - workload-cleanup.yaml
   - protect-runtime.yaml
   - protect-configuration.yaml
 
