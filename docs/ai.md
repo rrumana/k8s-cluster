@@ -54,8 +54,9 @@ key invalidates the prior key for that account.
 
 The [API access hook](../cluster/apps/ai/openwebui/api-access-job.yaml) reconciles
 the global API-key toggle, the default user API-key permission, and the two allowed
-API path prefixes after Open WebUI syncs. Open WebUI also checks the user's role
-and model access on requests. Manage these settings in Git.
+API path prefixes after Open WebUI syncs. It copies the 1017 workspace model
+registration and its grants to 1214 when the new registration is missing.
+Open WebUI checks these grants when listing models and serving chat requests.
 
 ## Capacity and budgets
 
