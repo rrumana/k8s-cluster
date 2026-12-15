@@ -29,6 +29,8 @@ spec:
             # This database-only process imports the model API and has no HTTP listener.
             - {name: WEBUI_AUTH, value: "false"}
             - {name: ENABLE_DB_MIGRATIONS, value: "false"}
+            - {name: PGSSLCERT, value: /data-ca/client.crt}
+            - {name: PGSSLKEY, value: /data-ca/client.key}
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef: {name: openwebui, key: DATABASE_URL}
