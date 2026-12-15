@@ -26,7 +26,9 @@ spec:
           command: [python, /policy/api-access.py]
           env:
             - {name: PYTHONPATH, value: /app/backend}
-            - {name: ENABLE_DB_MIGRATIONS, value: "False"}
+            # This database-only process imports the model API and has no HTTP listener.
+            - {name: WEBUI_AUTH, value: "false"}
+            - {name: ENABLE_DB_MIGRATIONS, value: "false"}
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef: {name: openwebui, key: DATABASE_URL}
