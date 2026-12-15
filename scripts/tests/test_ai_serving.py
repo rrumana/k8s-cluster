@@ -152,7 +152,8 @@ class ManifestContracts(unittest.TestCase):
         self.assertEqual(gateway_resources["requests"]["memory"], "2Gi")
         self.assertEqual(gateway_resources["limits"]["memory"], "6Gi")
         self.assertEqual(deployment["spec"]["selector"]["matchLabels"]["app.kubernetes.io/name"], "llama-backend")
-        config = next(d["data"]["config.yaml"] for d in self.gateway if d["kind"] == "ConfigMap")
+        config = next(d["data"]["config.yaml"] for d in self.gateway
+                      if d["kind"] == "ConfigMap" and "config.yaml" in d["data"])
         routing = yaml.safe_load(config)
         routes = routing["model_list"]
         self.assertEqual(routing["router_settings"]["model_group_alias"]["DeepSeek-V4.1-Flash-1017"],
