@@ -29,9 +29,9 @@ configMapGenerator:
       - KV_SHARD=1
       - GRAPH_CAP=32
       - PROMPT_CACHE_GIB=0.5
-      - PAIR_GENERATION=mia-1214-8aa45ea-tp2-2
+      - PAIR_GENERATION=mia-1214-8aa45ea-tp2-3
       - MIN_AVAIL_GIB=112
-      - MEMGUARD_GIB=2.5
+      - MEMGUARD_GIB=1
 labels:
   - pairs:
       app.kubernetes.io/part-of: ai-inference
