@@ -43,7 +43,7 @@ global:
   podAnnotations:
     # ExternalSecret-backed environment values are read only at pod startup.
     # Bump this whenever a blueprint introduces a new !Env dependency.
-    identity.rcrumana.xyz/config-revision: "2026-11-19-huly-oidc"
+    identity.rcrumana.xyz/config-revision: "2026-12-14-codex-homelab"
     linkerd.io/inject: enabled
     config.linkerd.io/skip-outbound-ports: "587"
 
@@ -205,7 +205,7 @@ worker:
   # through GitOps after updating blueprints so startup discovery reads the
   # current files; keep the serving tier running.
   podAnnotations:
-    identity.rcrumana.xyz/blueprints-revision: "2026-11-19-huly-oidc"
+    identity.rcrumana.xyz/blueprints-revision: "2026-12-14-codex-homelab"
   serviceAccountName: authentik
   automountServiceAccountToken: false
 

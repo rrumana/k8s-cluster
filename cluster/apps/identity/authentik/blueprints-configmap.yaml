@@ -1883,6 +1883,54 @@ data:
                 return {}
             return {"homelab_owner_uuid": str(user.uuid)}
 
+      - model: authentik_policies_expression.expressionpolicy
+        id: codex-pkce-policy
+        identifiers: {name: rcrumana-codex-s256-pkce}
+        attrs:
+          expression: |
+            return bool(request.context.get("oauth_code_challenge")) and request.context.get("oauth_code_challenge_method") == "S256"
+
+      - model: authentik_providers_oauth2.oauth2provider
+        id: codex-homelab-provider
+        identifiers: {name: Codex Homelab}
+        attrs:
+          authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-explicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          client_type: public
+          client_id: codex-homelab
+          grant_types: [authorization_code, refresh_token]
+          redirect_uris:
+            - {matching_mode: strict, url: "http://127.0.0.1:43127/callback", redirect_uri_type: authorization}
+          access_code_validity: minutes=1
+          access_token_validity: minutes=5
+          refresh_token_validity: hours=8
+          sub_mode: user_uuid
+          issuer_mode: per_provider
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-offline_access]]
+          signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+
+      - model: authentik_core.application
+        id: codex-homelab-application
+        identifiers: {slug: codex-homelab}
+        attrs:
+          name: Codex Homelab
+          provider: !KeyOf codex-homelab-provider
+          policy_engine_mode: all
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf codex-homelab-application
+          policy: !KeyOf everyday-admin-policy
+          order: 0
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf codex-homelab-application
+          policy: !KeyOf codex-pkce-policy
+          order: 1
+
       - model: authentik_providers_oauth2.oauth2provider
         id: pomerium-provider
         identifiers: {name: Homelab remote administration}
