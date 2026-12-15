@@ -1,0 +1,100 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: codex-gateway
+automountServiceAccountToken: false
+imagePullSecrets:
+  - name: harbor-pull-creds
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: codex-gateway
+spec:
+  replicas: 2
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels: {app: codex-gateway}
+  template:
+    metadata:
+      labels: {app: codex-gateway}
+      annotations: {linkerd.io/inject: enabled}
+    spec:
+      serviceAccountName: codex-gateway
+      automountServiceAccountToken: false
+      nodeSelector:
+        homelab.rcrumana.xyz/node-plane: storage
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: codex-gateway}}
+      containers:
+        - name: gateway
+          image: harbor.rcrumana.xyz/proxy-ghcr/berriai/litellm:v1.110.1@sha256:81ce9f779284689bbd209a3b366060d5fc5140bf2d8b9725650f35e2409a2248
+          command: [python, -B, /gateway/codex_gateway.py]
+          env:
+            - name: LITELLM_MASTER_KEY
+              valueFrom:
+                secretKeyRef: {name: vllm-shared-secret, key: LITELLM_MASTER_KEY}
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 96Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          volumeMounts:
+            - {name: code, mountPath: /gateway, readOnly: true}
+      volumes:
+        - name: code
+          configMap: {name: codex-gateway-code}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: codex-gateway
+spec:
+  selector: {app: codex-gateway}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: codex-gateway-ingress
+spec:
+  podSelector: {matchLabels: {app: codex-gateway}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: ingress-haproxy}
+      ports:
+        - {protocol: TCP, port: 8080}
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: service-mesh}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+      ports:
+        - {protocol: TCP, port: 4191}
+---
+apiVersion: policy.linkerd.io/v1beta1
+kind: ServerAuthorization
+metadata:
+  name: codex-to-llm-gateway
+spec:
+  server: {name: llm-gateway}
+  client:
+    meshTLS:
+      serviceAccounts:
+        - {name: codex-gateway, namespace: ai}

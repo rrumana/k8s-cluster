@@ -1,0 +1,23 @@
+# Install as ~/.codex/homelab.config.toml and run codex -p homelab.
+model_provider = "homelab"
+model = "DeepSeek-V4.1-Flash-1214"
+model_context_window = 1048576
+web_search = "disabled"
+
+[features]
+multi_agent = false
+
+[model_providers.homelab]
+name = "Homelab DeepSeek"
+base_url = "https://codex.rcrumana.xyz/v1"
+wire_api = "responses"
+requires_openai_auth = false
+supports_websockets = false
+stream_idle_timeout_ms = 3600000
+
+[model_providers.homelab.gateway_oauth]
+client_id = "codex-homelab"
+authorization_url = "https://auth.rcrumana.xyz/application/o/authorize/"
+token_url = "https://auth.rcrumana.xyz/application/o/token/"
+scopes = ["openid", "offline_access"]
+redirect_port = 43127

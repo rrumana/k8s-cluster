@@ -1,0 +1,33 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: codex-gateway
+  namespace: ai
+  labels:
+    security.rcrumana.xyz/exposure: public
+    security.rcrumana.xyz/public-approved: "true"
+    security.rcrumana.xyz/public-edge: direct
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    haproxy-ingress.github.io/backend-protocol: "http"
+    haproxy-ingress.github.io/ssl-redirect: "true"
+    # Cold long-context prefill may emit no response tokens for >10 minutes.
+    # timeout-client is global-only; do not pretend to override it per Ingress.
+    haproxy-ingress.github.io/timeout-server: "3600s"
+spec:
+  ingressClassName: haproxy
+  tls:
+    - hosts:
+        - codex.rcrumana.xyz
+      secretName: codex-rcrumana-xyz-tls
+  rules:
+    - host: codex.rcrumana.xyz
+      http:
+        paths:
+          - path: /v1/responses
+            pathType: Exact
+            backend:
+              service:
+                name: codex-gateway
+                port:
+                  number: 80

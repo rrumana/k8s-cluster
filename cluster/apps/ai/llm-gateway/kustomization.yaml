@@ -7,9 +7,12 @@ resources:
   - externalsecret.yaml
   - deployment.yaml
   - service.yaml
+  - codex-gateway.yaml
   - pdb.yaml
   - vpa.yaml
 configMapGenerator:
+  - name: codex-gateway-code
+    files: [codex_gateway.py]
   - name: llm-gateway-config
     files:
       - config.yaml

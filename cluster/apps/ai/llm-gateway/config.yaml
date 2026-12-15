@@ -2,6 +2,8 @@ general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
 model_list:
   - model_name: DeepSeek-V4.1-Flash-1214
+    model_info:
+      supports_reasoning: true
     litellm_params:
       model: openai/DeepSeek-V4.1-Flash-1214
       api_base: http://tensorfold-deepseek41.ai.svc.cluster.local:8888/v1
