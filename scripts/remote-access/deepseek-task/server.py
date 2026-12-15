@@ -1,4 +1,4 @@
-"""Delegate read-only tasks from a Codex session to the homelab model over stdio MCP."""
+"""Delegate tasks from a Codex session to the homelab model over stdio MCP."""
 import asyncio
 from dataclasses import dataclass, field
 import json
@@ -13,8 +13,10 @@ from mcp.server import MCPServer
 from openai_codex import ApprovalMode, AsyncCodex, AsyncThread, AsyncTurnHandle, CodexConfig, Sandbox
 
 SERVER = "homelab-deepseek"
+WorkerSandbox = Literal["read-only", "workspace-write"]
 GUIDANCE = (
-    "Carry out the parent's assignment in the shared checkout. Work read-only. "
+    "Carry out the parent's assignment in the shared checkout. "
+    "Keep edits within the assignment and preserve concurrent work. "
     "Use local tools to verify your findings. Return a useful final answer, citing files, "
     "commands or evidence where relevant, and identify anything you could not verify."
 )
@@ -24,6 +26,7 @@ GUIDANCE = (
 class Task:
     id: str = field(default_factory=lambda: uuid4().hex)
     state: str = "queued"
+    sandbox: WorkerSandbox = "read-only"
     pending: list[str] = field(default_factory=list)
     thread: AsyncThread | None = None
     turn: AsyncTurnHandle | None = None
@@ -33,7 +36,7 @@ class Task:
     error: str | None = None
 
     def snapshot(self):
-        result = {"task_id": self.id, "state": self.state}
+        result = {"task_id": self.id, "state": self.state, "sandbox": self.sandbox}
         if self.answer is not None:
             result["answer"] = self.answer
         if self.error is not None:
@@ -58,9 +61,10 @@ class Workers:
             async with self.slots:
                 async with task.lock:
                     task.state = "starting"
+                    sandbox = Sandbox(task.sandbox)
                     if task.thread is None:
-                        task.thread = await self.start_thread()
-                    task.turn = await task.thread.turn("\n\n".join(task.pending))
+                        task.thread = await self.start_thread(sandbox)
+                    task.turn = await task.thread.turn("\n\n".join(task.pending), sandbox=sandbox)
                     task.pending.clear()
                     task.state = "running"
                 result = await task.turn.run()
@@ -77,13 +81,17 @@ class Workers:
         finally:
             task.turn = None
 
-    async def call(self, action, task_id, text, acceptance, wait_seconds):
+    async def call(self, action, task_id, text, acceptance, wait_seconds, sandbox=None):
+        if sandbox is not None and (
+            sandbox not in ("read-only", "workspace-write") or action not in ("start", "message")
+        ):
+            raise ValueError("Choose read-only or workspace-write on start or message")
         if action in ("start", "message") and not (text and text.strip()):
             raise ValueError(f"{action} requires a nonempty task description")
         if action == "start":
             if task_id:
                 raise ValueError("start creates a new task ID")
-            task = Task()
+            task = Task(sandbox=sandbox or "read-only")
             self.tasks[task.id] = task
             if acceptance:
                 text += "\n\nAcceptance criteria:\n" + acceptance
@@ -99,6 +107,10 @@ class Workers:
         else:
             async with task.lock:
                 if action == "message":
+                    if sandbox is not None and sandbox != task.sandbox:
+                        if task.state in ("running", "cancelling"):
+                            raise ValueError("Wait for this turn to finish before changing its sandbox")
+                        task.sandbox = sandbox
                     if task.state == "queued":
                         task.pending.append(text)
                     elif task.state == "running":
@@ -164,11 +176,11 @@ class Runtime:
             }
             return self.config
 
-    async def start_thread(self):
+    async def start_thread(self, sandbox):
         config = await self.worker_config()
         return await self.client.thread_start(
             model=config["model"], model_provider="homelab", config=config, cwd=str(self.workspace),
-            ephemeral=True, sandbox=Sandbox.read_only, approval_mode=ApprovalMode.deny_all,
+            ephemeral=True, sandbox=sandbox, approval_mode=ApprovalMode.deny_all,
             developer_instructions=GUIDANCE,
         )
 
@@ -182,10 +194,13 @@ async def serve(codex, codex_home, limit):
     async def deepseek_task(
         action: Literal["start", "wait", "message", "cancel"],
         task: str | None = None, task_id: str | None = None,
-        acceptance: str | None = None, wait_seconds: int = 20,
+        acceptance: str | None = None, wait_seconds: int = 20, sandbox: WorkerSandbox | None = None,
     ) -> dict:
-        """Delegate general read-only work in this checkout to a local DeepSeek Codex worker.
+        """Delegate general work in this checkout to a local DeepSeek Codex worker.
         start: write a self-contained task and optional acceptance criteria; returns a task_id immediately.
+        Select sandbox="workspace-write" for edits or commands that write files authorized by the parent.
+        Starts default to read-only. Follow-ups inherit the selection unless changed between turns.
+        Parallel workers share the checkout; give writers distinct files.
         wait: supply task_id; wait_seconds is 0 (poll) through 30; repeat until terminal.
         message: supply task_id and task to steer a running worker or continue its completed thread.
         cancel: supply task_id to remove queued work or interrupt a running turn.
@@ -193,7 +208,7 @@ async def serve(codex, codex_home, limit):
         """
         if not 0 <= wait_seconds <= 30:
             raise ValueError("wait_seconds must be between 0 and 30")
-        return await pool.call(action, task_id, task, acceptance, wait_seconds)
+        return await pool.call(action, task_id, task, acceptance, wait_seconds, sandbox)
 
     try:
         await server.run_stdio_async()

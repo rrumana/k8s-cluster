@@ -79,15 +79,21 @@ normal provider. Check `/mcp` for `homelab-deepseek` and try:
 > worker to cite files, wait for its answer, and spot-check one citation.
 
 The parent supplies the assignment and any acceptance criteria. Each worker has
-its own ephemeral Codex thread in the calling checkout, with read-only shell
-access. External MCP servers, plugins, hooks and recursive delegation are
-disabled for workers. The parent receives task IDs, final answers and errors.
+its own ephemeral Codex thread in the calling checkout. The parent can set
+`sandbox="workspace-write"` for tasks that edit files, run builds or execute tests
+that write artifacts. New tasks default to `read-only`; follow-ups inherit their
+worker's mode. A `message` can select a new mode for the next turn after the
+current one finishes. Edits land directly in the shared working tree. Assign
+parallel writers distinct files and review their diffs in the parent session.
+The worker sandbox is selected by the MCP call, so the parent should request
+writes only within its authorized scope. External MCP servers, plugins, hooks
+and recursive delegation are disabled for workers. The parent receives task IDs, final answers and errors.
 
 | Action | Arguments | Behavior |
 | --- | --- | --- |
-| `start` | `task`, optional `acceptance` | Return a new task ID immediately |
+| `start` | `task`, optional `acceptance`, `sandbox` | Return a new task ID immediately |
 | `wait` | `task_id`, optional `wait_seconds` | Return state and any final answer or error. Use 0 to poll or up to 30 seconds to wait. |
-| `message` | `task_id`, `task` | Add instructions to queued work, steer a live turn, or continue the same thread after completion |
+| `message` | `task_id`, `task`, optional `sandbox` | Add instructions to queued work, steer a live turn, or continue the same thread after completion |
 | `cancel` | `task_id` | Cancel queued work or interrupt an active turn |
 
 Four turns can run concurrently per MCP server process. Additional starts and
