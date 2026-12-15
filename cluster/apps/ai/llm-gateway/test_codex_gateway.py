@@ -1,4 +1,5 @@
 """Exercise the gateway HTTP handler with an isolated issuer and upstream."""
+import json
 import time
 import unittest
 from unittest.mock import patch
@@ -22,7 +23,17 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             return web.json_response({"keys": [public_key]})
 
         async def model(request):
-            self.forwarded.append((request.headers, await request.json()))
+            body = await request.json()
+            self.forwarded.append((request.headers, body))
+            if body.get("input") == "exercise namespace":
+                call = {"type": "function_call", "name": body["tools"][0]["name"], "call_id": "example"}
+                if not body.get("stream"):
+                    return web.json_response({"output": [call]})
+                events = [{"type": "response.output_item.added", "item": call},
+                          {"type": "response.function_call_arguments.done", "name": call["name"]},
+                          {"type": "response.completed", "response": {"output": [call]}}]
+                payload = "".join("data: " + json.dumps(event) + "\n\n" for event in events)
+                return web.Response(text=payload + "data: [DONE]\n\n", content_type="text/event-stream")
             return web.Response(text="data: done\n\n", content_type="text/event-stream")
 
         backend = web.Application()
@@ -77,7 +88,37 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.send(id_claims)).status, 401)
         self.assertFalse(self.forwarded)
 
+    async def test_codex_namespace_and_replayed_tool_result(self):
+        ns = "mcp__fixture"
+        tools = [{"type": "namespace", "name": ns, "tools": [{"type": "function", "name": "probe"}]},
+                 {"type": "custom", "name": "apply_patch"}, {"type": "tool_search", "execution": "client"}]
+        response = await self.send(self.claims(), input="exercise namespace", tools=tools, tool_choice="auto", stream=True)
+        self.assertEqual(response.status, 200)
+        events = [json.loads(line[6:]) for line in (await response.text()).splitlines() if line.startswith("data: {")]
+        named = [events[0]["item"], events[1], events[2]["response"]["output"][0]]
+        self.assertEqual([(item["namespace"], item["name"]) for item in named], [(ns, "probe")] * 3)
+        flattened = self.forwarded[-1][1]["tools"]
+        self.assertEqual(len(flattened), 1)
+        response = await self.send(self.claims(), input="exercise namespace", tools=tools,
+                                   tool_choice={"type": "function", "namespace": ns, "name": "probe"})
+        calls = (await response.json())["output"]
+        self.assertEqual(calls, [{"type": "function_call", "name": "probe", "namespace": ns, "call_id": "example"}])
+        self.assertEqual(self.forwarded[-1][1]["tool_choice"]["name"], flattened[0]["name"])
+        output = {"type": "function_call_output", "call_id": "example", "output": "local result"}
+        response = await self.send(self.claims(), tools=tools, input=calls + [output])
+        self.assertEqual(response.status, 200)
+        replay = self.forwarded[-1][1]["input"]
+        self.assertEqual(replay, [{"type": "function_call", "name": flattened[0]["name"], "call_id": "example"}, output])
+
+    async def test_optional_unsupported_tools_allow_text_and_plain_functions(self):
+        for extra in ([], [{"type": "function", "name": "exec_command"}]):
+            result = await self.send(self.claims(), tools=[{"type": "web_search"}, *extra], tool_choice="auto")
+            self.assertEqual(result.status, 200)
+            self.assertEqual(self.forwarded[-1][1].get("tools", []), extra)
+
     async def test_only_local_model_and_client_tools(self):
-        for fields in ({"model": "other"}, {"tools": [{"type": "web_search"}]}, {"api_base": "elsewhere"}):
+        for fields in ({"model": "other"}, {"api_base": "elsewhere"}, {"tools": [None]},
+                       {"tools": [{"type": "web_search"}], "tool_choice": "required"},
+                       {"tools": [{"type": "web_search"}], "tool_choice": {"type": "web_search"}}):
             self.assertEqual((await self.send(self.claims(), **fields)).status, 400)
         self.assertFalse(self.forwarded)

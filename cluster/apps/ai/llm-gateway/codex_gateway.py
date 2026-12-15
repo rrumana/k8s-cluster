@@ -1,5 +1,6 @@
 """Authenticate native Codex OAuth and stream Responses from the local model."""
 import asyncio
+import hashlib
 import json
 import os
 from time import monotonic
@@ -77,19 +78,115 @@ async def authorize(headers, keys):
         raise web.HTTPForbidden()
 
 
+def qualified_name(namespace, name):
+    if not isinstance(namespace, str) or not namespace or not isinstance(name, str) or not name:
+        raise web.HTTPBadRequest(text="Expected a namespace and function name")
+    # Hash the pair to distinguish separators within names and truncated long names.
+    digest = hashlib.sha256(json.dumps([namespace, name]).encode()).hexdigest()[:12]
+    return f"{namespace}__{name}"[:49] + "__" + digest
+
+
+def prepare_tools(body):
+    tools = body.get("tools", [])
+    if not isinstance(tools, list):
+        raise web.HTTPBadRequest(text="Expected a list of tools")
+    functions = []
+    aliases = {}
+    names = set()
+
+    def add(tool, namespace=None):
+        if not isinstance(tool, dict) or not isinstance(tool.get("type"), str):
+            raise web.HTTPBadRequest(text="Expected a tool definition")
+        if tool["type"] != "function":
+            return
+        name = tool.get("name")
+        if not isinstance(name, str) or not name:
+            raise web.HTTPBadRequest(text="Expected a function name")
+        if namespace is not None:
+            alias = qualified_name(namespace, name)
+            aliases[alias] = (namespace, name)
+            tool = {**tool, "name": alias}
+        if tool["name"] in names:
+            raise web.HTTPBadRequest(text="Duplicate function name")
+        names.add(tool["name"])
+        functions.append(tool)
+
+    for tool in tools:
+        if isinstance(tool, dict) and tool.get("type") == "namespace":
+            if not isinstance(tool.get("name"), str) or not tool["name"] or not isinstance(tool.get("tools"), list):
+                raise web.HTTPBadRequest(text="Invalid tool namespace")
+            for child in tool["tools"]:
+                add(child, tool["name"])
+        else:
+            add(tool)
+
+    choice = body.get("tool_choice", "auto")
+    if isinstance(choice, dict) and choice.get("type") == "function":
+        selected = choice.get("name")
+        if choice.get("namespace") is not None:
+            selected = qualified_name(choice["namespace"], selected)
+        if not isinstance(selected, str) or selected not in names:
+            raise web.HTTPBadRequest(text="Requested function is unavailable")
+        body["tool_choice"] = {"type": "function", "name": selected}
+    elif choice not in ("auto", "none", "required") or (choice == "required" and not functions):
+        raise web.HTTPBadRequest(text="The selected tool is unavailable on the local model")
+    if functions:
+        body["tools"] = functions
+    else:
+        body.pop("tools", None)
+        body.pop("tool_choice", None)
+
+    # Codex replays prior calls using their original namespace and call_id.
+    if isinstance(body.get("input"), list):
+        for item in body["input"]:
+            if isinstance(item, dict) and item.get("type") == "function_call" and item.get("namespace") is not None:
+                item["name"] = qualified_name(item.pop("namespace"), item.get("name"))
+    return aliases
+
+
+def restore_names(event, aliases):
+    def restore(item):
+        if item.get("type") in ("function_call", "response.function_call_arguments.done") and item.get("name") in aliases:
+            item["namespace"], item["name"] = aliases[item["name"]]
+
+    restore(event)
+    if "item" in event:
+        restore(event["item"])
+    for item in event.get("response", event).get("output", []):
+        restore(item)
+
+
+async def namespaced_stream(content, aliases):
+    # LiteLLM emits one JSON data line per SSE event. HTTP chunks can split a
+    # line anywhere, and the final response can exceed aiohttp's readline limit.
+    pending = bytearray()
+    async for chunk in content.iter_any():
+        parts = chunk.split(b"\n")
+        for part in parts[:-1]:
+            pending.extend(part)
+            if pending.startswith(b"data:") and b'"name"' in pending:
+                event = json.loads(pending[5:])
+                restore_names(event, aliases)
+                yield b"data: " + json.dumps(event, separators=(",", ":")).encode() + b"\n"
+            else:
+                yield bytes(pending) + b"\n"
+            pending.clear()
+        pending.extend(parts[-1])
+    if pending:
+        yield bytes(pending)
+
+
 def model_request(body):
     if not isinstance(body, dict) or body.get("model") != MODEL:
         raise web.HTTPBadRequest(text="Select the configured DeepSeek model")
     if body.keys() - FIELDS:
         raise web.HTTPBadRequest(text="Unsupported Responses field")
-    tools = body.get("tools", [])
-    if not isinstance(tools, list) or any(not isinstance(t, dict) or t.get("type") != "function" for t in tools):
-        raise web.HTTPBadRequest(text="Only client-side function tools are available")
+    aliases = prepare_tools(body)
     # These fields are client annotations. LiteLLM reserves metadata for proxy controls.
     body.pop("metadata", None)
     body.pop("client_metadata", None)
     body["store"] = False
-    return body
+    return body, aliases
 
 
 SESSION = web.AppKey("session", aiohttp.ClientSession)
@@ -101,7 +198,7 @@ async def responses(request):
     if request.content_type != "application/json":
         raise web.HTTPUnsupportedMediaType()
     try:
-        body = model_request(await request.json())
+        body, aliases = model_request(await request.json())
     except (ValueError, UnicodeError, RecursionError):
         raise web.HTTPBadRequest(text="Invalid JSON") from None
 
@@ -117,9 +214,14 @@ async def responses(request):
                                                 "type": "upstream_error"}}, status=status)
         if upstream.content_type not in ("application/json", "text/event-stream"):
             raise web.HTTPBadGateway(text="Unexpected model gateway response")
+        if aliases and upstream.content_type == "application/json":
+            result = await upstream.json()
+            restore_names(result, aliases)
+            return web.json_response(result, headers={"Cache-Control": "no-store"})
         response = web.StreamResponse(headers={"Content-Type": upstream.content_type, "Cache-Control": "no-store"})
         await response.prepare(request)
-        async for chunk in upstream.content.iter_any():
+        chunks = namespaced_stream(upstream.content, aliases) if aliases else upstream.content.iter_any()
+        async for chunk in chunks:
             await response.write(chunk)
         return response
 
