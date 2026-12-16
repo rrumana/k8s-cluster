@@ -1,7 +1,11 @@
 import asyncio
+import hashlib
+import io
 import json
 from pathlib import Path
 import runpy
+import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -12,7 +16,62 @@ from openai_codex.models import (
     ReasoningTextDeltaNotification, ThreadTokenUsageUpdatedNotification, TurnCompletedNotification,
 )
 
+from install import install_profile
 from server import DEFAULT_OUTPUT_TOKENS, Workers, make_server
+
+
+class ProfileTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.home = Path(directory)
+        self.profile = self.home / "homelab.config.toml"
+        self.catalog = self.home / "homelab.models.json"
+        self.fetch = self.enterContext(patch("install.urllib.request.urlopen"))
+        self.fetch.return_value = io.BytesIO(b"fixture")
+        self.enterContext(patch("install.PROMPT_SHA256", hashlib.sha256(b"fixture").hexdigest()))
+
+    def test_install_and_repeat(self):
+        install_profile(self.home)
+        install_profile(self.home)
+        self.fetch.assert_called_once()
+        profile = tomllib.loads(self.profile.read_text())
+        self.assertEqual(Path(profile["model_catalog_json"]), self.catalog)
+        model, = json.loads(self.catalog.read_text())["models"]
+        self.assertEqual(model["slug"], profile["model"])
+        self.assertEqual(model["base_instructions"], "fixture")
+        self.assertEqual(model["context_window"], profile["model_context_window"])
+        self.assertEqual(model["max_context_window"], 600000)
+        self.assertEqual(model["context_window"] * model["effective_context_window_percent"] // 100, 570000)
+        self.assertEqual(model["auto_compact_token_limit"], 400000)
+        self.assertEqual(profile["model_auto_compact_token_limit"], 400000)
+        self.assertFalse((self.home / "config.toml").exists())
+
+    def test_stock_upgrade_preserves_project_trust(self):
+        source = Path(__file__).resolve().parents[1] / self.profile.name
+        previous = source.read_text().replace(
+            'model_context_window = 600000\nmodel_auto_compact_token_limit = 400000\n'
+            'model_catalog_json = "homelab.models.json"', 'model_context_window = 1048576'
+        )
+        self.profile.write_text(previous + '\n[projects."/example"]\ntrust_level = "trusted"\n')
+        install_profile(self.home)
+        settings = tomllib.loads(self.profile.read_text())
+        self.assertEqual(settings["projects"]["/example"]["trust_level"], "trusted")
+        self.assertEqual(settings["model_auto_compact_token_limit"], 400000)
+
+    def test_preserve_custom_profile(self):
+        custom = 'model_provider = "homelab"\nmodel_context_window = 200000\n'
+        self.profile.write_text(custom)
+        install_profile(self.home)
+        self.fetch.assert_not_called()
+        self.assertEqual(self.profile.read_text(), custom)
+        self.assertFalse(self.catalog.exists())
+
+    def test_reject_unverified_instructions(self):
+        self.fetch.return_value = io.BytesIO(b"wrong")
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            install_profile(self.home)
+        self.assertFalse(self.profile.exists())
+        self.assertFalse(self.catalog.exists())
 
 
 COMMAND = {
@@ -55,7 +114,7 @@ class Turn:
         self.events.put_nowait(Notification("thread/tokenUsage/updated", ThreadTokenUsageUpdatedNotification(
             thread_id="thread", turn_id="turn", token_usage=dict(
                 last=last, total=dict(last, outputTokens=200000, totalTokens=200150),
-                modelContextWindow=258400,
+                modelContextWindow=570000,
             ),
         )))
 
@@ -218,7 +277,7 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         p = (await self.call("wait", key))["progress"]
         self.assertEqual(p["last_usage"], {
             "input_tokens": 150, "cached_input_tokens": 80, "output_tokens": 33000,
-            "reasoning_output_tokens": 10, "model_context_window": 258400,
+            "reasoning_output_tokens": 10, "model_context_window": 570000,
             "default_output_tokens": 65536, "remaining_at_default": 32536,
         })
         self.assertIn("33000 tokens", self.pool.tasks[key].describe())

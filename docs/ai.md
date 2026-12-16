@@ -62,9 +62,12 @@ Open WebUI checks these grants when listing models and serving chat requests.
 
 Run the following from a current cluster checkout on the laptop. Use Python 3.11+
 with venv and pip, and a Codex CLI installation on PATH. Tested with CLI 0.174.0
-on Linux. The installer registers a local stdio MCP server, installs the pinned
-SDKs into a user virtual environment, and copies the homelab profile if it is
-missing. Run the same command after pulling updates.
+on Linux and macOS. The installer registers a local stdio MCP server, installs
+the pinned SDKs into a user virtual environment and installs or upgrades the
+stock homelab profile. It preserves project trust settings and leaves customized
+profiles alone. On first setup of the DeepSeek model catalog it downloads and
+checksums the Codex 0.174.0 base instructions. Run the same command after
+pulling updates and start a fresh Codex session to reload the profile.
 
 ```bash
 python3 scripts/remote-access/deepseek-task/install.py
@@ -147,6 +150,7 @@ inference on sustained low host memory.
 | Per-request context, including generated tokens | 1,048,576 tokens |
 | Shared token pool across both ranks | 2,621,440 tokens |
 | Engine lanes | 4 |
+| Codex homelab profile per worker | 600,000 configured, 570,000 usable, compaction at 400,000 tokens |
 | Simultaneous HTTP POST requests across all gateways | At most 4, subject to available host memory |
 | Per-POST allocator on rank 0 | 320 MiB, up to 1,280 MiB across all four slots |
 | Codex and other Responses requests, default total | 65,536 tokens including up to 32,768 allocated to thinking |
@@ -177,12 +181,24 @@ maximum output, P can be at most 917,504. At the Responses default it can
 be 983,040. A client's own context limit can be smaller. Count tokens after
 rendering, including system text and tool schemas.
 
+The homelab profile uses its own model catalog so Codex can use 95% of
+600,000 tokens without the fallback model's smaller context limit. Codex checks
+the 400,000-token compaction threshold between generations. A single response
+or tool result can cross it. At the threshold, 170,000 tokens remain in the
+usable window, enough for the largest permitted generation plus 38,928 tokens.
+
 Each active sequence needs `ceil((P + output_budget + 18) / 2048) * 2048`
 positions within one 1,310,720-position shard. Two equal sequences per
 shard have room for 655,342 prompt-plus-output tokens each. Four such
 sequences can each reserve 131,072 output tokens with 524,270 prompt
 tokens. Larger combinations can queue in the engine. Slots and pool capacity
 are separate limits.
+
+TensorFold preallocates the shared KV cache when the ranks load. Longer
+contexts use more of that pool. Changing the Codex profile does not increase
+the allocation. The Sparks share memory between CPU and GPU. Prompt processing,
+output buffers, prefix caching, CUDA graphs and other processes can still
+change available memory during inference.
 
 The [native server patch](../scripts/ai/deepseek41/patches/1214-engine.patch)
 keeps one growing buffer per output item and reuses memory for streamed
@@ -216,6 +232,10 @@ burst, a fifth short native request waited 2.61 seconds for headers and all
 five returned HTTP 200. Concurrent full-length outputs were tested with the
 scripted server only. Repeat the measurements after changing the engine,
 gateway, model, memory allocations or other workloads on the Sparks.
+
+With the updated homelab profile, a live worker reported a 570,000-token
+window and completed a tool call. With synthetic Responses usage counters,
+Codex 0.174.0 continued at 399,999 tokens and compacted at 400,000.
 
 ## Identity and persistence
 

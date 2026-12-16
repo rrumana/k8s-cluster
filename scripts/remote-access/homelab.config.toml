@@ -1,7 +1,9 @@
-# Install as ~/.codex/homelab.config.toml and run codex -p homelab.
+# Install with deepseek-task/install.py, then run codex -p homelab.
 model_provider = "homelab"
 model = "DeepSeek-V4.1-Flash-1214"
-model_context_window = 1048576
+model_context_window = 600000
+model_auto_compact_token_limit = 400000
+model_catalog_json = "homelab.models.json"
 web_search = "disabled"
 
 [features]
