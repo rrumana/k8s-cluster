@@ -29,7 +29,7 @@ configMapGenerator:
       - KV_SHARD=1
       - GRAPH_CAP=32
       - PROMPT_CACHE_GIB=0.5
-      - PAIR_GENERATION=mia-1214-8aa45ea-tp2-3
+      - PAIR_GENERATION=mia-1214-8aa45ea-tp2-4
       - MIN_AVAIL_GIB=112
       - MEMGUARD_GIB=1
 labels:
