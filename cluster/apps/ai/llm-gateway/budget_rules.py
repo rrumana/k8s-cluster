@@ -2,6 +2,9 @@
 MODEL = 'DeepSeek-V4.1-Flash-1214'
 PREVIOUS_MODEL = 'DeepSeek-V4.1-Flash-1017'
 MAX_OUTPUT = 131072
+# Rank 0 also needs host memory for active streams. Keep the automatic
+# Responses reservation below the explicit ceiling on this two-Spark pair.
+DEFAULT_RESPONSES_OUTPUT = 65536
 DEFAULT_REASONING = 32768
 MAX_REASONING = 65536
 
@@ -51,7 +54,7 @@ def apply_budget(data, *, call_type='acompletion'):
 
     total = result.get(field)
     if total is None:
-        total = MAX_OUTPUT
+        total = DEFAULT_RESPONSES_OUTPUT if responses else MAX_OUTPUT
     if type(total) is not int or not 1 <= total <= MAX_OUTPUT:
         raise ValueError('Total response budget must be an integer from 1 through 131072')
     result[field] = total

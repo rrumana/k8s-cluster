@@ -8,12 +8,16 @@ class BudgetRulesTests(unittest.TestCase):
             for stream in (True, False):
                 original = dict(model=model, stream=stream, input='test', max_output_tokens=None)
                 result = apply_budget(original, call_type='aresponses')
-                self.assertEqual(result, dict(original, max_output_tokens=131072,
+                self.assertEqual(result, dict(original, max_output_tokens=65536,
                                               reasoning={'effort': 'high'},
                                               extra_body={'thinking_budget': 32768}))
                 self.assertIsNone(original['max_output_tokens'])
 
     def test_responses_keep_explicit_limits_and_nested_fields(self):
+        for limit in (65536, 131072):
+            result = apply_budget(dict(model=MODEL, max_output_tokens=limit), call_type='aresponses')
+            self.assertEqual(result['max_output_tokens'], limit)
+            self.assertEqual(result['extra_body']['thinking_budget'], 32768)
         original = dict(model=MODEL, input='test', max_output_tokens=65536,
                         reasoning={'effort': 'xhigh', 'summary': 'auto'},
                         extra_body={'other': 'value'}, thinking_budget=16384)
@@ -53,7 +57,7 @@ class BudgetRulesTests(unittest.TestCase):
         other = {'model': 'other'}
         self.assertIs(apply_budget(other, call_type='aresponses'), other)
         for route in ('responses', 'aresponses'):
-            self.assertEqual(apply_budget(data, call_type=route)['max_output_tokens'], 131072)
+            self.assertEqual(apply_budget(data, call_type=route)['max_output_tokens'], 65536)
 
     def test_chat_defaults_reserve_answer_room(self):
         result = apply_budget({'model': MODEL})

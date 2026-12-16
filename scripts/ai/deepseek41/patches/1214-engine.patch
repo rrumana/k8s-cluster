@@ -259,3 +259,338 @@ index 01744bf..3a5a035 100644
              } else if (content == null or content.? == .null) {
                  item = try withField(cx, obj, "content", .{ .string = "" });
              } else if (content.? != .string) {
+diff --git a/zig/src/server/admission.zig b/zig/src/server/admission.zig
+new file mode 100644
+index 0000000..d0872c4
+--- /dev/null
++++ b/zig/src/server/admission.zig
+@@ -0,0 +1,65 @@
++// A single reservation covers parsing, generation and final serialization on
++// rank zero, across all clients, gateway replicas and POST routes.
++const std = @import("std");
++const prepare = @import("prepare_gate.zig");
++const Conn = @import("http_conn.zig").Conn;
++
++pub const max_output = 131072;
++const slots = 4;
++const bytes = 384 << 20;
++const reserve = 1664 << 20; // includes space above the supervisor's 1 GiB floor
++
++pub const Gate = struct {
++    active: std.atomic.Value(u32) = .init(0),
++
++    fn claim(g: *Gate, available: u64) bool {
++        const n = g.active.fetchAdd(1, .acq_rel);
++        // Count the full reservation even for requests already partly resident.
++        if (n < slots and available >= reserve + @as(u64, n + 1) * bytes) return true;
++        g.release();
++        return false;
++    }
++
++    pub fn enter(g: *Gate, io: std.Io) bool {
++        const avail = if (@import("builtin").os.tag == .linux)
++            prepare.memAvailable(io) orelse return false
++        else
++            std.math.maxInt(u64);
++        return g.claim(avail);
++    }
++
++    pub fn release(g: *Gate) void {
++        _ = g.active.fetchSub(1, .acq_rel);
++    }
++};
++
++pub fn busy(conn: *Conn) void {
++    conn.close = true; // do not reuse the socket with an unread POST body
++    conn.sendJson(503, "{\"error\":{\"type\":\"server_error\",\"message\":\"TensorFold request capacity is busy, retry shortly\"}}");
++}
++
++pub fn run(srv: *@import("server.zig").Server, conn: *Conn, comptime post: anytype) void {
++    if (!srv.posts.enter(srv.io)) return busy(conn);
++    defer srv.posts.release();
++    // Demand-paged mapping. Avoid touching unused pages even in ReleaseSafe.
++    const pages = std.heap.page_allocator;
++    const ptr = pages.rawAlloc(bytes, .@"1", @returnAddress()) orelse return busy(conn);
++    defer pages.rawFree(ptr[0..bytes], .@"1", @returnAddress());
++    var buf = std.heap.FixedBufferAllocator.init(ptr[0..bytes]);
++    post(srv, conn, buf.allocator());
++    if (!conn.counted and !conn.broken) {
++        conn.close = true;
++        conn.sendJson(400, "{\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Request exceeded local processing capacity, reduce input\"}}");
++    }
++}
++
++test "reserve every active slot and the host margin before parsing" {
++    var g: Gate = .{};
++    for (1..slots + 1) |n| {
++        try std.testing.expect(!g.claim(reserve + n * bytes - 1));
++        try std.testing.expect(g.claim(reserve + n * bytes));
++    }
++    try std.testing.expect(!g.claim(std.math.maxInt(u64)));
++    for (0..slots) |_| g.release();
++    try std.testing.expectEqual(0, g.active.load(.acquire));
++}
+diff --git a/zig/src/server/chat.zig b/zig/src/server/chat.zig
+index 5f04ed2..6c7c61d 100644
+--- a/zig/src/server/chat.zig
++++ b/zig/src/server/chat.zig
+@@ -164,6 +164,8 @@ pub fn prepare(srv: *Server, cx: *Cx, input: Input, gone: anytype) Failure!Prepa
+     const f = input.fields;
+     const stops_opt = try fields_mod.stopOptions(cx, f);
+     var limit: i64 = @max(1, if (input.max_tokens) |m| (if (m != 0) m else srv.config.default_max_tokens) else srv.config.default_max_tokens);
++    if (srv.config.max_output) |cap| if (limit > cap)
++        return cx.fail(.request, "Maximum output is {d} tokens, including thinking and tool calls", .{cap});
+     const priority = f.get("priority");
+     const background = prompt_mod.isTitle(input.messages, input.tools.len > 0) or
+         (priority != null and priority.? == .string and std.mem.eql(u8, priority.?.string, "background"));
+@@ -551,7 +553,10 @@ const Generation = struct {
+             if (g.chunk_index < m.chunks.items.len) {
+                 const end = m.chunks.items[g.chunk_index];
+                 g.chunk_index += 1;
+-                chunk = g.a.dupe(u32, m.tokens.items[g.consumed..end]) catch null;
++                chunk = g.a.dupe(u32, m.tokens.items[g.consumed..end]) catch {
++                    m.mutex.unlock(m.io);
++                    return error.OutOfMemory;
++                };
+                 g.consumed = end;
+             } else if (m.finished) {
+                 ended = true;
+diff --git a/zig/src/server/openai.zig b/zig/src/server/openai.zig
+index f9baed3..6bd5bf5 100644
+--- a/zig/src/server/openai.zig
++++ b/zig/src/server/openai.zig
+@@ -47,12 +47,14 @@ pub fn post(srv: *Server, conn: *Conn, a: Allocator, is_chat: bool) void {
+         const err = errorBody(a, &cx, if (is_chat) "messages" else "prompt") catch return;
+         return routes.sendValue(conn, a, cx.status(), wrapError(a, err) catch return);
+     };
+-    var client: ClientOut = .{ .conn = conn, .a = a };
++    var client: ClientOut = .{ .conn = conn, .a = a, .frames = .init(a) };
++    defer client.frames.deinit();
+     run(srv, a, client.out(), .{ .conn = conn }, is_chat, body);
+ }
+
+ /// A chat reply written straight to the client.
+ const ClientOut = struct {
++    frames: std.heap.ArenaAllocator,
+     conn: *Conn,
+     a: Allocator,
+
+@@ -72,7 +74,8 @@ const ClientOut = struct {
+
+     fn event(ctx: *anyopaque, payload: ?Value) error{Closed}!void {
+         const c: *ClientOut = @ptrCast(@alignCast(ctx));
+-        return if (payload) |p| sse.data(c.conn, c.a, p) else sse.done(c.conn);
++        defer _ = c.frames.reset(.{ .retain_with_limit = 65536 });
++        return if (payload) |p| sse.data(c.conn, c.frames.allocator(), p) else sse.done(c.conn);
+     }
+
+     fn reply(ctx: *anyopaque, status: u16, payload: Value) void {
+@@ -395,6 +398,16 @@ const Run = struct {
+     const StreamSink = struct {
+         run: *Run,
+         tools: bool,
++        frames: std.heap.ArenaAllocator,
++
++        // The sink consumes each wrapper synchronously. Its nested delta
++        // still belongs to the generation, including tool names and IDs.
++        fn send(s: *StreamSink, delta: Value) error{Closed}!void {
++            defer _ = s.frames.reset(.{ .retain_with_limit = 65536 });
++            var frame = s.run.*;
++            frame.a = s.frames.allocator();
++            try s.run.emit(frame.chunk(delta, null) catch return error.Closed);
++        }
+
+         fn ping(ctx: *anyopaque) error{Closed}!void {
+             const s: *StreamSink = @ptrCast(@alignCast(ctx));
+@@ -406,14 +419,14 @@ const Run = struct {
+             const r = s.run;
+             if (!s.tools) {
+                 if (!r.is_chat and delta != .string) return false; // completions stream text only
+-                try r.emit(r.chunk(delta, null) catch return error.Closed);
++                try s.send(delta);
+                 return true;
+             }
+             const filtered = r.policyDelta(delta) catch return error.Closed;
+             const d = filtered orelse return false;
+             try r.prose();
+             r.prose_sent.appendSlice(r.a, if (d == .string) d.string else d.strField("content") orelse "") catch return error.Closed;
+-            try r.emit(r.chunk(d, null) catch return error.Closed);
++            try s.send(d);
+             return true;
+         }
+     };
+@@ -519,7 +532,8 @@ const Run = struct {
+         defer if (!handed) chat.release(r.srv, prepared.preparing);
+         r.out.vt.open(r.out.ctx) catch return;
+         if (!tools and r.is_chat) r.emit(r.chunk(roleDelta(a) catch return, null) catch return) catch return;
+-        var sink_state: StreamSink = .{ .run = r, .tools = tools };
++        var sink_state: StreamSink = .{ .run = r, .tools = tools, .frames = .init(a) };
++        defer sink_state.frames.deinit();
+         handed = true;
+         var reply = chat.generate(r.srv, &cx, prepared, .{ .ctx = &sink_state, .call = StreamSink.call, .ping = StreamSink.ping, .calls_live = !r.plan.policy.single }, gone) catch |e| {
+             switch (e) {
+diff --git a/zig/src/server/responses.zig b/zig/src/server/responses.zig
+index 6e6fc8e..a8ff8d2 100644
+--- a/zig/src/server/responses.zig
++++ b/zig/src/server/responses.zig
+@@ -43,7 +43,7 @@ pub const Store = struct {
+     entries: std.ArrayList(*Entry) = .empty, // oldest first
+     bytes: usize = 0,
+     limit: usize = 1024,
+-    max_bytes: usize = 256 * 1024 * 1024,
++    max_bytes: usize = 64 * 1024 * 1024,
+
+     pub fn deinit(s: *Store) void {
+         for (s.entries.items) |e| free(s.gpa, e);
+@@ -65,6 +65,7 @@ pub const Store = struct {
+     pub fn put(s: *Store, io: std.Io, cx: *Cx, response: Value, added: []const Value) !void {
+         const e = try s.gpa.create(Entry);
+         e.arena = .init(s.gpa);
++        errdefer free(s.gpa, e);
+         const a = e.arena.allocator();
+         e.response = try json.deepCopy(a, response);
+         e.id = e.response.get("id").?.string;
+@@ -74,7 +75,8 @@ pub const Store = struct {
+         const from_output = try translate_mod.messages(cx, output);
+         const all = try std.mem.concat(cx.a, Value, &.{ added, from_output });
+         e.messages = (try json.deepCopy(a, .{ .array = all })).array;
+-        e.size = (try json.stringify(cx.a, e.response, .{})).len + (try json.stringify(cx.a, .{ .array = e.messages }, .{})).len;
++        // Bound retained allocations, including parsed object and array overhead.
++        e.size = e.arena.queryCapacity() + @sizeOf(Entry);
+         s.mutex.lockUncancelable(io);
+         defer s.mutex.unlock(io);
+         if (s.find(e.id)) |i| {
+@@ -185,7 +187,8 @@ pub fn post(srv: *Server, conn: *Conn, a: Allocator) void {
+     base.put(a, "output", .{ .array = &.{} }) catch return;
+     base.put(a, "usage", .null) catch return;
+     for (t.echo.keys(), t.echo.values()) |k, v| base.put(a, k, v) catch return;
+-    var reply: Reply = .{ .srv = srv, .a = a, .conn = conn, .base = base, .streaming = t.stream, .keep = t.store, .added = t.added, .cx = &cx };
++    var reply: Reply = .{ .frames = .init(a), .srv = srv, .a = a, .conn = conn, .base = base, .streaming = t.stream, .keep = t.store, .added = t.added, .cx = &cx };
++    defer reply.frames.deinit();
+     var out: Wire = .{ .reply = &reply };
+     openai.run(srv, a, out.out(), .{ .conn = conn }, true, t.chat);
+     if (out.opened or conn.broken) return;
+@@ -243,10 +246,15 @@ const Reply = struct {
+     cx: *Cx,
+     items: std.ArrayList(*json.Object) = .empty,
+     current: ?*json.Object = null,
+-    calls: std.AutoArrayHashMapUnmanaged(i64, *json.Object) = .empty,
++    // Each output item owns its bytes through response.completed. Keep call
++    // indices independent even if argument deltas are interleaved.
++    text: std.ArrayList(u8) = .empty,
++    calls: std.AutoArrayHashMapUnmanaged(i64, Call) = .empty,
++    frames: std.heap.ArenaAllocator,
+     seq: u64 = 0,
+     final: ?Value = null,
+
++    const Call = struct { item: *json.Object, args: std.ArrayList(u8) = .empty };
+     const E = error{Closed};
+
+     fn obj(r: *Reply) E!*json.Object {
+@@ -260,12 +268,16 @@ const Reply = struct {
+     /// One event: ``type``, its sequence number, then its fields, written at once as ``event:`` and ``data:``.
+     fn event(r: *Reply, kind: []const u8, fields: []const struct { []const u8, Value }) E!void {
+         if (!r.streaming) return;
+-        const o = try r.obj();
+-        try r.put(o, "type", .{ .string = kind });
+-        try r.put(o, "sequence_number", json.intValue(r.a, r.seq) catch return error.Closed);
++        // An event is fully written before returning. Do not retain its
++        // temporary JSON object and wire representation for the whole turn.
++        defer _ = r.frames.reset(.{ .retain_with_limit = 65536 });
++        const a = r.frames.allocator();
++        const o = json.newObject(a) catch return error.Closed;
++        o.put(a, "type", .{ .string = kind }) catch return error.Closed;
++        o.put(a, "sequence_number", json.intValue(a, r.seq) catch return error.Closed) catch return error.Closed;
+         r.seq += 1;
+-        for (fields) |f| try r.put(o, f[0], f[1]);
+-        return sse.event(r.conn, r.a, kind, .{ .object = o });
++        for (fields) |f| o.put(a, f[0], f[1]) catch return error.Closed;
++        return sse.event(r.conn, a, kind, .{ .object = o });
+     }
+
+     fn int(r: *Reply, n: anytype) E!Value {
+@@ -316,6 +328,7 @@ const Reply = struct {
+         }
+         r.items.append(r.a, item) catch return error.Closed;
+         r.current = item;
++        r.text = .empty;
+         try r.event("response.output_item.added", &.{ .{ "output_index", try r.int(r.items.items.len - 1) }, .{ "item", .{ .object = item } } });
+         if (part) |p| {
+             const list = r.a.alloc(Value, 1) catch return error.Closed;
+@@ -353,7 +366,8 @@ const Reply = struct {
+         const reuse = if (r.current) |c| std.mem.eql(u8, c.get("type").?.string, kind) else false;
+         const item = if (reuse) r.current.? else try r.open(kind, "", "");
+         const part = item.get("content").?.array[0].object;
+-        try r.put(part, "text", .{ .string = std.mem.concat(r.a, u8, &.{ part.get("text").?.string, text }) catch return error.Closed });
++        r.text.appendSlice(r.a, text) catch return error.Closed;
++        try r.put(part, "text", .{ .string = r.text.items });
+         const where_id = item.get("id").?;
+         const where_index = try r.int(r.index(item));
+         if (std.mem.eql(u8, kind, "message")) {
+@@ -376,15 +390,17 @@ const Reply = struct {
+         for (calls.array) |call| {
+             const function = call.get("function") orelse Value.null;
+             const at: i64 = if (call.get("index")) |ix| ix.int64() orelse 0 else 0;
+-            const item = r.calls.get(at) orelse blk: {
++            const state = r.calls.getPtr(at) orelse blk: {
+                 const id = textOf(call.get("id")) orelse (ids.make(r.a, "call_", 32) catch return error.Closed);
+                 const name = textOf(function.get("name")) orelse "";
+                 const made = try r.open("function_call", id, name);
+-                r.calls.put(r.a, at, made) catch return error.Closed;
+-                break :blk made;
++                r.calls.put(r.a, at, .{ .item = made }) catch return error.Closed;
++                break :blk r.calls.getPtr(at).?;
+             };
+             if (textOf(function.get("arguments"))) |args| {
+-                try r.put(item, "arguments", .{ .string = std.mem.concat(r.a, u8, &.{ item.get("arguments").?.string, args }) catch return error.Closed });
++                const item = state.item;
++                state.args.appendSlice(r.a, args) catch return error.Closed;
++                try r.put(item, "arguments", .{ .string = state.args.items });
+                 try r.event("response.function_call_arguments.delta", &.{ .{ "item_id", item.get("id").? }, .{ "output_index", try r.int(r.index(item)) }, .{ "delta", .{ .string = args } } });
+             }
+         }
+diff --git a/zig/src/server/routes.zig b/zig/src/server/routes.zig
+index 276fd5f..e67edb6 100644
+--- a/zig/src/server/routes.zig
++++ b/zig/src/server/routes.zig
+@@ -21,7 +21,7 @@ pub fn dispatch(srv: *Server, conn: *Conn, a: Allocator) void {
+         discardBody(conn, a);
+         return get(srv, conn, a);
+     }
+-    if (std.mem.eql(u8, m, "POST")) return post(srv, conn, a);
++    if (std.mem.eql(u8, m, "POST")) return @import("admission.zig").run(srv, conn, post);
+     if (std.mem.eql(u8, m, "DELETE")) {
+         discardBody(conn, a);
+         return responses.delete(srv, conn, a, responses.route(auth.routePath(conn.path)));
+diff --git a/zig/src/server/serve.zig b/zig/src/server/serve.zig
+index 1e2ad99..61fb07a 100644
+--- a/zig/src/server/serve.zig
++++ b/zig/src/server/serve.zig
+@@ -116,6 +116,7 @@ pub fn run(gpa: Allocator, io: std.Io, args: cli.Args, s: Setup) u8 {
+         .served_name = s.served,
+         .model_ids = ids.items,
+         .default_max_tokens = args.max_tokens,
++        .max_output = @import("admission.zig").max_output,
+         .enable_thinking = args.thinking,
+         .reasoning_effort = args.reasoning_effort,
+         .thinking_budget = args.thinking_budget,
+diff --git a/zig/src/server/server.zig b/zig/src/server/server.zig
+index f16704d..f01ed31 100644
+--- a/zig/src/server/server.zig
++++ b/zig/src/server/server.zig
+@@ -35,6 +35,7 @@ pub const Config = struct {
+     /// The served name first, then aliases, without repeats.
+     model_ids: []const []const u8,
+     default_max_tokens: i64 = 4096,
++    max_output: ?i64 = null,
+     enable_thinking: bool = true,
+     reasoning_effort: ?[]const u8 = null,
+     thinking_budget: i64 = 0,
+@@ -93,6 +94,7 @@ pub const Server = struct {
+     preparing: std.atomic.Value(i64) = .init(0),
+     /// Concurrent prompt preparations held under the memory floor (prepare_gate).
+     gate: prepare_gate.Gate = .{},
++    posts: @import("admission.zig").Gate = .{},
+     arena: std.heap.ArenaAllocator,
+
+     /// Reads what the template and tokenizer decide once: late system role, think markers, efforts, the forced close.
