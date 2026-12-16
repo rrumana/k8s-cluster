@@ -29,8 +29,10 @@ configMapGenerator:
       - KV_SHARD=1
       - GRAPH_CAP=32
       - PROMPT_CACHE_GIB=0.25
-      - PAIR_GENERATION=mia-1214-8aa45ea-tp2-6
+      - PAIR_GENERATION=mia-1214-8aa45ea-tp2-7
       - MIN_AVAIL_GIB=112
+      # Leave runtime host memory checks to the supervisor on each rank.
+      - TENSORFOLD_PREPARE_FLOOR_GIB=0
       - MEMGUARD_GIB=1
 labels:
   - pairs:

@@ -151,7 +151,8 @@ inference on sustained low host memory.
 | Shared token pool across both ranks | 2,621,440 tokens |
 | Engine lanes | 4 |
 | Codex homelab profile per worker | 600,000 configured, 570,000 usable, compaction at 400,000 tokens |
-| Simultaneous HTTP POST requests across all gateways | At most 4, subject to available host memory |
+| Simultaneous HTTP POST requests across all gateways | 4 active, up to 4 waiting for a slot |
+| Runtime host memory guard on each rank | Two consecutive readings below 1 GiB available |
 | Per-POST allocator on rank 0 | 320 MiB, up to 1,280 MiB across all four slots |
 | Codex and other Responses requests, default total | 65,536 tokens including up to 32,768 allocated to thinking |
 | Chat Completions, default total | 131,072 tokens including up to 32,768 allocated to thinking |
@@ -202,17 +203,20 @@ change available memory during inference.
 
 The [native server patch](../scripts/ai/deepseek41/patches/1214-engine.patch)
 keeps one growing buffer per output item and reuses memory for streamed
-JSON frames. Before parsing a POST, rank 0 requires at least
-`1,664 + 320 * N` MiB of MemAvailable with N including the arriving call.
-The fourth slot requires 2,944 MiB free. Up to four additional callers
-can wait about eight seconds for a slot and enough available memory.
+JSON frames. Rank 0 admits POSTs by slot count alone. Each admitted POST
+gets a 320 MiB allocator whose pages are committed on demand. Concurrent
+prompt preparation has no separate memory floor
+(`TENSORFOLD_PREPARE_FLOOR_GIB=0`). Up to four additional callers
+can wait about eight seconds for a slot.
 If the wait expires or the queue fills, back off and retry the HTTP 503.
 Health and metrics remain available. The reservation ends on
 completion, failure or disconnect. Stored Responses have a separate 64 MiB
 retention limit. The prompt cache is 256 MiB. Codex sets `store=false`.
 
-Token arithmetic cannot bound all host allocations. A request can run out
-of its own processing space, and other node workloads can consume memory.
+Each supervisor samples Linux `MemAvailable` every 250 ms. With
+`MEMGUARD_GIB=1`, two consecutive samples below 1 GiB stop the rank.
+Concurrent requests can still exhaust host memory and interrupt the whole
+pair. The 112 GiB startup check applies only before loading the model.
 For live qualification monitor both ranks and stop the probe well before
 the supervisor's 1 GiB guard. Exit 75 can indicate low memory or a broken
 rank pair. Inspect logs and use the [paired recovery procedure](#change-and-operate).

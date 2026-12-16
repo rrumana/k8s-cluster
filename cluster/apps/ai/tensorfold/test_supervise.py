@@ -9,6 +9,13 @@ class MemoryGuardTest(unittest.TestCase):
         self.assertTrue(shard_fits(1048576, 2101248))
         self.assertTrue(shard_fits(1048576, 4202496))
         self.assertFalse(shard_fits(524288, 1048576))
+
+    def test_emergency_floor_only(self):
+        guard = MemoryGuard(floor=1)
+        for free, now in [(2.58, 0), (1.01, 5), (1, 10), (.99, 11), (1, 11.25), (.99, 12)]:
+            self.assertFalse(guard.sample(free, now))
+        self.assertTrue(guard.sample(.99, 12.25))
+
     def test_recovers_from_prefill_transient(self):
         guard = MemoryGuard()
         self.assertFalse(guard.sample(2.0, 0))

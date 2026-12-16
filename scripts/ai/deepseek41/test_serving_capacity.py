@@ -54,7 +54,8 @@ class ServingCapacity(unittest.TestCase):
         proc = subprocess.Popen([
             binary, 'serve', fixtures, '--port', '0', '--host', '127.0.0.1',
             '--parallel', '4', '--name', 'test', '--max-tokens', '65536',
-        ], env=dict(os.environ, TF_FAKE_CONTEXT=str(WINDOW), TF_FAKE_SCRIPTS=str(scripts)),
+        ], env=dict(os.environ, TF_FAKE_CONTEXT=str(WINDOW), TF_FAKE_SCRIPTS=str(scripts),
+                    TENSORFOLD_PREPARE_FLOOR_GIB='0'),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         cls.addClassCleanup(proc.stdout.close)
         cls.addClassCleanup(proc.wait, timeout=15)

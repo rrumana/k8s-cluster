@@ -261,52 +261,41 @@ index 01744bf..3a5a035 100644
              } else if (content.? != .string) {
 diff --git a/zig/src/server/admission.zig b/zig/src/server/admission.zig
 new file mode 100644
-index 0000000..412d5ae
+index 0000000..b079772
 --- /dev/null
 +++ b/zig/src/server/admission.zig
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,70 @@
 +// A single reservation covers parsing, generation and final serialization on
 +// rank zero, across all clients, gateway replicas and POST routes.
 +const std = @import("std");
-+const prepare = @import("prepare_gate.zig");
 +const Conn = @import("http_conn.zig").Conn;
 +
 +pub const max_output = 131072;
 +const slots = 4;
 +const bytes = 320 << 20;
-+const reserve = 1664 << 20; // includes space above the supervisor's 1 GiB floor
 +
 +pub const Gate = struct {
 +    active: std.atomic.Value(u32) = .init(0),
 +    waiting: std.atomic.Value(u32) = .init(0),
 +
-+    fn claim(g: *Gate, available: u64) bool {
-+        const n = g.active.fetchAdd(1, .acq_rel);
-+        // Count the full reservation even for requests already partly resident.
-+        if (n < slots and available >= reserve + @as(u64, n + 1) * bytes) return true;
++    // Count slots only. The rank supervisors monitor actual host memory.
++    fn tryEnter(g: *Gate) bool {
++        if (g.active.fetchAdd(1, .acq_rel) < slots) return true;
 +        g.release();
 +        return false;
-+    }
-+
-+    fn tryEnter(g: *Gate, io: std.Io) bool {
-+        const avail = if (@import("builtin").os.tag == .linux)
-+            prepare.memAvailable(io) orelse return false
-+        else
-+            std.math.maxInt(u64);
-+        return g.claim(avail);
 +    }
 +
 +    // A short burst can outlive LiteLLM's immediate retries. Allow one
 +    // additional group to wait before reading bodies, with no slots held.
 +    fn enter(g: *Gate, io: std.Io, conn: *Conn) bool {
-+        if (g.tryEnter(io)) return true;
++        if (g.tryEnter()) return true;
 +        const n = g.waiting.fetchAdd(1, .acq_rel);
 +        defer _ = g.waiting.fetchSub(1, .acq_rel);
 +        if (n >= slots) return false;
 +        for (0..40) |_| {
 +            std.Io.sleep(io, .fromMilliseconds(200), .awake) catch return false;
 +            if (conn.peerGone()) return false;
-+            if (g.tryEnter(io)) return true;
++            if (g.tryEnter()) return true;
 +        }
 +        return false;
 +    }
@@ -336,13 +325,13 @@ index 0000000..412d5ae
 +    }
 +}
 +
-+test "reserve every active slot and the host margin before parsing" {
++test "allow four concurrent posts and reuse a released slot" {
 +    var g: Gate = .{};
-+    for (1..slots + 1) |n| {
-+        try std.testing.expect(!g.claim(reserve + n * bytes - 1));
-+        try std.testing.expect(g.claim(reserve + n * bytes));
-+    }
-+    try std.testing.expect(!g.claim(std.math.maxInt(u64)));
++    for (0..slots) |_| try std.testing.expect(g.tryEnter());
++    try std.testing.expect(!g.tryEnter());
++    g.release();
++    try std.testing.expect(g.tryEnter());
++    try std.testing.expect(!g.tryEnter());
 +    for (0..slots) |_| g.release();
 +    try std.testing.expectEqual(0, g.active.load(.acquire));
 +}

@@ -27,7 +27,7 @@ spec:
         - {key: homelab.rcrumana.xyz/accelerator, operator: Equal, value: nvidia-gb10, effect: NoSchedule}
       containers:
         - name: tensorfold
-          image: harbor.rcrumana.xyz/apps-private/tensorfold-deepseek41@sha256:8d84c315713b485e34a47687b89faeb22a2c76c040eaff155aca0e8c02d3bba6
+          image: harbor.rcrumana.xyz/apps-private/tensorfold-deepseek41@sha256:6dd9b9eaedf5760d057b5b60bca53e082444a7689f613935eac1a33b64b2aab5
           command: [/opt/nvidia/nvidia_entrypoint.sh, python3, -S, /launcher/supervise.py]
           # The launcher raises RLIMIT_MEMLOCK for registered RDMA memory.
           securityContext:
@@ -113,7 +113,7 @@ spec:
         - {key: homelab.rcrumana.xyz/accelerator, operator: Equal, value: nvidia-gb10, effect: NoSchedule}
       containers:
         - name: tensorfold
-          image: harbor.rcrumana.xyz/apps-private/tensorfold-deepseek41@sha256:8d84c315713b485e34a47687b89faeb22a2c76c040eaff155aca0e8c02d3bba6
+          image: harbor.rcrumana.xyz/apps-private/tensorfold-deepseek41@sha256:6dd9b9eaedf5760d057b5b60bca53e082444a7689f613935eac1a33b64b2aab5
           command: [/opt/nvidia/nvidia_entrypoint.sh, python3, -S, /launcher/supervise.py]
           # The launcher raises RLIMIT_MEMLOCK for registered RDMA memory.
           securityContext:
