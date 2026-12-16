@@ -146,9 +146,9 @@ inference on sustained low host memory.
 | --- | --- |
 | Per-request context, including generated tokens | 1,048,576 tokens |
 | Shared token pool across both ranks | 2,621,440 tokens |
-| Engine lanes | 16 |
+| Engine lanes | 4 |
 | Simultaneous HTTP POST requests across all gateways | At most 4, subject to available host memory |
-| Per-POST allocator on rank 0 | 384 MiB, up to 1,536 MiB across all four slots |
+| Per-POST allocator on rank 0 | 320 MiB, up to 1,280 MiB across all four slots |
 | Codex and other Responses requests, default total | 65,536 tokens including up to 32,768 allocated to thinking |
 | Chat Completions, default total | 131,072 tokens including up to 32,768 allocated to thinking |
 | Explicit total output ceiling for both routes | 131,072 tokens |
@@ -187,9 +187,11 @@ are separate limits.
 The [native server patch](../scripts/ai/deepseek41/patches/1214-engine.patch)
 keeps one growing buffer per output item and reuses memory for streamed
 JSON frames. Before parsing a POST, rank 0 requires at least
-`1,664 + 384 * N` MiB of MemAvailable with N including the arriving call.
-It rejects a fifth POST or insufficient headroom with HTTP 503. Back off
-and retry. Health and metrics remain available. The reservation ends on
+`1,664 + 320 * N` MiB of MemAvailable with N including the arriving call.
+The fourth slot requires 2,944 MiB free. Up to four additional callers
+can wait about eight seconds for a slot and enough available memory.
+If the wait expires or the queue fills, back off and retry the HTTP 503.
+Health and metrics remain available. The reservation ends on
 completion, failure or disconnect. Stored Responses have a separate 64 MiB
 retention limit. The prompt cache is 256 MiB. Codex sets `store=false`.
 
@@ -254,7 +256,15 @@ and the deployed chat template at `/operator/chat_template.jinja` for preparatio
 The host-local model directory is recovery input, not disposable Pod storage.
 
 Before upgrades, run the focused tests beside TensorFold, LiteLLM and Open WebUI,
-and render their Kustomizations.
+and render their Kustomizations. To repeat the
+[offline capacity tests](../scripts/ai/deepseek41/test_serving_capacity.py),
+set `TF_TEST_ENGINE` to the pinned TensorFold checkout with the recipe and
+1214 engine patches applied as in the [Dockerfile](../scripts/ai/deepseek41/Dockerfile).
+Run `python3 scripts/ai/deepseek41/test_serving_capacity.py -v` with the
+checkout's Zig version on PATH. This starts a loopback server with scripted
+tokens and checks both sides of the context and output limits, four concurrent
+tool streams and overload recovery. It exercises HTTP memory handling without
+allocating a GPU pool or contacting the live cluster.
 
 Recover application data using [Storage and backups](storage-backups.md) and
 [Recovery](recovery.md), including the database, attachment files and matching

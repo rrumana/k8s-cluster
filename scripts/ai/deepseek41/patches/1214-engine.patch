@@ -261,10 +261,10 @@ index 01744bf..3a5a035 100644
              } else if (content.? != .string) {
 diff --git a/zig/src/server/admission.zig b/zig/src/server/admission.zig
 new file mode 100644
-index 0000000..d0872c4
+index 0000000..412d5ae
 --- /dev/null
 +++ b/zig/src/server/admission.zig
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,81 @@
 +// A single reservation covers parsing, generation and final serialization on
 +// rank zero, across all clients, gateway replicas and POST routes.
 +const std = @import("std");
@@ -273,11 +273,12 @@ index 0000000..d0872c4
 +
 +pub const max_output = 131072;
 +const slots = 4;
-+const bytes = 384 << 20;
++const bytes = 320 << 20;
 +const reserve = 1664 << 20; // includes space above the supervisor's 1 GiB floor
 +
 +pub const Gate = struct {
 +    active: std.atomic.Value(u32) = .init(0),
++    waiting: std.atomic.Value(u32) = .init(0),
 +
 +    fn claim(g: *Gate, available: u64) bool {
 +        const n = g.active.fetchAdd(1, .acq_rel);
@@ -287,12 +288,27 @@ index 0000000..d0872c4
 +        return false;
 +    }
 +
-+    pub fn enter(g: *Gate, io: std.Io) bool {
++    fn tryEnter(g: *Gate, io: std.Io) bool {
 +        const avail = if (@import("builtin").os.tag == .linux)
 +            prepare.memAvailable(io) orelse return false
 +        else
 +            std.math.maxInt(u64);
 +        return g.claim(avail);
++    }
++
++    // A short burst can outlive LiteLLM's immediate retries. Allow one
++    // additional group to wait before reading bodies, with no slots held.
++    fn enter(g: *Gate, io: std.Io, conn: *Conn) bool {
++        if (g.tryEnter(io)) return true;
++        const n = g.waiting.fetchAdd(1, .acq_rel);
++        defer _ = g.waiting.fetchSub(1, .acq_rel);
++        if (n >= slots) return false;
++        for (0..40) |_| {
++            std.Io.sleep(io, .fromMilliseconds(200), .awake) catch return false;
++            if (conn.peerGone()) return false;
++            if (g.tryEnter(io)) return true;
++        }
++        return false;
 +    }
 +
 +    pub fn release(g: *Gate) void {
@@ -306,7 +322,7 @@ index 0000000..d0872c4
 +}
 +
 +pub fn run(srv: *@import("server.zig").Server, conn: *Conn, comptime post: anytype) void {
-+    if (!srv.posts.enter(srv.io)) return busy(conn);
++    if (!srv.posts.enter(srv.io, conn)) return busy(conn);
 +    defer srv.posts.release();
 +    // Demand-paged mapping. Avoid touching unused pages even in ReleaseSafe.
 +    const pages = std.heap.page_allocator;
