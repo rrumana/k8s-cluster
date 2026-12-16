@@ -1,8 +1,60 @@
 import unittest
-from budget_rules import MODEL, apply_budget
+from budget_rules import MODEL, PREVIOUS_MODEL, apply_budget
 
 
 class BudgetRulesTests(unittest.TestCase):
+    def test_responses_default_and_provider_extensions(self):
+        for model in (MODEL, 'openai/' + MODEL, PREVIOUS_MODEL):
+            for stream in (True, False):
+                original = dict(model=model, stream=stream, input='test', max_output_tokens=None)
+                result = apply_budget(original, call_type='aresponses')
+                self.assertEqual(result, dict(original, max_output_tokens=131072,
+                                              reasoning={'effort': 'high'},
+                                              extra_body={'thinking_budget': 32768}))
+                self.assertIsNone(original['max_output_tokens'])
+
+    def test_responses_keep_explicit_limits_and_nested_fields(self):
+        original = dict(model=MODEL, input='test', max_output_tokens=65536,
+                        reasoning={'effort': 'xhigh', 'summary': 'auto'},
+                        extra_body={'other': 'value'}, thinking_budget=16384)
+        result = apply_budget(original, call_type='aresponses')
+        self.assertEqual(result['max_output_tokens'], 65536)
+        self.assertEqual(result['reasoning'], original['reasoning'])
+        self.assertEqual(result['extra_body'], {'other': 'value', 'thinking_budget': 16384})
+        self.assertNotIn('thinking_budget', result)
+        self.assertEqual(original['extra_body'], {'other': 'value'})
+        self.assertEqual(apply_budget(result, call_type='aresponses'), result)
+
+    def test_responses_small_budget_and_tiny_probe(self):
+        request = dict(model=MODEL, max_output_tokens=1024, reasoning={'effort': 'low'},
+                       extra_body={'chat_template_kwargs': {'enable_thinking': True}})
+        self.assertEqual(apply_budget(request, call_type='aresponses')['extra_body']['thinking_budget'], 512)
+        result = apply_budget(dict(request, max_output_tokens=16), call_type='aresponses')
+        self.assertEqual(result['reasoning']['effort'], 'none')
+        self.assertFalse(result['extra_body']['chat_template_kwargs']['enable_thinking'])
+        self.assertTrue(request['extra_body']['chat_template_kwargs']['enable_thinking'])
+        self.assertEqual(request['reasoning']['effort'], 'low')
+
+    def test_responses_reject_conflicts_and_out_of_range_limits(self):
+        cases = [{'max_output_tokens': n} for n in (0, -1, True, 1.5, '65536', 131073)]
+        cases += [{'max_tokens': 256}, {'max_completion_tokens': 256}, {'reasoning': 'high'},
+                  {'extra_body': {'max_output_tokens': 200000}},
+                  {'extra_body': {'max_tokens': 131073}},
+                  {'extra_body': {'thinking_budget': 65537}},
+                  {'max_output_tokens': 256, 'thinking_budget': 241},
+                  {'thinking_budget': 16, 'extra_body': {'thinking_budget': 32}}]
+        for update in cases:
+            with self.subTest(update=update), self.assertRaises(ValueError):
+                apply_budget(dict(model=MODEL, **update), call_type='aresponses')
+
+    def test_budget_only_applies_to_supported_routes_and_models(self):
+        data = {'model': MODEL}
+        self.assertIs(apply_budget(data, call_type='aembedding'), data)
+        other = {'model': 'other'}
+        self.assertIs(apply_budget(other, call_type='aresponses'), other)
+        for route in ('responses', 'aresponses'):
+            self.assertEqual(apply_budget(data, call_type=route)['max_output_tokens'], 131072)
+
     def test_chat_defaults_reserve_answer_room(self):
         result = apply_budget({'model': MODEL})
         self.assertEqual((result['max_tokens'], result['thinking_budget'], result['reasoning_effort']),

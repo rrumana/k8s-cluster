@@ -5,10 +5,8 @@ from budget_rules import apply_budget
 
 class ReasoningBudgetPolicy(CustomLogger):
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
-        if call_type not in ('completion', 'acompletion'):
-            return data
         try:
-            return apply_budget(data)
+            return apply_budget(data, call_type=call_type)
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from None
 

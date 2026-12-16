@@ -123,10 +123,21 @@ inference on sustained low host memory.
 | Gateway inference timeout | 3,600 seconds |
 
 A large output reservation reduces prompt capacity available to concurrent calls.
-The [gateway budget policy](../cluster/apps/ai/llm-gateway/budget_rules.py) honors
-smaller explicit requests, bounds thinking and leaves room for an answer. Thinking
-is disabled for tiny requests. Output limits apply to generated reasoning and
-answer text together, rather than granting a second independent answer budget.
+The [gateway budget policy](../cluster/apps/ai/llm-gateway/budget_rules.py)
+applies to individual generations, including each continuation after a tool call.
+Reasoning, tool arguments and the answer share the output limit. The gateway
+honors smaller explicit budgets and disables thinking for requests below 32
+tokens. The thinking allocation defaults to half the total up to 32,768.
+
+Codex uses native `/v1/responses`. The LiteLLM pre-call hook sets
+`max_output_tokens` and passes TensorFold's `thinking_budget` through
+`extra_body`. Chat Completions uses `max_tokens` or `max_completion_tokens`
+and a top-level `thinking_budget`. TensorFold's launcher default of 32,768
+generated tokens applies when no total is provided. Keep both routes covered
+when upgrading LiteLLM. Verify the outgoing fields with a synthetic backend
+and compare an omitted limit, an explicit 65,536 and a small limit. Check final
+usage and termination on a streamed response. Keep request and response content
+out of diagnostics.
 
 ## Identity and persistence
 
