@@ -201,6 +201,22 @@ For live qualification monitor both ranks and stop the probe well before
 the supervisor's 1 GiB guard. Exit 75 can indicate low memory or a broken
 rank pair. Inspect logs and use the [paired recovery procedure](#change-and-operate).
 
+### Qualification on 2026-12-16
+
+With serving revision `59860df7`, the live Responses route echoed 65,536
+when Codex omitted the budget and rejected 131,073 with HTTP 400. A synthetic
+request to LiteLLM with 122 input tokens and thinking disabled generated
+exactly 131,072 tokens in 1,209 seconds. The probe alone set `ignore_eos`
+to exercise the limit. It received a terminal `response.incomplete` event
+with reason `max_output_tokens`. Neither rank restarted. The supervisors
+reported minima of 3.20 GiB and 4.01 GiB available.
+
+Four read-only Codex workers finished together in 18.3 seconds. In a separate
+burst, a fifth short native request waited 2.61 seconds for headers and all
+five returned HTTP 200. Concurrent full-length outputs were tested with the
+scripted server only. Repeat the measurements after changing the engine,
+gateway, model, memory allocations or other workloads on the Sparks.
+
 ## Identity and persistence
 
 Authentik supplies Open WebUI OIDC login. Allowed and administrator groups are
