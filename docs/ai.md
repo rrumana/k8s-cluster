@@ -87,14 +87,43 @@ current one finishes. Edits land directly in the shared working tree. Assign
 parallel writers distinct files and review their diffs in the parent session.
 The worker sandbox is selected by the MCP call, so the parent should request
 writes only within its authorized scope. External MCP servers, plugins, hooks
-and recursive delegation are disabled for workers. The parent receives task IDs, final answers and errors.
+and recursive delegation are disabled for workers.
 
 | Action | Arguments | Behavior |
 | --- | --- | --- |
 | `start` | `task`, optional `acceptance`, `sandbox` | Return a new task ID immediately |
-| `wait` | `task_id`, optional `wait_seconds` | Return state and any final answer or error. Use 0 to poll or up to 30 seconds to wait. |
+| `status` | None | List queued and active tasks with progress and the server's parallelism limit |
+| `wait` | `task_id`, optional `wait_seconds` | Return one task's state, progress and any final answer or error |
+| `wait` | `task_ids`, optional `wait_seconds` | Return all requested snapshots in order when any task finishes or the shared timeout expires |
 | `message` | `task_id`, `task`, optional `sandbox` | Add instructions to queued work, steer a live turn, or continue the same thread after completion |
 | `cancel` | `task_id` | Cancel queued work or interrupt an active turn |
+
+Use `wait_seconds=0` to poll. The default is 20 seconds and the maximum is 30.
+For a batch, pass a nonempty list of distinct IDs. A task that has already ended
+causes an immediate return. Read each result in `tasks`, then use `pending_ids`
+as the next call's `task_ids` until the list is empty. A timeout or cancelled
+wait leaves the workers running.
+
+Each snapshot includes `progress`. Elapsed time includes time in the queue.
+`last_event_seconds_ago` is null until the first worker event. A quiet interval
+can mean a long command or model request. Check `activity`, `last_tool`,
+`tool_calls` (including calls in progress) and `active_tools` together.
+Timers freeze when a turn ends. Continuing the thread starts fresh counters.
+Steering a running turn keeps its counters.
+
+During a wait, MCP clients that request progress receive a brief update at the
+start and about every five seconds. The progress value measures seconds spent
+waiting. Activity labels such as `searching files` come from event types.
+Progress excludes prompts, paths, command text, tool output and model text.
+Final answers and errors still go to the caller through the usual task result.
+
+When Codex reports usage, `progress.last_usage` shows the most recently
+reported request's input, cached input, output, reasoning and effective context
+window. Reasoning is included in output. `remaining_at_default` compares that
+output to the default Responses limit. This estimate can lag an active stream
+and cannot account for explicit overrides. Every tool continuation starts a new
+generation. If a worker fails with `error_code=max_output_tokens`, inspect its
+partial edits and tool effects before retrying a smaller unit of work.
 
 Four turns can run concurrently per MCP server process. Additional starts and
 follow-ups queue in order. An idle thread retains its context and frees its slot.
@@ -117,9 +146,12 @@ inference on sustained low host memory.
 | --- | --- |
 | Per-request context, including generated tokens | 1,048,576 tokens |
 | Shared token pool across both ranks | 2,621,440 tokens |
-| Concurrent serving streams | 16 |
-| Gateway default total generated tokens | 131,072 |
-| Gateway default thinking allocation | 32,768 tokens within the total |
+| Engine lanes | 16 |
+| Simultaneous HTTP POST requests across all gateways | At most 4, subject to available host memory |
+| Per-POST allocator on rank 0 | 384 MiB, up to 1,536 MiB across all four slots |
+| Codex and other Responses requests, default total | 65,536 tokens including up to 32,768 allocated to thinking |
+| Chat Completions, default total | 131,072 tokens including up to 32,768 allocated to thinking |
+| Explicit total output ceiling for both routes | 131,072 tokens |
 | Gateway inference timeout | 3,600 seconds |
 
 A large output reservation reduces prompt capacity available to concurrent calls.
@@ -132,12 +164,40 @@ tokens. The thinking allocation defaults to half the total up to 32,768.
 Codex uses native `/v1/responses`. The LiteLLM pre-call hook sets
 `max_output_tokens` and passes TensorFold's `thinking_budget` through
 `extra_body`. Chat Completions uses `max_tokens` or `max_completion_tokens`
-and a top-level `thinking_budget`. TensorFold's launcher default of 32,768
-generated tokens applies when no total is provided. Keep both routes covered
+and a top-level `thinking_budget`. Direct TensorFold calls also default to
+65,536 generated tokens and a 32,768-token thinking budget. Keep both routes covered
 when upgrading LiteLLM. Verify the outgoing fields with a synthetic backend
 and compare an omitted limit, an explicit 65,536 and a small limit. Check final
 usage and termination on a streamed response. Keep request and response content
 out of diagnostics.
+
+For a rendered prompt of P tokens with room for an answer, the largest
+acceptable explicit output budget is `min(131072, 1048576 - P)`. At the
+maximum output, P can be at most 917,504. At the Responses default it can
+be 983,040. A client's own context limit can be smaller. Count tokens after
+rendering, including system text and tool schemas.
+
+Each active sequence needs `ceil((P + output_budget + 18) / 2048) * 2048`
+positions within one 1,310,720-position shard. Two equal sequences per
+shard have room for 655,342 prompt-plus-output tokens each. Four such
+sequences can each reserve 131,072 output tokens with 524,270 prompt
+tokens. Larger combinations can queue in the engine. Slots and pool capacity
+are separate limits.
+
+The [native server patch](../scripts/ai/deepseek41/patches/1214-engine.patch)
+keeps one growing buffer per output item and reuses memory for streamed
+JSON frames. Before parsing a POST, rank 0 requires at least
+`1,664 + 384 * N` MiB of MemAvailable with N including the arriving call.
+It rejects a fifth POST or insufficient headroom with HTTP 503. Back off
+and retry. Health and metrics remain available. The reservation ends on
+completion, failure or disconnect. Stored Responses have a separate 64 MiB
+retention limit. The prompt cache is 256 MiB. Codex sets `store=false`.
+
+Token arithmetic cannot bound all host allocations. A request can run out
+of its own processing space, and other node workloads can consume memory.
+For live qualification monitor both ranks and stop the probe well before
+the supervisor's 1 GiB guard. Exit 75 can indicate low memory or a broken
+rank pair. Inspect logs and use the [paired recovery procedure](#change-and-operate).
 
 ## Identity and persistence
 
