@@ -108,12 +108,12 @@ statefulset:
       - --data-root=/home/rootless/.local/share/docker/data
     resources:
       requests:
-        cpu: 500m
+        cpu: "2"
         memory: 1Gi
         ephemeral-storage: 10Gi
       limits:
-        cpu: "3"
-        memory: 6Gi
+        cpu: "8"
+        memory: 8Gi
         ephemeral-storage: 40Gi
     extraVolumeMounts:
       - name: docker-data
