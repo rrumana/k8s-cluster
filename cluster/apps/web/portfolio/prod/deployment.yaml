@@ -38,7 +38,7 @@ spec:
               topologyKey: kubernetes.io/hostname
       containers:
         - name: portfolio
-          image: harbor.rcrumana.xyz/apps-private/portfolio@sha256:b8a2eb71861615fc8471b7e5fd98df20ff79dcdf79ec8dc882254cbe0c36b06f
+          image: harbor.rcrumana.xyz/apps-private/portfolio@sha256:735c5c965000a72e24f22664325ce5456f1701023c54a97731ff9d79e3aa6099
           imagePullPolicy: Always
           securityContext:
             runAsNonRoot: true
