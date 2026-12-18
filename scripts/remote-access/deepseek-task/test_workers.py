@@ -7,17 +7,17 @@ import runpy
 import tempfile
 import tomllib
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from mcp.client import Client
-from openai_codex import Sandbox
+from openai_codex import ApprovalMode, Sandbox
 from openai_codex.models import (
     ItemCompletedNotification, ItemStartedNotification, Notification,
     ReasoningTextDeltaNotification, ThreadTokenUsageUpdatedNotification, TurnCompletedNotification,
 )
 
 from install import install_profile
-from server import DEFAULT_OUTPUT_TOKENS, Workers, make_server
+from server import DEFAULT_OUTPUT_TOKENS, Runtime, TaskInputError, Workers, make_server
 
 
 class ProfileTests(unittest.TestCase):
@@ -153,9 +153,11 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.threads = []
 
-        async def start_thread(sandbox):
+        async def start_thread(sandbox, working_directory, additional_writable_roots):
             thread = Thread()
             thread.initial_sandbox = sandbox
+            thread.cwd = working_directory
+            thread.roots = additional_writable_roots
             self.threads.append(thread)
             return thread
 
@@ -215,6 +217,93 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(writer.turns[1].sandbox, Sandbox.workspace_write)
         with self.assertRaises(ValueError):
             await self.call("start", text="invalid", sandbox="full-access")
+
+    async def test_mcp_worktree_scope_is_fixed_across_turns(self):
+        base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        checkout, extra, alias = base / "worktree", base / "extra dir", base / "alias"
+        checkout.mkdir()
+        extra.mkdir()
+        alias.symlink_to(extra, target_is_directory=True)
+        async with Client(make_server(self.pool)) as client:
+            result = await client.call_tool("deepseek_task", {
+                "action": "start", "task": "edit", "sandbox": "workspace-write",
+                "working_directory": str(checkout),
+                "additional_writable_roots": [str(alias), str(extra), str(checkout)],
+            })
+            self.assertFalse(result.is_error)
+            key = json.loads(result.content[0].text)["task_id"]
+            await asyncio.sleep(0)
+            thread, = self.threads
+            self.assertEqual((thread.cwd, thread.roots), (checkout, (extra,)))
+            thread.turns[0].finish()
+            await self.call("wait", key, seconds=1)
+            for change in ({"working_directory": str(base)}, {"additional_writable_roots": [str(base)]}):
+                result = await client.call_tool("deepseek_task", {
+                    "action": "message", "task_id": key, "task": "redirect", **change,
+                })
+                self.assertTrue(result.is_error)
+                self.assertIn("only on start", result.content[0].text)
+            await self.call("message", key, "review", sandbox="read-only")
+            await asyncio.sleep(0)
+            self.assertEqual(thread.turns[-1].sandbox, Sandbox.read_only)
+            self.assertEqual(len(self.threads), 1)
+
+    async def test_invalid_directories_fail_before_enqueue(self):
+        base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (base / ".git").mkdir()
+        (base / "file").touch()
+        (base / "link").symlink_to("/", target_is_directory=True)
+        for bad in ("", ".", "relative", "/", str(Path.home()), str(base / "link"), str(base / ".git"),
+                    str(base / "missing"), str(base / "file"), "/bad\x00path"):
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(TaskInputError, "working_directory"):
+                    await self.call("start", text="task", working_directory=bad)
+                with self.assertRaisesRegex(TaskInputError, "additional_writable_roots"):
+                    await self.call("start", text="task", sandbox="workspace-write",
+                                    additional_writable_roots=[str(base), bad])
+        with self.assertRaisesRegex(TaskInputError, "workspace-write"):
+            await self.call("start", text="task", additional_writable_roots=[str(base)])
+        self.assertFalse(self.pool.tasks)
+
+    async def test_queued_directory_replaced_with_symlink_fails_closed(self):
+        base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        checkout = base / "worktree"
+        checkout.mkdir()
+        key = (await self.call("start", text="edit", sandbox="workspace-write",
+                               working_directory=str(checkout)))["task_id"]
+        checkout.rmdir()
+        checkout.symlink_to(base, target_is_directory=True)
+        result = await self.call("wait", key, seconds=1)
+        self.assertEqual(result["state"], "failed")
+        self.assertIn("directory changed", result["error"])
+        self.assertFalse(self.threads)
+
+    async def test_runtime_isolates_roots_and_discovers_servers_in_each_checkout(self):
+        home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        primary, worktree, extra = home / "primary", home / "worktree", home / "extra"
+        for path in (primary, worktree, extra):
+            path.mkdir()
+        (home / "homelab.config.toml").write_text(
+            'model = "test"\nmodel_provider = "homelab"\n[model_providers.homelab]\nname = "test"\n'
+        )
+        with patch("server.AsyncCodex") as codex, patch("server.asyncio.create_subprocess_exec") as discover:
+            start = codex.return_value.thread_start = AsyncMock()
+            discover.return_value.returncode = 0
+            discover.return_value.communicate = AsyncMock(return_value=(b'[{"name":"local"}]', None))
+            runtime = Runtime("codex", home, primary)
+            await asyncio.gather(
+                runtime.start_thread(Sandbox.workspace_write, worktree, (extra,)),
+                runtime.start_thread(Sandbox.workspace_write, worktree),
+                runtime.start_thread(Sandbox.read_only),
+            )
+            self.assertEqual({c.kwargs["cwd"] for c in discover.await_args_list}, {primary, worktree})
+            calls = [c.kwargs for c in start.await_args_list]
+            self.assertEqual([c["cwd"] for c in calls], [str(worktree), str(worktree), str(primary)])
+            self.assertEqual([c["config"]["sandbox_workspace_write"]["writable_roots"] for c in calls],
+                             [[str(extra)], [], []])
+            for call in calls:
+                self.assertFalse(call["config"]["mcp_servers"]["local"]["enabled"])
+                self.assertEqual(call["approval_mode"], ApprovalMode.deny_all)
 
     async def test_failure_releases_slot_and_is_visible(self):
         ids = [(await self.call("start", text="task"))["task_id"] for _ in range(5)]

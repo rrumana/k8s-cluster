@@ -27,7 +27,7 @@ REPORT_INTERVAL = 5
 DEFAULT_OUTPUT_TOKENS = 65536
 WorkerSandbox = Literal["read-only", "workspace-write"]
 GUIDANCE = (
-    "Carry out the parent's assignment in the shared checkout. "
+    "Carry out the parent's assignment in your assigned working directory. "
     "Keep edits within the assignment and preserve concurrent work. "
     "Use local tools to verify your findings. Return a useful final answer, citing files, "
     "commands or evidence where relevant, and identify anything you could not verify."
@@ -36,6 +36,22 @@ GUIDANCE = (
 
 class TaskInputError(ValueError):
     """A caller error whose message can be returned to the MCP client."""
+
+
+def task_directory(value, name):
+    """Resolve once at start so an alias cannot retarget a queued task."""
+    if not isinstance(value, str) or not Path(value).is_absolute():
+        raise TaskInputError(f"{name} must be an absolute directory path")
+    try:
+        path = Path(value).resolve(strict=True)
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise TaskInputError(f"{name} must be an existing directory") from exc
+    if not path.is_dir():
+        raise TaskInputError(f"{name} must be an existing directory")
+    if (path.parent == path or Path.home().resolve().is_relative_to(path)
+            or ".git" in path.parts or path.name in (".codex", ".agents")):
+        raise TaskInputError(f"{name} must name a specific working directory outside project metadata")
+    return path
 
 
 def tool_activity(item):
@@ -120,6 +136,8 @@ class Task:
     id: str = field(default_factory=lambda: uuid4().hex)
     state: str = "queued"
     sandbox: WorkerSandbox = "read-only"
+    working_directory: Path | None = None
+    additional_writable_roots: tuple[Path, ...] = ()
     pending: list[str] = field(default_factory=list)
     thread: AsyncThread | None = None
     turn: AsyncTurnHandle | None = None
@@ -211,8 +229,14 @@ class Workers:
                     task.state = "starting"
                     task.progress.started_at = monotonic()
                     sandbox = Sandbox(task.sandbox)
+                    # A worktree may have been removed or replaced between turns.
+                    for path in (task.working_directory, *task.additional_writable_roots):
+                        if path is not None and (not path.is_dir() or path.resolve(strict=True) != path):
+                            raise TaskInputError("A task directory changed or disappeared. Start a new task.")
                     if task.thread is None:
-                        task.thread = await self.start_thread(sandbox)
+                        task.thread = await self.start_thread(
+                            sandbox, task.working_directory, task.additional_writable_roots
+                        )
                     task.turn = await task.thread.turn("\n\n".join(task.pending), sandbox=sandbox)
                     task.pending.clear()
                     task.state = "running"
@@ -251,11 +275,13 @@ class Workers:
                 break
 
     async def call(self, action, task_id, text, acceptance, wait_seconds, sandbox=None,
-                   *, task_ids=None, report=None):
+                   *, task_ids=None, working_directory=None, additional_writable_roots=None, report=None):
         if not 0 <= wait_seconds <= 30:
             raise TaskInputError("wait_seconds must be between 0 and 30")
         if task_ids is not None and (action != "wait" or task_id is not None):
             raise TaskInputError("Use task_ids only for wait and omit task_id")
+        if action != "start" and (working_directory is not None or additional_writable_roots is not None):
+            raise TaskInputError("Set working_directory and additional_writable_roots only on start")
         if sandbox is not None and (
             sandbox not in ("read-only", "workspace-write") or action not in ("start", "message")
         ):
@@ -265,7 +291,14 @@ class Workers:
         if action == "start":
             if task_id:
                 raise TaskInputError("start creates a new task ID")
-            task = Task(sandbox=sandbox or "read-only")
+            if additional_writable_roots and sandbox != "workspace-write":
+                raise TaskInputError("additional_writable_roots requires sandbox=workspace-write")
+            cwd = None if working_directory is None else task_directory(working_directory, "working_directory")
+            roots = dict.fromkeys(task_directory(p, "additional_writable_roots")
+                                  for p in additional_writable_roots or ())
+            roots.pop(cwd, None)
+            task = Task(sandbox=sandbox or "read-only", working_directory=cwd,
+                        additional_writable_roots=tuple(roots))
             self.tasks[task.id] = task
             if acceptance:
                 text += "\n\nAcceptance criteria:\n" + acceptance
@@ -337,12 +370,12 @@ class Runtime:
         self.client = AsyncCodex(CodexConfig(codex_bin=codex, cwd=str(workspace),
                                              env={"CODEX_HOME": str(codex_home)}))
         self.lock = asyncio.Lock()
-        self.config = None
+        self.configs = {}
 
-    async def worker_config(self):
+    async def worker_config(self, workspace):
         async with self.lock:
-            if self.config is not None:
-                return self.config
+            if workspace in self.configs:
+                return self.configs[workspace]
             with (self.codex_home / "homelab.config.toml").open("rb") as stream:
                 profile = tomllib.load(stream)
             if profile.get("model_provider") != "homelab" or not profile.get("model_providers", {}).get("homelab"):
@@ -351,7 +384,7 @@ class Runtime:
             # Named MCP servers can run outside the shell sandbox. Disable the effective
             # project/user servers (including this bridge) before starting any child.
             proc = await asyncio.create_subprocess_exec(
-                self.codex, "mcp", "list", "--json", cwd=self.workspace,
+                self.codex, "mcp", "list", "--json", cwd=workspace,
                 env=os.environ | {"CODEX_HOME": str(self.codex_home)},
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
             )
@@ -362,16 +395,22 @@ class Runtime:
             features = profile.get("features", {}) | dict(
                 plugins=False, apps=False, hooks=False, multi_agent=False, multi_agent_v2=False,
             )
-            self.config = profile | {
+            self.configs[workspace] = profile | {
                 "features": features, "agents": {"enabled": False}, "web_search": "disabled",
                 "mcp_servers": {name: {"enabled": False} for name in names},
             }
-            return self.config
+            return self.configs[workspace]
 
-    async def start_thread(self, sandbox):
-        config = await self.worker_config()
+    async def start_thread(self, sandbox, working_directory=None, additional_writable_roots=()):
+        workspace = working_directory or self.workspace
+        config = await self.worker_config(workspace)
+        # Roots belong to this thread alone, even for parallel jobs in one checkout.
+        policy = config.get("sandbox_workspace_write", {}) | {
+            "writable_roots": [str(p) for p in additional_writable_roots],
+        }
         return await self.client.thread_start(
-            model=config["model"], model_provider="homelab", config=config, cwd=str(self.workspace),
+            model=config["model"], model_provider="homelab", cwd=str(workspace),
+            config=config | {"sandbox_workspace_write": policy},
             ephemeral=True, sandbox=sandbox, approval_mode=ApprovalMode.deny_all,
             developer_instructions=GUIDANCE,
         )
@@ -387,12 +426,15 @@ def make_server(pool):
         task: str | None = None, task_id: str | None = None,
         acceptance: str | None = None, wait_seconds: int = 20, sandbox: WorkerSandbox | None = None,
         task_ids: list[str] | None = None,
+        working_directory: str | None = None, additional_writable_roots: list[str] | None = None,
     ) -> dict:
-        """Delegate general work in this checkout to a local DeepSeek Codex worker.
+        """Delegate general work to a local DeepSeek Codex worker.
         start: write a self-contained task and optional acceptance criteria; returns a task_id immediately.
         Select sandbox="workspace-write" for edits or commands that write files authorized by the parent.
         Starts default to read-only. Follow-ups inherit the selection unless changed between turns.
-        Parallel workers share the checkout; give writers distinct files.
+        On start, working_directory selects an existing absolute checkout or worktree (default here).
+        With workspace-write, additional_writable_roots lists other authorized absolute directories.
+        Paths stay fixed for follow-ups. Give parallel writers separate worktrees or distinct files.
         status: list active and queued tasks with elapsed time, event age, activity and tool counts.
         wait: pass task_id for one snapshot or task_ids for a batch. wait_seconds is 0 (poll) through 30.
         Batches return tasks in input order when any finishes or the timeout expires.
@@ -405,7 +447,8 @@ def make_server(pool):
         """
         try:
             return await pool.call(action, task_id, task, acceptance, wait_seconds, sandbox,
-                                   task_ids=task_ids, report=ctx.report_progress)
+                                   task_ids=task_ids, working_directory=working_directory,
+                                   additional_writable_roots=additional_writable_roots, report=ctx.report_progress)
         except TaskInputError as exc:
             raise ToolError(str(exc)) from exc
 

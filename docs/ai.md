@@ -81,20 +81,36 @@ normal provider. Check `/mcp` for `homelab-deepseek` and try:
 > Use deepseek_task to trace a Codex request from ingress to TensorFold. Ask the
 > worker to cite files, wait for its answer, and spot-check one citation.
 
-The parent supplies the assignment and any acceptance criteria. Each worker has
-its own ephemeral Codex thread in the calling checkout. The parent can set
-`sandbox="workspace-write"` for tasks that edit files, run builds or execute tests
-that write artifacts. New tasks default to `read-only`; follow-ups inherit their
-worker's mode. A `message` can select a new mode for the next turn after the
-current one finishes. Edits land directly in the shared working tree. Assign
-parallel writers distinct files and review their diffs in the parent session.
-The worker sandbox is selected by the MCP call, so the parent should request
-writes only within its authorized scope. External MCP servers, plugins, hooks
-and recursive delegation are disabled for workers.
+Each worker has its own ephemeral Codex thread. By default it starts read-only
+in the checkout where the MCP server launched. For edits in a separate Git
+worktree, create the worktree first and select it when starting the worker.
+
+```json
+{
+  "action": "start",
+  "task": "Implement the parser change and run its tests.",
+  "sandbox": "workspace-write",
+  "working_directory": "/home/dev/worktrees/parser"
+}
+```
+
+The selected directory replaces the original checkout as the worker's project.
+Changing directories in a shell command cannot expand the sandbox. If a task
+also needs to write elsewhere, include `"additional_writable_roots": ["/home/dev/build/parser"]`
+on the same `workspace-write` start. Supply only directories the parent is
+authorized to grant. Both fields take existing absolute directory paths.
+The bridge resolves symlinks and rejects broad roots such as the filesystem
+root and the user's home directory.
+
+Follow-ups keep the same paths. Start a new task to change them. A `message`
+can switch the sandbox mode between turns. Read-only mode blocks edits in all
+selected directories. Assign parallel writers separate worktrees or distinct
+files and review their diffs. External MCP servers, plugins, hooks and recursive
+delegation are disabled for workers.
 
 | Action | Arguments | Behavior |
 | --- | --- | --- |
-| `start` | `task`, optional `acceptance`, `sandbox` | Return a new task ID immediately |
+| `start` | `task`, optional `acceptance`, `sandbox`, `working_directory`, `additional_writable_roots` | Return a new task ID immediately |
 | `status` | None | List queued and active tasks with progress and the server's parallelism limit |
 | `wait` | `task_id`, optional `wait_seconds` | Return one task's state, progress and any final answer or error |
 | `wait` | `task_ids`, optional `wait_seconds` | Return all requested snapshots in order when any task finishes or the shared timeout expires |
