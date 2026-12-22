@@ -12,6 +12,7 @@ resources:
   - collabora-admin.yaml
   - grafana.yaml
   - homepage.yaml
+  - homepage-api.yaml
   - homepage-client.yaml
   - homepage-client-auth.yaml
   - homepage-client-auth-service.yaml

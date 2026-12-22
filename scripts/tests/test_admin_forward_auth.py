@@ -199,6 +199,30 @@ class AdminForwardAuthContracts(unittest.TestCase):
                 )
                 self.assertEqual(ingress["spec"]["tls"], [{"hosts": [host], "secretName": tls_secret}])
 
+    def test_homepage_api_requires_owner_without_redirecting_widgets_to_login(self):
+        namespace, host, _ = ADMIN_INGRESSES["homepage"]
+        browser = named(self.documents, "Ingress", "homepage", namespace)
+        api = named(self.documents, "Ingress", "homepage-api", namespace)
+        prefix = "haproxy-ingress.github.io/"
+        page_auth = browser["metadata"]["annotations"]
+        api_auth = api["metadata"]["annotations"]
+        self.assertEqual(page_auth[prefix + "auth-signin"],
+                         f"https://{host}/outpost.goauthentik.io/start?rd=%[url]")
+        self.assertNotIn(prefix + "auth-signin", api_auth)
+        self.assertEqual(api_auth[prefix + "auth-url"],
+                         f"svc://{namespace}/admin-authentik-forward-auth:80/outpost.goauthentik.io/auth/nginx")
+        for key in ("auth-method", "auth-headers-request", "auth-headers-succeed", "ssl-redirect"):
+            self.assertEqual(api_auth[prefix + key], page_auth[prefix + key])
+        self.assertNotIn("cert-manager.io/cluster-issuer", api_auth)
+        self.assertEqual(api["spec"]["tls"], browser["spec"]["tls"])
+        self.assertEqual(api["spec"]["ingressClassName"], "haproxy")
+        self.assertEqual(api["spec"]["rules"], [{
+            "host": host, "http": {"paths": [{
+                "path": "/api", "pathType": "Prefix",
+                "backend": {"service": {"name": "homepage", "port": {"number": 80}}},
+            }]},
+        }])
+
     def test_native_api_routes_are_public_and_only_bypass_auth_for_api_paths(self):
         for name in ("sonarr", "radarr", "lidarr"):
             namespace, host, tls_secret = ADMIN_INGRESSES[name]

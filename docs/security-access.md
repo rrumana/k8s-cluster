@@ -57,6 +57,11 @@ verify exposure from an actual external connection.
 
 Membership in `platform-admins` alone does not admit another account to the
 everyday-admin panels. Preserve the stable identity mapping when changing names.
+On `dash.rcrumana.xyz`, both the page and `/api` require the same owner check.
+Only the page redirects to sign-in. When a session expires, widget requests
+receive the outpost's HTTP 401 directly so parallel polls cannot exhaust the
+sign-in rate limit. Reload the page to sign in again.
+
 ARR delegates browser authentication to forward auth but retains native API keys
 and internal integrations. Sonarr, Radarr and Lidarr have separate public `/api`
 Prefix routes without forward auth; their native API-key authentication remains

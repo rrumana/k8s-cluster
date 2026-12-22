@@ -1,0 +1,35 @@
+# Keep the owner check on widget requests. Without auth-signin, a failed
+# check returns the outpost status instead of starting a browser login per widget.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: homepage-api
+  namespace: productivity
+  labels:
+    security.rcrumana.xyz/exposure: public
+    security.rcrumana.xyz/public-approved: "true"
+    security.rcrumana.xyz/public-edge: direct
+  annotations:
+    haproxy-ingress.github.io/backend-protocol: "http"
+    haproxy-ingress.github.io/auth-url: "svc://productivity/admin-authentik-forward-auth:80/outpost.goauthentik.io/auth/nginx"
+    haproxy-ingress.github.io/auth-method: "GET"
+    haproxy-ingress.github.io/auth-headers-request: "cookie,x-forwarded-host,x-forwarded-proto,x-original-url,x-original-method,user-agent,accept"
+    haproxy-ingress.github.io/auth-headers-succeed: "x-authentik-username,x-authentik-groups,x-authentik-entitlements,x-authentik-email,x-authentik-name,x-authentik-uid,x-authentik-meta-app,x-authentik-meta-provider,x-authentik-meta-outpost,x-authentik-meta-version"
+    haproxy-ingress.github.io/auth-headers-fail: "www-authenticate,cache-control,content-type"
+    haproxy-ingress.github.io/ssl-redirect: "true"
+spec:
+  ingressClassName: haproxy
+  tls:
+    - hosts: [dash.rcrumana.xyz]
+      secretName: dash-rcrumana-xyz-tls
+  rules:
+    - host: dash.rcrumana.xyz
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: homepage
+                port:
+                  number: 80
