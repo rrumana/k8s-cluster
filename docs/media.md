@@ -1,7 +1,9 @@
 # Media
 
 Application definitions are under [cluster/apps/media](../cluster/apps/media).
-ARR can schedule on any Eva storage-plane node; it is no longer pinned to Eva 3.
+ARR prefers Eva 4 to reduce I/O and network contention on the three etcd
+hosts during bulk seeding. All four Eva storage nodes remain eligible. If ARR
+starts on another Eva during an outage, it stays there until the Pod is rescheduled.
 Jellyfin's server and distributed FFmpeg workers, and Immich's server and CPU
 machine-learning service, run in the Eva pool. These singleton deployments use `Recreate`;
 updates can interrupt playback, downloads or photo processing.
@@ -17,7 +19,7 @@ playback routes below are independent client routes.
 ```mermaid
 flowchart LR
     Client["Browser / playback client"] --> Edge["HAProxy HTTPS"]
-    subgraph ARR["One arr-stack Pod / any Eva / shared network namespace"]
+    subgraph ARR["One arr-stack Pod / prefers Eva 4 / shared network namespace"]
         Seerr["Seerr / Jellyseerr"]
         Servarr["Sonarr / Radarr"]
         Lidarr["Lidarr"]
@@ -86,7 +88,7 @@ application. Playback mounts come from the
 
 ```mermaid
 flowchart LR
-    ARR["arr-stack / any Eva"] ==>|"qbit /temp: Torrent/.incomplete"| Library[("Shared CephFS media subvolume")]
+    ARR["arr-stack / prefers Eva 4"] ==>|"qbit /temp: Torrent/.incomplete"| Library[("Shared CephFS media subvolume")]
     ARR ==>|"qbit and Servarr /media: imports and hardlinks"| Library
     Jellyfin["Jellyfin / Eva server"] ==>|"/tv /movies /music: library reads"| Library
     Plex["Plex / Eva"] ==>|"/tv /movies /music: library reads"| Library

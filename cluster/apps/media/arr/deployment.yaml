@@ -23,6 +23,16 @@ spec:
       terminationGracePeriodSeconds: 180
       nodeSelector:
         homelab.rcrumana.xyz/node-plane: storage
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            # Keep bulk seeding off the etcd hosts when Eva 4 is available.
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: [eva-4]
       tolerations:
         - key: homelab.rcrumana.xyz/storage
           operator: Equal
