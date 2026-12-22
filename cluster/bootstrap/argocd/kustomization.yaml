@@ -7,7 +7,7 @@ resources:
   - namespace.yaml
   - restart-only.yaml
   # renovate: datasource=github-releases depName=argoproj/argo-cd versioning=loose
-  - https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.2/manifests/install.yaml
+  - https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/install.yaml
 
 patches:
   # The API server handles workload inspection and resource actions.
